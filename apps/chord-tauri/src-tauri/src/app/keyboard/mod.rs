@@ -24,8 +24,6 @@ mod secure_input;
 #[cfg(target_os = "macos")]
 mod tap;
 #[cfg(target_os = "macos")]
-mod thread_priority;
-#[cfg(target_os = "macos")]
 pub mod voice_over;
 #[cfg(not(target_os = "macos"))]
 pub mod voice_over {

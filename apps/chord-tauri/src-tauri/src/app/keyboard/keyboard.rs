@@ -4,7 +4,7 @@ use super::caps_space_gap::{CapsSpaceGaps, KeyTime, milliseconds};
 use super::health::{Backoff, InputHealth};
 use super::secure_input::SecureInputState;
 use super::tap::{TapAction, TapEvent, TapHandle};
-use super::thread_priority::{InputThreadPriority, raise_current_thread};
+use crate::scheduling::{ThreadPriority, raise_current_thread, raise_current_thread_and_report};
 use super::{caps_guardian, caps_hotkey, key_catcher};
 use crate::app::AppHandleExt;
 use crate::app::controller::AppController;
@@ -312,6 +312,8 @@ impl AppKeyboard {
         let spawned = std::thread::Builder::new()
             .name("chord-caps-remap".into())
             .spawn(move || {
+                // Until the mapping is back, a Caps press toggles Caps Lock instead.
+                raise_current_thread(ThreadPriority::Interactive);
                 let keyboard = handle.app_state().keyboard();
                 if !keyboard.holds_caps_remap.load(Ordering::SeqCst) {
                     return;
@@ -387,6 +389,8 @@ impl AppKeyboard {
         std::thread::Builder::new()
             .name("chord-input-supervisor".into())
             .spawn(move || {
+                // Brings keyboard capture back when it is lost.
+                raise_current_thread(ThreadPriority::Interactive);
                 let mut permissions_error_reported = false;
                 loop {
                     let state = handle.app_state();
@@ -516,8 +520,9 @@ impl AppKeyboard {
         std::thread::Builder::new()
             .name("chord-key-events".into())
             .spawn(move || {
-                // Decides the mode and runs the chord: what a key press is waiting for.
-                raise_current_thread(InputThreadPriority::Initiated);
+                // Decides the mode, shows the panel and starts the chord: what the
+                // person watches happen as they press each key.
+                raise_current_thread_and_report(ThreadPriority::Interactive);
                 while let Ok((generation, message)) = rx.recv() {
                     let state = handle.app_state();
                     state.dev_lockfile_detector().with_input_generation(
@@ -878,6 +883,8 @@ impl AppKeyboard {
         let spawned = std::thread::Builder::new()
             .name("chord-tap-restart".into())
             .spawn(move || {
+                // Chord misses keys until the tap is replaced.
+                raise_current_thread(ThreadPriority::Interactive);
                 let keyboard = handle.app_state().keyboard();
                 keyboard.restart_tap(Instant::now());
                 keyboard.tap_restart_pending.store(false, Ordering::SeqCst);

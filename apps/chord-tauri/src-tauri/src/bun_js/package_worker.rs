@@ -698,11 +698,9 @@ pub async fn serve(address: String, token: String) -> Result<()> {
         },
     )?;
     let config: WorkerConfig = read_async(&mut control).await?;
-    #[cfg(unix)]
-    // A busy package is less important than keyboard capture and the GUI.
-    unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
-    }
+    // Relays each request to the handler thread and its answer back. A busy package
+    // still ranks below keyboard capture and the panel, which ask for more.
+    crate::scheduling::raise_current_thread(crate::scheduling::ThreadPriority::Initiated);
     let host = Arc::new(HostClient(Mutex::new(host)));
     let std_control = control.into_std()?;
     let mut reader = tokio::net::TcpStream::from_std(std_control.try_clone()?)?;

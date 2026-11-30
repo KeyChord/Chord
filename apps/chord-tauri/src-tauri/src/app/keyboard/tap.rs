@@ -9,7 +9,7 @@
 use super::caps_remap::REMAPPED_KEYCODE;
 use super::caps_space_gap::event_time_ns;
 use super::health::{InputHealth, STALL_THRESHOLD};
-use super::thread_priority::{InputThreadPriority, raise_current_thread};
+use crate::scheduling::{ThreadPriority, current_thread_priority, raise_current_thread_and_report};
 use crate::models::{Key, KeyEvent, KeyEventAction};
 use anyhow::{Context, Result, anyhow};
 use keycode::KeyMappingCode;
@@ -256,8 +256,11 @@ impl TapContext {
             return;
         }
         if let Some(unreported) = self.health.note_stall(left_ns) {
+            // Tells a busy machine from macOS holding Chord back: see `scheduling`.
+            let priority = current_thread_priority()
+                .map_or_else(|| "unknown".to_string(), |priority| priority.to_string());
             log::warn!(
-                "A key stalled at the keyboard event tap: it took {waited:?} to reach Chord and {handled:?} to handle ({unreported} more since the last report). macOS disables the tap when this takes too long"
+                "A key stalled at the keyboard event tap: it took {waited:?} to reach Chord and {handled:?} to handle ({unreported} more since the last report), on a thread running at priority {priority}. macOS disables the tap when this takes too long"
             );
         }
     }
@@ -489,8 +492,9 @@ fn run_tap(
     stop: Arc<AtomicBool>,
     ready_tx: std::sync::mpsc::SyncSender<Result<TapRunLoop>>,
 ) {
-    // macOS holds every key until this thread answers.
-    raise_current_thread(InputThreadPriority::Interactive);
+    // macOS holds every key, for every app, until this thread answers, and answering
+    // is a few microseconds of work: read the event, consult atomics, queue it.
+    raise_current_thread_and_report(ThreadPriority::RealTime);
     #[allow(deprecated)]
     let mut timebase = libc::mach_timebase_info { numer: 1, denom: 1 };
     // SAFETY: the output points to live storage.

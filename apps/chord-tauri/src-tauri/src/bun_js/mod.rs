@@ -54,6 +54,11 @@ impl JsWorker {
                 // CLI gives its main thread 18 MB.
                 .stack_size(16 * 1024 * 1024)
                 .spawn(move || {
+                    // Runs the handler a chord asked for. Below the threads that
+                    // capture keys and show the panel, above everything unasked for.
+                    crate::scheduling::raise_current_thread(
+                        crate::scheduling::ThreadPriority::Initiated,
+                    );
                     let runtime = tokio::runtime::Builder::new_current_thread()
                         .enable_all()
                         .build()

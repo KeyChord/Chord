@@ -1,6 +1,8 @@
 #[cfg(target_os = "macos")]
 pub mod dev_instance;
 pub mod lock_file;
+#[cfg(target_os = "macos")]
+pub mod login_launch;
 pub mod menu;
 pub mod scripting;
 pub mod startup;

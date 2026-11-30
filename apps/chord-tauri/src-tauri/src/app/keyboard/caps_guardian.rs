@@ -190,6 +190,9 @@ fn launchctl(arguments: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// `ProcessType` is `Interactive` because macOS otherwise caps what a launch agent
+/// runs at priority 20, below ordinary work (see `scheduling`): on a busy machine the
+/// guardian would be slow to give the Caps key back after a crash.
 fn agent_definition(
     label: &str,
     identifier: &str,
@@ -233,6 +236,8 @@ fn agent_definition(
 	</dict>
 	<key>StandardErrorPath</key>
 	<string>{log}</string>
+	<key>ProcessType</key>
+	<string>Interactive</string>
 </dict>
 </plist>
 "#
@@ -282,6 +287,7 @@ mod tests {
         );
         assert!(definition.contains("<string>/Apps/A&amp;B &lt;x&gt;.app/chord</string>"));
         assert!(definition.contains("<string>__caps-guardian</string>"));
+        assert!(definition.contains("<key>ProcessType</key>\n\t<string>Interactive</string>"));
         assert!(definition.contains(
             "<key>PathState</key>\n\t\t<dict>\n\t\t\t<key>/data/state.json</key>\n\t\t\t<true/>"
         ));

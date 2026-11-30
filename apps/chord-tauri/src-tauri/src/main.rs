@@ -9,9 +9,14 @@ mod cli_worker;
 #[derive(Debug, Parser)]
 #[command(name = "chord", about = "shortcuts reimagined")]
 struct Cli {
-    /// Passed by Start at Login; `is_autostart_launch` reads it to keep Settings closed.
+    /// Passed by Start at Login. On macOS the process it starts only reopens Chord as
+    /// an application, which gets `--started-at-login`; `is_autostart_launch` reads
+    /// both to keep Settings closed.
     #[arg(long = "autostart", hide = true)]
-    _autostart: bool,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    autostart: bool,
+    #[arg(long = "started-at-login", hide = true)]
+    _started_at_login: bool,
     #[command(subcommand)]
     command: Option<Commands>,
 }
@@ -105,6 +110,16 @@ fn main() {
         chords_lib::attach_console();
     }
     let cli = Cli::parse();
+
+    // macOS holds back whatever a launch agent runs, so that process hands over to an
+    // application and is done.
+    #[cfg(target_os = "macos")]
+    if cli.autostart
+        && cli.command.is_none()
+        && chords_lib::login_launch::reopen_as_application()
+    {
+        return;
+    }
 
     #[cfg(target_os = "macos")]
     let _runtime_lease = match chords_lib::dev_runtime::acquire(matches!(
@@ -288,6 +303,12 @@ mod tests {
     fn start_at_login_launches_the_app() {
         let cli = Cli::try_parse_from(["chord", "--autostart"]).unwrap();
         assert!(cli.command.is_none());
+        assert!(cli.autostart);
+        // What the launch agent's process passes to the application it opens, which
+        // must not hand over a second time.
+        let cli = Cli::try_parse_from(["chord", "--started-at-login"]).unwrap();
+        assert!(cli.command.is_none());
+        assert!(!cli.autostart);
     }
 
     #[test]

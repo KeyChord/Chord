@@ -28,6 +28,7 @@ mod mode;
 mod models;
 pub mod native_input;
 mod process;
+mod scheduling;
 mod setup;
 mod state;
 mod tauri_app;
@@ -82,6 +83,13 @@ fn run_app_with_cli_command(startup_command: Option<tauri_app::scripting::CliApp
             log::error!("{bt}");
         }));
     }));
+
+    // Before anything touches the async runtime or macOS decides Chord is idle.
+    #[cfg(target_os = "macos")]
+    {
+        install_async_runtime();
+        scheduling::stay_responsive_in_background();
+    }
 
     // https://github.com/Narsil/rdev/issues/165#issuecomment-2907684547
     #[cfg(target_os = "macos")]
@@ -198,6 +206,10 @@ fn run_app_with_cli_command(startup_command: Option<tauri_app::scripting::CliApp
         .plugin(log_plugin)
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_single_instance::init(|handle, args, _cwd| {
+            // Start at Login found Chord already running: nothing to open.
+            if tauri_app::startup::is_autostart_arguments(&args) {
+                return;
+            }
             if let Some(command) = tauri_app::scripting::cli_app_command_from_args(&args) {
                 if let Err(error) = tauri_app::scripting::handle_cli_app_command(handle, command) {
                     log::error!("Failed to handle command from another Chord instance: {error:#}");
@@ -318,6 +330,24 @@ fn run_app_with_cli_command(startup_command: Option<tauri_app::scripting::CliApp
             }
         }
     });
+}
+
+/// Gives Tauri an async runtime whose threads run at user-interactive priority. They
+/// carry out each chord once its keys are in: press its shortcut, type its text,
+/// start its command, pass its handler to a package worker. Tauri's own runtime
+/// leaves them at the default priority, level with any batch job on the machine.
+#[cfg(target_os = "macos")]
+fn install_async_runtime() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .on_thread_start(|| {
+            scheduling::raise_current_thread(scheduling::ThreadPriority::Interactive);
+        })
+        .build()
+        .expect("failed to build the async runtime");
+    tauri::async_runtime::set(runtime.handle().clone());
+    // Tauri keeps only the handle; the runtime has to outlive every task it is given.
+    std::mem::forget(runtime);
 }
 
 pub async fn run_script(path: impl AsRef<std::path::Path>) -> anyhow::Result<()> {
