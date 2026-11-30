@@ -111,13 +111,12 @@ impl ChordModeManager {
 
     pub fn ensure_active(&self) -> Result<()> {
         log::debug!("Activating Chord Mode");
-        self.input_manager
-            .begin(crate::app::keyboard::AppKeyboard::held_modifier_keys());
-        let is_hint_panel_hidden = self
-            .handle
-            .app_state()
-            .settings()
-            .is_hint_panel_hidden_by_default();
+        let settings = self.handle.app_state().settings();
+        self.input_manager.begin(
+            crate::app::keyboard::AppKeyboard::held_modifier_keys(),
+            settings.instant_mode_modifier(),
+        );
+        let is_hint_panel_hidden = settings.is_hint_panel_hidden_by_default();
         // The panel only shows the chord. Whatever goes wrong with it, chord mode stays
         // active and the panel is revealed with what it has drawn.
         if let Err(error) = self.panel.ensure_visible(!is_hint_panel_hidden) {

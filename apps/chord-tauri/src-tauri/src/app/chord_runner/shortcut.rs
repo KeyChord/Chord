@@ -65,7 +65,13 @@ impl ShortcutChordActionTaskRunner {
     // instead of enigo's input injection (this works better in some apps, e.g. cmd+1 in IntelliJ)
     #[cfg(target_os = "macos")]
     pub fn simulate_shortcut_actions(&self, actions: Vec<SimulatedShortcutAction>) -> Result<()> {
+        use crate::app::AppHandleExt;
         let steps = macos_shortcut_steps(actions)?;
+        // Media keys add the modifiers held on the keyboard. The Instant Mode key held to
+        // run this chord is Chord's, not part of the shortcut.
+        let instant_key = self.handle.app_state().settings().instant_mode_modifier();
+        let chord_modifiers = media_key::modifier_flag(instant_key.keys()[0].0)
+            .unwrap_or(NSEventModifierFlags::empty());
 
         // rdev must be run on the main thread. Wait for the closure so failures can
         // propagate to the task runner and trigger user feedback.
@@ -79,7 +85,7 @@ impl ShortcutChordActionTaskRunner {
                             .map_err(|e| anyhow!("error simulating keypress: {e}"))
                     }
                     ShortcutStep::Media(key, flags, suppress_shift) => {
-                        media_key::press(key, flags, suppress_shift)
+                        media_key::press(key, flags, suppress_shift, chord_modifiers)
                             .map_err(|e| anyhow!("error pressing media key {key:?}: {e:#}"))
                     }
                 };

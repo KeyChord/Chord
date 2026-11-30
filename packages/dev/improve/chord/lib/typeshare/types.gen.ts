@@ -16,6 +16,19 @@ export interface AppPermissionsState {
 	isAccessibilityEnabled?: boolean;
 }
 
+/**
+ * The modifier held for Instant Mode: with a global prefix locked, each key pressed
+ * while it is held runs the prefix and that key at once. Chosen in Settings.
+ */
+export enum InstantModeModifier {
+	/** Command on macOS, Super or the Windows key elsewhere. */
+	Meta = "meta",
+	Shift = "shift",
+	/** Option on macOS. */
+	Alt = "alt",
+	Control = "control",
+}
+
 export interface AppSettingsState {
 	bundleIdsNeedingRelaunch: string[];
 	cliCommand: string;
@@ -27,6 +40,8 @@ export interface AppSettingsState {
 	isOnboardingComplete: boolean;
 	isSettingsSidebarCollapsed: boolean;
 	defaultGlobalPrefixForPlaceholders: string;
+	/** Held after a global prefix to run each key pressed with it at once. */
+	instantModeModifier: InstantModeModifier;
 }
 
 export enum BuiltinChordKind {
@@ -134,19 +149,17 @@ export interface ChordInputState {
 	 */
 	inserting: boolean;
 	/**
-	 * Retained prefix boundaries in `input`, ascending. Global Instant Mode has
-	 * one boundary fixed when Shift locks the buffer. Local chords retain their
-	 * existing Shift blocks. Backspace removes a whole block when no suffix remains.
+	 * Retained prefix boundaries in `input`, ascending. Global Instant Mode fixes the
+	 * first boundary when its key (Command by default) locks the buffer. Keys typed
+	 * with Shift held, unless Shift is that key, form blocks after it. Backspace removes
+	 * a whole block when no suffix remains.
 	 */
 	blocks: number[];
-	/**
-	 * A local block is still being typed with Shift held; it becomes solid on
-	 * release. Global Instant Mode always keeps this false.
-	 */
+	/** A block is still being typed with Shift held; it becomes solid on release. */
 	openBlock: boolean;
 	/**
-	 * A global prefix is locked in `blocks`: true while Shift is held, false while
-	 * buffering a suffix. None keeps the existing local-chord block behavior.
+	 * A global prefix is locked in `blocks`: true while the Instant Mode key is held,
+	 * false while buffering a suffix. None outside Instant Mode.
 	 */
 	instantMode?: boolean;
 	/** The chord currently being pressed down. */

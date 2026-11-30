@@ -8,6 +8,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@chord/dev.improve.chord.components.ui.card";
+import { Label } from "@chord/dev.improve.chord.components.ui.label";
+import { Select } from "@chord/dev.improve.chord.components.ui.select";
+import { useSettingsState } from "@chord/dev.improve.chord.lib.state";
+import {
+  INSTANT_MODE_MODIFIERS,
+  instantModeModifierLabel,
+} from "@chord/dev.improve.chord.lib.state/instant-mode-modifier";
+import type { InstantModeModifier } from "@chord/dev.improve.chord.lib.typeshare";
 import { ShortcutKeys } from "@chord/dev.improve.chord.routes.settings._components.shortcut-keys";
 import { TriangleAlert } from "lucide-react";
 
@@ -30,9 +38,49 @@ export function ActivationTriggerCard() {
             <ShortcutKeys shortcut="capsLock+space" />
           </div>
         </div>
+        <InstantModeKeyRow />
         <VoiceOverWarning />
       </CardContent>
     </Card>
+  );
+}
+
+const instantModeKeyOptions = INSTANT_MODE_MODIFIERS.map((modifier) => ({
+  value: modifier,
+  label: instantModeModifierLabel(modifier),
+}));
+
+/** Saves on change, like a native preference; it applies from the next chord. */
+function InstantModeKeyRow() {
+  const current = useSettingsState().data?.instantModeModifier;
+  const save = useMutation({
+    mutationFn: (modifier: InstantModeModifier) => taurpc.setInstantModeModifier(modifier),
+  });
+  if (current === undefined) return null;
+  const shown = save.isPending && save.variables ? save.variables : current;
+
+  return (
+    <div className="preference-row">
+      <div className="min-w-0 flex-1">
+        <Label htmlFor="instant-mode-key" className="preference-label">
+          Instant Mode key
+        </Label>
+        <p id="instant-mode-key-description" className="preference-description">
+          After a global prefix such as <kbd className="font-mono">-</kbd>, hold this key and every key you press runs
+          at once. Release it to type several keys, then press it again to run them.
+        </p>
+      </div>
+      <Select
+        id="instant-mode-key"
+        aria-describedby="instant-mode-key-description"
+        value={shown}
+        options={instantModeKeyOptions}
+        disabled={save.isPending}
+        onValueChange={(value) => {
+          save.mutate(value as InstantModeModifier);
+        }}
+      />
+    </div>
   );
 }
 

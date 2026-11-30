@@ -68,11 +68,17 @@ pub fn press(
     key: MediaKey,
     simulated_modifiers: NSEventModifierFlags,
     suppress_shift: bool,
+    chord_modifiers: NSEventModifierFlags,
 ) -> anyhow::Result<()> {
     use objc2_core_graphics::{CGEventSource, CGEventSourceStateID};
 
     let physical = CGEventSource::flags_state(CGEventSourceStateID::HIDSystemState);
-    let modifiers = effective_modifiers(physical.bits(), simulated_modifiers, suppress_shift);
+    let modifiers = effective_modifiers(
+        physical.bits(),
+        simulated_modifiers,
+        suppress_shift,
+        chord_modifiers,
+    );
     // Many Macs, Apple silicon ones especially, accept a synthesized brightness key and
     // change nothing. Plain presses can set brightness directly. Modified presses are
     // system shortcuts, such as Option+Brightness opening Displays settings.
@@ -86,17 +92,21 @@ pub fn press(
 }
 
 #[cfg(target_os = "macos")]
+/// `chord_modifiers` are held on the keyboard for Chord itself, such as the Instant Mode
+/// key, so only the shortcut can add them.
 fn effective_modifiers(
     physical: u64,
     simulated: NSEventModifierFlags,
     suppress_shift: bool,
+    chord_modifiers: NSEventModifierFlags,
 ) -> NSEventModifierFlags {
     let shortcut_modifiers = NSEventModifierFlags::Shift
         | NSEventModifierFlags::Control
         | NSEventModifierFlags::Option
         | NSEventModifierFlags::Command
         | NSEventModifierFlags::Function;
-    let mut flags = (NSEventModifierFlags(physical as usize) | simulated) & shortcut_modifiers;
+    let physical = NSEventModifierFlags(physical as usize) - chord_modifiers;
+    let mut flags = (physical | simulated) & shortcut_modifiers;
     if suppress_shift {
         flags.remove(NSEventModifierFlags::Shift);
     }
@@ -246,13 +256,30 @@ mod tests {
     fn media_keys_combine_simulated_and_physical_modifiers() {
         let physical = NSEventModifierFlags::CapsLock | NSEventModifierFlags::Shift;
         let simulated = NSEventModifierFlags::Option;
+        let none = NSEventModifierFlags::empty();
         assert_eq!(
-            effective_modifiers(physical.bits() as u64, simulated, false),
+            effective_modifiers(physical.bits() as u64, simulated, false, none),
             simulated | NSEventModifierFlags::Shift
         );
         assert_eq!(
-            effective_modifiers(physical.bits() as u64, simulated, true),
+            effective_modifiers(physical.bits() as u64, simulated, true, none),
             simulated
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_held_instant_mode_key_reaches_media_keys_only_from_the_shortcut() {
+        let command = NSEventModifierFlags::Command;
+        let physical = (command | NSEventModifierFlags::Option).bits() as u64;
+        let none = NSEventModifierFlags::empty();
+        assert_eq!(
+            effective_modifiers(physical, none, true, command),
+            NSEventModifierFlags::Option
+        );
+        assert_eq!(
+            effective_modifiers(physical, command, true, command),
+            command | NSEventModifierFlags::Option
         );
     }
 }

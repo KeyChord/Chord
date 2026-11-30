@@ -1,13 +1,25 @@
 # LEON-562: global locked-prefix Instant Mode
 
 While Chord mode is active (entered with Caps+Space), type a global symbol-led
-prefix such as `-` and press Shift. The current buffer becomes one retained prefix.
-Every fresh action-key press while either Shift is held executes prefix + key,
-without putting that key in the buffer. Release both Shift keys to buffer a
-multikey suffix. The next transition from neither Shift to either Shift executes
-that suffix once and restores the original prefix. An empty suffix never runs the
-prefix. Shift-first activation locks the first global symbol key, including Shift
-already held when Chord mode begins. Key autorepeat does not repeat input actions.
+prefix such as `-` and press the Instant Mode key. The current buffer becomes one
+retained prefix. Every fresh action-key press while either side of that key is held
+executes prefix + key, without putting that key in the buffer. Release both sides to
+buffer a multikey suffix. The next transition from neither side to either side
+executes that suffix once and restores the original prefix. An empty suffix never
+runs the prefix. Key-first activation locks the first global symbol key, including
+the key already held when Chord mode begins. Key autorepeat does not repeat input
+actions.
+
+The Instant Mode key is chosen under Settings → General → Keyboard Shortcuts and
+stored as `instantModeModifier` (`meta`, `shift`, `alt` or `control`). It defaults to
+Command on macOS and Ctrl elsewhere (Windows reserves Win+L). Chord reads it when
+Chord mode begins. Holding any other modifier with it is another combination and
+runs nothing. Unless Shift is the Instant Mode key, Shift keeps its block behavior
+everywhere, global prefixes included; a Shift block typed while buffering extends
+the retained prefix, and Backspace can remove it again without unlocking. Media-key
+actions leave the held Instant Mode key out of the modifiers they add from the
+keyboard. Most cases below are written for Shift; with Command, read "Command" for
+"Shift", except that Shift+Backspace and Shift+Esc stay Shift's.
 
 The existing `blocks` boundary holds the original prefix; `instant_mode` is `Some(true)`
 while instant, `Some(false)` while buffering, and `None` outside this mode. There is
@@ -18,7 +30,8 @@ retain their existing behavior. Quote/backtick starters are syntax, not Instant
 Mode prefixes. Chord keys retain their physical-key mapping: Shift+Minus is `-`
 although a JavaScript KeyboardEvent reports `_`.
 
-Escape and Shift+Backspace clear the lock. Unshifted Backspace removes suffix keys
+Escape and Shift+Backspace clear the lock (with the Instant Mode key released, unless
+it is Shift). Unshifted Backspace removes suffix keys
 first, then the locked block. Leaving Chord mode resets everything. Caps, Space
 completion and Tab keep their existing roles. Macro/escape expansion edits only a
 buffered suffix, so it cannot rewrite the locked prefix. Keyboard callbacks remain

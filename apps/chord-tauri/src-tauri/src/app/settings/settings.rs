@@ -1,5 +1,7 @@
 use crate::app::settings::settings_ui::SettingsUi;
-use crate::models::{DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, parse_global_placeholder_prefix};
+use crate::models::{
+    DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantModeModifier, parse_global_placeholder_prefix,
+};
 use crate::startup::APP_STATE_STORE_PATH;
 use crate::state::{AppSettingsObservable, AppSettingsState, Observable};
 use crate::tray::TRAY_ID;
@@ -103,6 +105,35 @@ impl AppSettings {
                 return Err(error).context("failed to save the default global prefix");
             }
             state.default_global_prefix_for_placeholders = symbol;
+            Ok(state)
+        })
+    }
+
+    /// The key held for Instant Mode; see `InstantModeModifier`.
+    pub fn instant_mode_modifier(&self) -> InstantModeModifier {
+        self.observable
+            .get_state()
+            .map(|state| state.instant_mode_modifier)
+            .unwrap_or_default()
+    }
+
+    /// Writes only its own key, as `set_default_global_prefix_for_placeholders` does.
+    /// Takes effect the next time Chord mode begins.
+    pub fn set_instant_mode_modifier(&self, modifier: InstantModeModifier) -> anyhow::Result<()> {
+        self.observable.try_set_state(|mut state| {
+            let store = self.handle.store(APP_STATE_STORE_PATH)?;
+            let key = INSTANT_MODE_MODIFIER_KEY;
+            let previous = store.get(key);
+            store.set(key, serde_json::to_value(modifier)?);
+            if let Err(error) = store.save() {
+                if let Some(previous) = previous {
+                    store.set(key, previous);
+                } else {
+                    store.delete(key);
+                }
+                return Err(error).context("failed to save the Instant Mode key");
+            }
+            state.instant_mode_modifier = modifier;
             Ok(state)
         })
     }
@@ -231,11 +262,17 @@ impl AppSettings {
                     .and_then(|value| parse_global_placeholder_prefix(value).ok())
             })
             .unwrap_or(DEFAULT_GLOBAL_PLACEHOLDER_PREFIX);
+        // A name this version doesn't know, say from a newer one, falls back to the default.
+        let instant_mode_modifier = store
+            .get(INSTANT_MODE_MODIFIER_KEY)
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default();
         self.observable.set_state(|state| AppSettingsState {
             show_menu_bar_icon,
             show_dock_icon,
             is_chord_panel_hidden_by_default,
             default_global_prefix_for_placeholders,
+            instant_mode_modifier,
             ..state
         })
     }
@@ -289,3 +326,4 @@ const HIDE_HINT_PANEL_BY_DEFAULT_KEY: &str = "hideGuideByDefault";
 const ONBOARDING_COMPLETE_KEY: &str = "onboardingComplete";
 const SETTINGS_SIDEBAR_COLLAPSED_KEY: &str = "settingsSidebarCollapsed";
 const DEFAULT_GLOBAL_PREFIX_FOR_PLACEHOLDERS_KEY: &str = "defaultGlobalPrefixForPlaceholders";
+const INSTANT_MODE_MODIFIER_KEY: &str = "instantModeModifier";

@@ -17,6 +17,8 @@ mod chord_action;
 pub use chord_action::*;
 mod chord_keyboard_event;
 pub use chord_keyboard_event::*;
+mod instant_mode_modifier;
+pub use instant_mode_modifier::*;
 mod raw_chord_package;
 pub use raw_chord_package::*;
 mod chords_file;

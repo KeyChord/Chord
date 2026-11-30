@@ -1,5 +1,5 @@
 use crate::define_observable;
-use crate::models::DEFAULT_GLOBAL_PLACEHOLDER_PREFIX;
+use crate::models::{DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantModeModifier};
 use serde::Serialize;
 use typeshare::typeshare;
 
@@ -17,6 +17,8 @@ pub struct AppSettingsState {
     pub is_onboarding_complete: bool,
     pub is_settings_sidebar_collapsed: bool,
     pub default_global_prefix_for_placeholders: char,
+    /// Held after a global prefix to run each key pressed with it at once.
+    pub instant_mode_modifier: InstantModeModifier,
 }
 
 impl Default for AppSettingsState {
@@ -36,6 +38,7 @@ impl Default for AppSettingsState {
             is_onboarding_complete: false,
             is_settings_sidebar_collapsed: false,
             default_global_prefix_for_placeholders: DEFAULT_GLOBAL_PLACEHOLDER_PREFIX,
+            instant_mode_modifier: InstantModeModifier::default(),
         }
     }
 }

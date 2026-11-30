@@ -1,4 +1,4 @@
-use crate::models::{ChordKeyboardEvent, Key, KeyEvent};
+use crate::models::{ChordKeyboardEvent, InstantModeModifier, Key, KeyEvent};
 use crate::state::ChordInputState;
 
 #[derive(Debug, PartialEq)]
@@ -13,27 +13,29 @@ pub(super) enum InstantInput {
 }
 
 /// Global-prefix handling shared by the native input entry point and portable tests.
+/// `first_press` says no key of `modifier` was held before this event.
 pub(super) fn handle_instant_key_event(
     state: &mut ChordInputState,
     key_event: &KeyEvent,
     event: &ChordKeyboardEvent,
-    first_shift: bool,
+    modifier: InstantModeModifier,
+    first_press: bool,
 ) -> InstantInput {
     use keycode::KeyMappingCode::*;
     match key_event {
-        KeyEvent::Release(Key(ShiftLeft | ShiftRight)) if state.instant_mode.is_some() => {
-            if !event.shift_key {
+        KeyEvent::Release(key) if modifier.is_key(key) && state.instant_mode.is_some() => {
+            if !modifier.is_held(event) {
                 state.instant_mode = Some(false);
             }
             return InstantInput::Changed;
         }
         _ => {}
     }
-    if event.repeat || event.ctrl_key || event.alt_key || event.meta_key {
+    if event.repeat || modifier.others_held(event) {
         return InstantInput::Pass;
     }
     match key_event {
-        KeyEvent::Press(Key(ShiftLeft | ShiftRight)) if first_shift => {
+        KeyEvent::Press(key) if modifier.is_key(key) && first_press => {
             if state.instant_mode.is_some() {
                 let run = state.has_loose_keys().then(|| InstantInput::Execute {
                     input: state.input.clone(),
@@ -51,7 +53,7 @@ pub(super) fn handle_instant_key_event(
                 return InstantInput::Changed;
             }
         }
-        KeyEvent::Press(key) if event.shift_key && !Key::modifiers().contains(key) => {
+        KeyEvent::Press(key) if modifier.is_held(event) && !Key::modifiers().contains(key) => {
             // These remain Chord's completion, cancellation and editing controls.
             if matches!(key.0, Escape | Backspace | Tab | Space | CapsLock) {
                 return InstantInput::Pass;
@@ -65,9 +67,9 @@ pub(super) fn handle_instant_key_event(
                     hold: true,
                 };
             }
-            // Shift can arrive before the first prefix key, including a Shift already
+            // The modifier can arrive before the first prefix key, including one already
             // held when Caps+Space started Chord. Use sequence characters, not the
-            // shifted KeyboardEvent.key ('_' on the physical Minus key).
+            // modified KeyboardEvent.key ('_' on the physical Minus key with Shift).
             if state.input.is_empty() && is_global_prefix(&[*key]) {
                 state.input.push(*key);
                 lock_prefix(state);
@@ -102,10 +104,16 @@ mod tests {
         state: ChordInputState,
         held: HashSet<Key>,
         runs: Vec<Vec<Key>>,
+        modifier: InstantModeModifier,
     }
 
     impl Input {
+        /// Shift as the Instant Mode key, as most of these cases were written for it.
         fn new(buffer: &str) -> Self {
+            Self::with(buffer, InstantModeModifier::Shift)
+        }
+
+        fn with(buffer: &str, modifier: InstantModeModifier) -> Self {
             Self {
                 state: ChordInputState {
                     input: keys(buffer),
@@ -113,14 +121,13 @@ mod tests {
                 },
                 held: HashSet::new(),
                 runs: vec![],
+                modifier,
             }
         }
 
         fn event(&mut self, event: KeyEvent) -> InstantInput {
-            let was_shift = self
-                .held
-                .iter()
-                .any(|key| matches!(key.0, ShiftLeft | ShiftRight));
+            let modifier = self.modifier;
+            let was_held = self.held.iter().any(|key| modifier.is_key(key));
             let repeat = match event {
                 KeyEvent::Press(key) => !self.held.insert(key),
                 KeyEvent::Release(key) => {
@@ -133,7 +140,8 @@ mod tests {
                 &self.held.iter().copied().collect::<Vec<_>>(),
                 repeat,
             );
-            let result = handle_instant_key_event(&mut self.state, &event, &keyboard, !was_shift);
+            let result =
+                handle_instant_key_event(&mut self.state, &event, &keyboard, modifier, !was_held);
             if let InstantInput::Execute { input, .. } = &result {
                 self.runs.push(input.clone());
             }
@@ -303,5 +311,56 @@ mod tests {
         input.state.input = keys("/f");
         input.press(ShiftRight);
         input.locked("/f", true);
+    }
+    #[test]
+    fn every_modifier_locks_a_prefix_and_runs_held_and_buffered_keys() {
+        use InstantModeModifier::*;
+        for modifier in [Meta, Shift, Alt, Control] {
+            let [left, right] = modifier.keys().map(|key| key.0);
+            let mut input = Input::with("-w", modifier);
+            assert_eq!(input.press(left), InstantInput::Changed);
+            input.locked("-w", true);
+            input.press(KeyA);
+            input.release(KeyA);
+            input.release(left);
+            input.locked("-w", false);
+            input.state.input.extend(keys("bc"));
+            input.press(right);
+            input.locked("-w", true);
+            assert_eq!(input.runs, [keys("-wa"), keys("-wbc")], "{modifier:?}");
+        }
+    }
+
+    #[test]
+    fn command_first_locks_the_prefix_key_and_shift_keeps_its_blocks() {
+        let mut input = Input::with("", InstantModeModifier::Meta);
+        assert_eq!(input.press(MetaLeft), InstantInput::Pass);
+        assert_eq!(input.press(Minus), InstantInput::Changed);
+        input.locked("-", true);
+        input.press(Slash);
+        assert_eq!(input.runs, [keys("-/")]);
+
+        // Shift is not the Instant Mode key, so it locks nothing and runs nothing.
+        let mut input = Input::with("-", InstantModeModifier::Meta);
+        assert_eq!(input.press(ShiftLeft), InstantInput::Pass);
+        assert_eq!(input.press(KeyA), InstantInput::Pass);
+        assert_eq!(input.state.instant_mode, None);
+        assert!(input.runs.is_empty());
+    }
+
+    #[test]
+    fn shift_with_command_is_another_combination() {
+        let mut input = Input::with("-", InstantModeModifier::Meta);
+        input.press(MetaLeft);
+        input.press(ShiftLeft);
+        assert_eq!(input.press(KeyA), InstantInput::Pass);
+        input.release(KeyA);
+        input.release(ShiftLeft);
+        input.press(KeyB);
+        assert_eq!(input.runs, [keys("-b")]);
+        // Releasing Command while Shift is held still leaves Instant Mode.
+        input.press(ShiftLeft);
+        assert_eq!(input.release(MetaLeft), InstantInput::Changed);
+        assert_eq!(input.state.instant_mode, Some(false));
     }
 }

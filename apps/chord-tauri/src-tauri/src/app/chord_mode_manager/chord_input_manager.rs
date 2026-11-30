@@ -6,8 +6,8 @@ use crate::app::chord_runner::{ChordActionTask, release_chord_sequences};
 use crate::app::state::AppSingleton;
 use crate::models::{
     ChordEventTrigger, ChordInputEvent, ChordKeyboardEvent, ChordMacroName, ChordMacros,
-    ChordTaskAction, Key, KeyEvent, MetaChordCommand, expand_typed_reference, has_pending_escape,
-    select_escape,
+    ChordTaskAction, InstantModeModifier, Key, KeyEvent, MetaChordCommand, expand_typed_reference,
+    has_pending_escape, select_escape,
 };
 use crate::state::{
     ChordExecutionObservable, ChordInputObservable, ChordInputState, ChordMacrosObservable,
@@ -34,6 +34,9 @@ pub struct ChordInputManager {
     /// Keys already held when insert mode began, such as Space; their repeats type nothing.
     #[inject(Mutex::new(HashSet::new()))]
     carried_keys: Mutex<HashSet<Key>>,
+    /// The key held for Instant Mode, read from Settings as Chord mode begins.
+    #[inject(Mutex::new(InstantModeModifier::default()))]
+    instant_modifier: Mutex<InstantModeModifier>,
     #[inject(Mutex::new(ChordSequence::default()))]
     sequence: Mutex<ChordSequence>,
     #[inject(ChordTaskQueue::default())]
@@ -150,26 +153,24 @@ impl ChordInputManager {
     }
 
     /// Starts following the keys held for a chord, from the modifiers already held as
-    /// Chord mode begins.
-    pub fn begin(&self, held_modifiers: Vec<Key>) {
+    /// Chord mode begins, with `instant_modifier` as the Instant Mode key.
+    pub fn begin(&self, held_modifiers: Vec<Key>, instant_modifier: InstantModeModifier) {
         *self.held_keys.lock() = held_modifiers.into_iter().collect();
+        *self.instant_modifier.lock() = instant_modifier;
     }
 
     // Called only while Chord mode is active.
     pub fn handle_key_event(&self, key_event: &KeyEvent) -> Result<()> {
-        let (event, first_shift, non_shift_modifier) = {
+        let instant_modifier = *self.instant_modifier.lock();
+        let (event, first_instant_modifier, other_modifier) = {
             let mut held = self.held_keys.lock();
-            let first_shift = !held.iter().any(|key| {
-                matches!(
-                    key.0,
-                    KeyMappingCode::ShiftLeft | KeyMappingCode::ShiftRight
-                )
-            });
+            let first_instant_modifier = !held.iter().any(|key| instant_modifier.is_key(key));
             let event = track_key_event(&mut held, key_event);
-            let non_shift_modifier = held
+            let modifiers = Key::modifiers();
+            let other_modifier = held
                 .iter()
-                .any(|key| Key::non_shift_modifiers().contains(key));
-            (event, first_shift, non_shift_modifier)
+                .any(|key| modifiers.contains(key) && !instant_modifier.is_key(key));
+            (event, first_instant_modifier, other_modifier)
         };
         let fresh_press = !event.repeat;
         let (KeyEvent::Press(key) | KeyEvent::Release(key)) = key_event;
@@ -196,14 +197,18 @@ impl ChordInputManager {
         // This is the keyboard entry point used by Chord mode. Instant input runs
         // against a snapshot of the locked prefix; it never appends the action key.
         let mut state = self.observable.get_state()?;
-        let instant = if non_shift_modifier
-            && !matches!(
-                key_event,
-                KeyEvent::Release(Key(KeyMappingCode::ShiftLeft | KeyMappingCode::ShiftRight))
-            ) {
+        let releases_instant_modifier =
+            matches!(key_event, KeyEvent::Release(key) if instant_modifier.is_key(key));
+        let instant = if other_modifier && !releases_instant_modifier {
             InstantInput::Pass
         } else {
-            handle_instant_key_event(&mut state, key_event, &event, first_shift)
+            handle_instant_key_event(
+                &mut state,
+                key_event,
+                &event,
+                instant_modifier,
+                first_instant_modifier,
+            )
         };
         match instant {
             InstantInput::Execute {
@@ -797,10 +802,16 @@ impl ChordInputManager {
             *self.carried_keys.lock() = self.held_keys.lock().clone();
         }
         self.observable.set_state(|state| {
-            let locked_len = state.block_len();
+            // Instant Mode's locked prefix is the first block. When Shift is not the
+            // Instant Mode key, Shift blocks typed after it add to what stays, and
+            // Backspace can remove them again without unlocking the prefix.
+            let locked_len = state
+                .blocks
+                .first()
+                .map_or(0, |&end| (end as usize).min(state.input.len()));
             let instant_mode = state.instant_mode.filter(|_| {
                 locked_len > 0
-                    && blocks == state.blocks
+                    && blocks.first() == state.blocks.first()
                     && input.starts_with(&state.input[..locked_len])
             });
             ChordInputState {

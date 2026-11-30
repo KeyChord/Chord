@@ -61,6 +61,7 @@ impl Panel {
 struct ChordInputManager {
     held_keys: Mutex<HashSet<Key>>,
     carried_keys: Mutex<HashSet<Key>>,
+    instant_modifier: Mutex<InstantModeModifier>,
     active_task_run: Mutex<Option<(ChordInputEvent, ())>>,
     observable: Observable,
     sequence: Mutex<Sequence>,
@@ -111,6 +112,15 @@ impl ChordInputManager {
 include!(concat!(env!("OUT_DIR"), "/manager.rs"));
 
 use keycode::KeyMappingCode::*;
+/// Shift as the Instant Mode key, which most of these cases were written for.
+fn shift_manager() -> ChordInputManager {
+    manager_with(InstantModeModifier::Shift)
+}
+fn manager_with(modifier: InstantModeModifier) -> ChordInputManager {
+    let manager = ChordInputManager::default();
+    manager.begin(vec![], modifier);
+    manager
+}
 fn keys(text: &str) -> Vec<Key> {
     Key::parse_sequence(text).unwrap()
 }
@@ -148,7 +158,7 @@ fn text(manager: &ChordInputManager, text: &str) {
 #[test]
 fn keyboard_entry_handles_both_orders_and_immediate_actions_without_buffer_growth() {
     for shift_first in [false, true] {
-        let manager = ChordInputManager::default();
+        let manager = shift_manager();
         if shift_first {
             press(&manager, ShiftLeft);
             tap(&manager, Minus);
@@ -177,7 +187,7 @@ fn keyboard_entry_handles_both_orders_and_immediate_actions_without_buffer_growt
 
 #[test]
 fn keyboard_entry_buffers_multiple_keys_and_executes_once_on_shift_across_cycles() {
-    let manager = ChordInputManager::default();
+    let manager = shift_manager();
     text(&manager, "-wm");
     press(&manager, ShiftLeft);
     for suffix in ["ab", "cd", "ef"] {
@@ -206,7 +216,7 @@ fn keyboard_entry_buffers_multiple_keys_and_executes_once_on_shift_across_cycles
 #[test]
 fn keyboard_entry_supports_shift_carried_in_and_both_near_simultaneous_orders() {
     for order in [[Minus, ShiftLeft], [ShiftLeft, Minus]] {
-        let manager = ChordInputManager::default();
+        let manager = shift_manager();
         for key in order {
             press(&manager, key);
         }
@@ -215,8 +225,8 @@ fn keyboard_entry_supports_shift_carried_in_and_both_near_simultaneous_orders() 
         assert_eq!(ran(&manager), ["-/"]);
         assert_eq!(input(&manager).input, keys("-"));
     }
-    let manager = ChordInputManager::default();
-    manager.begin(vec![Key(ShiftRight)]);
+    let manager = shift_manager();
+    manager.begin(vec![Key(ShiftRight)], InstantModeModifier::Shift);
     tap(&manager, Minus);
     tap(&manager, Semicolon);
     assert_eq!(ran(&manager), ["-;"]);
@@ -226,7 +236,7 @@ fn keyboard_entry_supports_shift_carried_in_and_both_near_simultaneous_orders() 
 fn keyboard_entry_preserves_cancel_backspace_reset_and_failed_action_lock() {
     for cancel in [Escape, Backspace] {
         // Shift+Backspace is the existing clear control
-        let manager = ChordInputManager::default();
+        let manager = shift_manager();
         tap(&manager, Minus);
         press(&manager, ShiftLeft);
         tap(&manager, cancel);
@@ -237,7 +247,7 @@ fn keyboard_entry_preserves_cancel_backspace_reset_and_failed_action_lock() {
         release(&manager, Space);
         assert_eq!(ran(&manager), ["ab"]);
     }
-    let manager = ChordInputManager::default();
+    let manager = shift_manager();
     tap(&manager, Minus);
     press(&manager, ShiftLeft);
     release(&manager, ShiftLeft);
@@ -264,7 +274,7 @@ fn keyboard_entry_preserves_cancel_backspace_reset_and_failed_action_lock() {
 
 #[test]
 fn keyboard_entry_preserves_local_blocks_meta_config_and_insert_modes() {
-    let manager = ChordInputManager::default();
+    let manager = shift_manager();
     text(&manager, "g");
     press(&manager, ShiftLeft);
     tap(&manager, KeyD);
@@ -290,7 +300,7 @@ fn keyboard_entry_preserves_local_blocks_meta_config_and_insert_modes() {
 
 #[test]
 fn keyboard_entry_preserves_original_lock_when_expanding_suffix_escapes() {
-    let manager = ChordInputManager::default();
+    let manager = shift_manager();
     text(&manager, "-w");
     press(&manager, ShiftLeft);
     release(&manager, ShiftLeft);
@@ -310,7 +320,7 @@ fn keyboard_entry_preserves_original_lock_when_expanding_suffix_escapes() {
 
 #[test]
 fn keyboard_entry_ignores_non_shift_modifiers_and_keeps_empty_suffix_inert() {
-    let manager = ChordInputManager::default();
+    let manager = shift_manager();
     tap(&manager, Minus);
     press(&manager, ShiftLeft);
     for modifier in [ControlLeft, MetaLeft, AltLeft, Fn] {
@@ -326,4 +336,78 @@ fn keyboard_entry_ignores_non_shift_modifiers_and_keeps_empty_suffix_inert() {
     }
     release(&manager, Space);
     assert!(ran(&manager).is_empty());
+}
+
+#[test]
+fn keyboard_entry_defaults_to_the_platform_key_and_follows_the_chosen_one() {
+    let unconfigured = ChordInputManager::default();
+    assert_eq!(
+        *unconfigured.instant_modifier.lock(),
+        InstantModeModifier::default()
+    );
+    use InstantModeModifier::*;
+    for modifier in [Meta, Shift, Alt, Control] {
+        let [left, right] = modifier.keys().map(|key| key.0);
+        let manager = manager_with(modifier);
+        text(&manager, "-w");
+        press(&manager, left);
+        tap(&manager, KeyA);
+        press(&manager, KeyA);
+        press(&manager, KeyA); // held-key repeat does not execute again
+        release(&manager, KeyA);
+        release(&manager, left);
+        text(&manager, "bc");
+        press(&manager, right);
+        assert_eq!(input(&manager).input, keys("-w"), "{modifier:?}");
+        assert_eq!(input(&manager).instant_mode, Some(true));
+        release(&manager, right);
+        release(&manager, Space); // the prefix alone is not executable
+        assert_eq!(ran(&manager), ["-wa", "-wa", "-wbc"], "{modifier:?}");
+    }
+}
+
+#[test]
+fn keyboard_entry_with_command_leaves_shift_to_its_blocks() {
+    let manager = manager_with(InstantModeModifier::Meta);
+    // Shift after a global prefix types a block, as before Instant Mode.
+    tap(&manager, Minus);
+    press(&manager, ShiftLeft);
+    tap(&manager, KeyW);
+    release(&manager, ShiftLeft);
+    assert_eq!(input(&manager).blocks, [2]);
+    assert_eq!(input(&manager).instant_mode, None);
+    text(&manager, "a");
+    release(&manager, Space);
+    assert_eq!(ran(&manager), ["-wa"]);
+    assert_eq!(input(&manager).input, keys("-w"));
+
+    // Command first, then the prefix key.
+    let manager = manager_with(InstantModeModifier::Meta);
+    press(&manager, MetaLeft);
+    tap(&manager, Minus);
+    tap(&manager, Slash);
+    // Shift with Command held is another combination.
+    press(&manager, ShiftLeft);
+    tap(&manager, KeyA);
+    release(&manager, ShiftLeft);
+    assert_eq!(ran(&manager), ["-/"]);
+    assert_eq!(input(&manager).input, keys("-"));
+
+    // A Shift block typed while buffering stays with the lock and can be removed again.
+    release(&manager, MetaLeft);
+    press(&manager, ShiftLeft);
+    tap(&manager, KeyW);
+    release(&manager, ShiftLeft);
+    text(&manager, "b");
+    press(&manager, MetaLeft);
+    assert_eq!(ran(&manager), ["-/", "-wb"]);
+    assert_eq!(input(&manager).input, keys("-w"));
+    assert_eq!(input(&manager).instant_mode, Some(true));
+    release(&manager, MetaLeft);
+    tap(&manager, Backspace);
+    assert_eq!(input(&manager).input, keys("-"));
+    assert_eq!(input(&manager).instant_mode, Some(false));
+    press(&manager, MetaLeft);
+    tap(&manager, KeyC);
+    assert_eq!(ran(&manager), ["-/", "-wb", "-c"]);
 }

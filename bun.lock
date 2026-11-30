@@ -676,6 +676,10 @@
         "@chord/dev.improve.chord.api.taurpc": "workspace:*",
         "@chord/dev.improve.chord.components.ui.button": "workspace:*",
         "@chord/dev.improve.chord.components.ui.card": "workspace:*",
+        "@chord/dev.improve.chord.components.ui.label": "workspace:*",
+        "@chord/dev.improve.chord.components.ui.select": "workspace:*",
+        "@chord/dev.improve.chord.lib.state": "workspace:*",
+        "@chord/dev.improve.chord.lib.typeshare": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.shortcut-keys": "workspace:*",
         "lucide-react": "^1.57.0",
         "react": "^19.3.1",
@@ -683,6 +687,7 @@
       "devDependencies": {
         "@types/react": "^19.3.0",
         "@types/react-dom": "^19.3.0",
+        "react-dom": "^19.3.1",
       },
     },
     "packages/dev/improve/chord/routes/settings/_components/active-chords-tab": {

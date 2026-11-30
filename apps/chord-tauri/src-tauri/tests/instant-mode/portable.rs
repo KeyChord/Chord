@@ -14,12 +14,14 @@ mod chord_keyboard_event;
 mod chord_layout;
 #[path = "../../src/models/chord_macros.rs"]
 mod chord_macros;
+#[path = "../../src/models/instant_mode_modifier.rs"]
+mod instant_mode_modifier;
 #[path = "../../src/models/key.rs"]
 mod key;
 mod models {
     pub use crate::{
         chord_command::*, chord_escape::*, chord_keyboard_event::*, chord_layout::*,
-        chord_macros::*, key::*,
+        chord_macros::*, instant_mode_modifier::*, key::*,
     };
     include!(concat!(env!("OUT_DIR"), "/models.rs"));
 }

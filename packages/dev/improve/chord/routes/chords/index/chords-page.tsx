@@ -1,8 +1,9 @@
-import type { Chord, ChordExecutionState, ChordHint, ChordInputState, ChordMacrosState, ChordPanelState, ChordReference, FrontmostState, HintPanelState } from '@chord/dev.improve.chord.lib.typeshare';
+import type { Chord, ChordExecutionState, ChordHint, ChordInputState, ChordMacrosState, ChordPanelState, ChordReference, FrontmostState, HintPanelState, InstantModeModifier } from '@chord/dev.improve.chord.lib.typeshare';
 import { cn } from '@chord/com.npmjs.utils-cn';
 import { hasKeySymbol, Kbd, KeyLabel } from '@chord/dev.improve.chord.components.ui.kbd';
 import { useHintPanelState } from '@chord/dev.improve.chord.lib.state/hint-panel';
 import { getCollapseEarlierKeys } from '@chord/dev.improve.chord.lib.state/panel-preferences';
+import { defaultInstantModeModifier, instantModeModifierName } from '@chord/dev.improve.chord.lib.state/instant-mode-modifier';
 import { emit, listen } from '@tauri-apps/api/event';
 import { blockDisplayEnds, getCommandPrefix, getRangeHint, isDeletionOf, normalizeChordTokens, normalizeToken, quoteTextPositions, withQuoteTexts } from '#chord-tokens';
 import { getEscapeSuggestions } from '#chord-suggestions';
@@ -146,8 +147,8 @@ function ChordKeyRow({
 export function ChordsPage() {
 	return (
 		<HintPanelStates>
-			{(chordInputData, chordPanelData, frontmostData, hintPanelData, chordExecutionData, chordMacrosData, defaultGlobalPrefixForPlaceholders) => (
-				<ChordsPageContent chordInputData={chordInputData} chordPanelData={chordPanelData} frontmostData={frontmostData} hintPanelData={hintPanelData} chordExecutionData={chordExecutionData} chordMacrosData={chordMacrosData} defaultGlobalPrefixForPlaceholders={defaultGlobalPrefixForPlaceholders} />
+			{(chordInputData, chordPanelData, frontmostData, hintPanelData, chordExecutionData, chordMacrosData, defaultGlobalPrefixForPlaceholders, instantModeModifier) => (
+				<ChordsPageContent chordInputData={chordInputData} chordPanelData={chordPanelData} frontmostData={frontmostData} hintPanelData={hintPanelData} chordExecutionData={chordExecutionData} chordMacrosData={chordMacrosData} defaultGlobalPrefixForPlaceholders={defaultGlobalPrefixForPlaceholders} instantModeModifier={instantModeModifier} />
 			)}
 		</HintPanelStates>
 	);
@@ -167,6 +168,7 @@ function HintPanelStates({ children }: {
 		chordExecution: ChordExecutionState,
 		chordMacros: ChordMacrosState,
 		defaultGlobalPrefixForPlaceholders: string,
+		instantModeModifier: InstantModeModifier,
 	) => ReactNode
 }) {
 	const queries = [
@@ -185,7 +187,7 @@ function HintPanelStates({ children }: {
 	if (!chordInput.data || !chordPanel.data || !frontmost.data || !hintPanel.data || !chordExecution.data || !chordMacros.data || !settings.data) {
 		return null;
 	}
-	return children(chordInput.data, chordPanel.data, frontmost.data, hintPanel.data, chordExecution.data, chordMacros.data, settings.data.defaultGlobalPrefixForPlaceholders);
+	return children(chordInput.data, chordPanel.data, frontmost.data, hintPanel.data, chordExecution.data, chordMacros.data, settings.data.defaultGlobalPrefixForPlaceholders, settings.data.instantModeModifier);
 }
 
 export function ChordsPageContent({
@@ -196,6 +198,7 @@ export function ChordsPageContent({
 	chordExecutionData,
 	chordMacrosData,
 	defaultGlobalPrefixForPlaceholders,
+	instantModeModifier,
 }: {
 	chordInputData: ChordInputState
 	chordPanelData: ChordPanelState
@@ -204,6 +207,8 @@ export function ChordsPageContent({
 	chordExecutionData: ChordExecutionState
 	chordMacrosData: ChordMacrosState
 	defaultGlobalPrefixForPlaceholders?: string
+	/** The key held for Instant Mode, as chosen in Settings. */
+	instantModeModifier?: InstantModeModifier
 }) {
 	const chordInputState = chordInputData;
 	const chordPanelState = chordPanelData;
@@ -213,6 +218,7 @@ export function ChordsPageContent({
 	const { packages } = hintPanelData;
 	const { loops, metaCommands, haltLoopTemplate } = chordExecutionData;
 	const isFloating = chordPanelState.layout === 'floating-bottom';
+	const instantKeyName = instantModeModifierName(instantModeModifier ?? defaultInstantModeModifier());
 
 	const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
 	const [surfaceVersion, setSurfaceVersion] = useState(0);
@@ -612,7 +618,7 @@ export function ChordsPageContent({
 						<div
 							role="status"
 							className="mb-1.5 text-center text-xs font-medium text-sky-800 dark:text-sky-200"
-							title={chordInputState.instantMode ? 'Release Shift to type a multikey chord' : 'Press Shift to run buffered keys'}
+							title={chordInputState.instantMode ? `Release ${instantKeyName} to type a multikey chord` : `Press ${instantKeyName} to run buffered keys`}
 						>
 							{chordInputState.instantMode ? 'Instant Mode' : 'Buffering'}
 						</div>

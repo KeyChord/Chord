@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
-import { ChordLayout, type HintPanelPackage } from "@chord/dev.improve.chord.lib.typeshare";
+import { ChordLayout, InstantModeModifier, type HintPanelPackage } from "@chord/dev.improve.chord.lib.typeshare";
 
 // The passive overlay only uses the viewport during server rendering. Effects
 // that talk to Tauri do not run, and TauRPC needs the browser's Proxy constructor.
@@ -379,6 +379,7 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
       hintPanelData: { packages: [] },
       chordExecutionData: { loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" },
       chordMacrosData: { entries: [] },
+      instantModeModifier: InstantModeModifier.Shift,
     };
     const instant = renderToString(<ChordsPageContent {...props} />);
     expect(instant).toContain("Instant Mode");
@@ -391,5 +392,10 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
     const local = renderToString(<ChordsPageContent {...props} chordInputData={{ ...props.chordInputData!, instantMode: undefined }} />);
     expect(local).not.toContain("Instant Mode");
     expect(local).not.toContain("Press Shift to run buffered keys");
+    // The panel names the key chosen in Settings, and Command when none reached it.
+    const option = renderToString(<ChordsPageContent {...props} instantModeModifier={InstantModeModifier.Alt} />);
+    expect(option).toContain("Release Option to type a multikey chord");
+    const unset = renderToString(<ChordsPageContent {...props} instantModeModifier={undefined} />);
+    expect(unset).toContain("Release Command to type a multikey chord");
   });
 }
