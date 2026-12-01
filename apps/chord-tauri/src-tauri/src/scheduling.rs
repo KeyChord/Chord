@@ -21,8 +21,9 @@
 //! and a real-time one 0.009 ms / 0.012 ms.
 //!
 //! A process Chord starts itself is capped at 31 whatever its threads ask for, until
-//! it registers with macOS as an application of its own. A package worker does that
-//! when it creates its `NSApplication`. A thread does not pass its class on to the
+//! it has an application's role. Creating an `NSApplication` gives it one; a package
+//! worker, which has no `NSApplication` unless its package makes one, takes the same
+//! role with [`take_application_role`]. A thread does not pass its class on to the
 //! threads it creates.
 
 // Only macOS has anything to do here.
@@ -102,6 +103,19 @@ pub fn current_thread_priority() -> Option<i32> {
 pub fn stay_responsive_in_background() {
     #[cfg(target_os = "macos")]
     macos::stay_responsive_in_background();
+}
+
+/// Gives the calling process the role macOS gives an accessory application, so a
+/// process Chord started is no longer capped at 31. For a package worker, which gets
+/// that role from no `NSApplication` of its own. A failure goes to stderr, which a
+/// worker forwards to Chord's log.
+///
+/// Measured on children of an app opened through LaunchServices, each asking for
+/// user-initiated: a plain child ran at 31; one with an accessory `NSApplication` and
+/// one that took this role both had role 7 and ran at 46, and still did 70 s later.
+pub fn take_application_role() {
+    #[cfg(target_os = "macos")]
+    macos::take_application_role();
 }
 
 #[cfg(target_os = "macos")]
@@ -199,6 +213,34 @@ mod macos {
             NSProcessInfo::processInfo().beginActivityWithOptions_reason(options, &reason);
         // The activity ends when its token is released, so it never is.
         std::mem::forget(activity);
+    }
+
+    /// From <mach/task_policy.h>, which libc does not bind.
+    const TASK_CATEGORY_POLICY: u32 = 1;
+    const TASK_DEFAULT_APPLICATION: i32 = 7;
+
+    unsafe extern "C" {
+        fn task_policy_set(
+            task: libc::mach_port_t,
+            flavor: u32,
+            policy: *mut i32,
+            count: u32,
+        ) -> libc::kern_return_t;
+    }
+
+    pub(super) fn take_application_role() {
+        let mut role = TASK_DEFAULT_APPLICATION;
+        // libc's deprecated accessor still exposes the platform's mach_task_self macro.
+        #[allow(deprecated)]
+        // SAFETY: reads the calling task's own port name; nothing to release.
+        let task = unsafe { libc::mach_task_self() };
+        // SAFETY: the policy is the one integer the count says, and outlives the call.
+        let status = unsafe { task_policy_set(task, TASK_CATEGORY_POLICY, &raw mut role, 1) };
+        if status != 0 {
+            eprintln!(
+                "Could not give this process an application's role (error {status}); macOS keeps it at priority 31 or below"
+            );
+        }
     }
 }
 

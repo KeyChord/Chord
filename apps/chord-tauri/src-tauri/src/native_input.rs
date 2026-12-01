@@ -341,6 +341,23 @@ pub fn process_has_windows(pid: i32) -> Result<bool> {
     macos::process_has_windows(pid)
 }
 
+/// Whether this process has an `NSApplication`. Asking does not create one, as
+/// `NSApplication::sharedApplication` would. Callable from any thread.
+#[cfg(target_os = "macos")]
+pub fn has_application() -> bool {
+    use std::sync::atomic::{AtomicPtr, Ordering};
+
+    #[link(name = "AppKit", kind = "framework")]
+    unsafe extern "C" {
+        /// AppKit's `NSApp`, which `+[NSApplication sharedApplication]` sets once.
+        static NSApp: *mut std::ffi::c_void;
+    }
+    // SAFETY: `NSApp` is a pointer-sized, aligned global that AppKit writes once on the
+    // main thread; an atomic view of it is sound to read from any thread.
+    let application = unsafe { &*(&raw const NSApp).cast::<AtomicPtr<std::ffi::c_void>>() };
+    !application.load(Ordering::Acquire).is_null()
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) use macos::screenshot_markup_visible;
 

@@ -378,6 +378,9 @@ pub fn run_caps_guardian(state: &std::path::Path) -> anyhow::Result<()> {
 /// Internal package subprocess entry; callers must provide the parent's private IPC endpoint.
 #[cfg(target_os = "macos")]
 pub async fn run_package_worker(address: String, token: String) -> anyhow::Result<()> {
+    // Before the package's threads ask for their priority: with no `NSApplication`,
+    // nothing else lifts the cap macOS puts on a process Chord starts.
+    scheduling::take_application_role();
     bun_js::package_worker::serve(address, token).await
 }
 

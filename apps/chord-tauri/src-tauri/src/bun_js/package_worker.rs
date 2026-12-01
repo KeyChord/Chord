@@ -760,6 +760,11 @@ fn has_work_of_its_own<'js>(
     if busy {
         return Ok(true);
     }
+    // A window needs an `NSApplication`, which the worker makes only if the package
+    // does. Asking WindowServer would connect this process to it for nothing.
+    if !crate::native_input::has_application() {
+        return Ok(false);
+    }
     // Unsure counts as busy: a window closed under the person using it is worse than
     // a worker kept.
     Ok(crate::native_input::process_has_windows(std::process::id() as i32).unwrap_or(true))
@@ -1258,6 +1263,102 @@ export default () => {{
         );
         assert!(started.elapsed() < SETUP_TIMEOUT + Duration::from_secs(5));
         assert!(worker.request(Request::Ping).await.is_err());
+        worker.stop();
+    }
+
+    /// A worker makes no `NSApplication` of its own, still runs what is sent to its main
+    /// thread, and once the package makes one, takes that application's events.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    #[ignore = "requires a freshly built chord executable; see tests/package-isolation/README.md"]
+    async fn a_worker_has_an_application_only_once_its_package_makes_one() {
+        let fixture = Fixture::new();
+        let worker = fixture.worker().await;
+        let id = register(
+            &worker,
+            fixture.module(
+                "app-kit",
+                r#"
+import { dlopen, FFIType, read } from "bun:ffi";
+const objc = "/usr/lib/libobjc.A.dylib";
+const name = (text) => Buffer.from(text + "\0");
+const { symbols: runtime } = dlopen(objc, {
+    objc_getClass: { args: [FFIType.ptr], returns: FFIType.ptr },
+    sel_registerName: { args: [FFIType.ptr], returns: FFIType.ptr },
+});
+const send = (args, returns) => dlopen(objc, { objc_msgSend: { args, returns } }).symbols.objc_msgSend;
+const get = send([FFIType.ptr, FFIType.ptr], FFIType.ptr);
+const getInteger = send([FFIType.ptr, FFIType.ptr], FFIType.i64);
+const onMainThread = send([FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.bool], FFIType.void);
+const post = send([FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.bool], FFIType.void);
+// +otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:
+const makeEvent = send([FFIType.ptr, FFIType.ptr, FFIType.u64, FFIType.f64, FFIType.f64, FFIType.u64,
+    FFIType.f64, FFIType.i64, FFIType.ptr, FFIType.i16, FFIType.i64, FFIType.i64], FFIType.ptr);
+const { symbols: libSystem } = dlopen("/usr/lib/libSystem.B.dylib", {
+    dlsym: { args: [FFIType.i64, FFIType.ptr], returns: FFIType.ptr },
+    dispatch_async_f: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.void },
+    dispatch_semaphore_create: { args: [FFIType.i64], returns: FFIType.ptr },
+    dispatch_semaphore_wait: { args: [FFIType.ptr, FFIType.u64], returns: FFIType.i64 },
+    dispatch_time: { args: [FFIType.u64, FFIType.i64], returns: FFIType.u64 },
+});
+const cls = (text) => runtime.objc_getClass(name(text));
+const sel = (text) => runtime.sel_registerName(name(text));
+const symbol = (text) => libSystem.dlsym(-2, name(text));
+const nsApp = symbol("NSApp");
+const application = () => read.ptr(nsApp);
+const runOnMainThread = (target, selector) =>
+    onMainThread(target, sel("performSelectorOnMainThread:withObject:waitUntilDone:"), sel(selector), null, true);
+// Swift's MainActor runs its jobs on the main dispatch queue.
+const onMainQueue = () => {
+    const done = libSystem.dispatch_semaphore_create(0);
+    libSystem.dispatch_async_f(symbol("_dispatch_main_q"), done, symbol("dispatch_semaphore_signal"));
+    const deadline = libSystem.dispatch_time(0, 300_000_000);
+    if (Number(libSystem.dispatch_semaphore_wait(done, deadline)) !== 0)
+        throw new Error("the main queue did not run");
+};
+const MARK = 4242;
+export default () => async (mode) => {
+    if (mode === "no-application" && application()) throw new Error("the worker made an NSApplication");
+    if (mode === "main-thread") {
+        // Blocks until the main thread runs it: past the action timeout if nothing serves its run loop.
+        runOnMainThread(cls("NSObject"), "class");
+        onMainQueue();
+    }
+    if (mode === "make-application") {
+        runOnMainThread(cls("NSApplication"), "sharedApplication");
+        if (!application()) throw new Error("no NSApplication after making one");
+    }
+    if (mode === "events") {
+        // Only a main thread that takes AppKit events off the queue makes it current.
+        const event = makeEvent(cls("NSEvent"), sel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"),
+            15, 0, 0, 0, 0, 0, null, 0, MARK, 0);
+        post(application(), sel("postEvent:atStart:"), event, false);
+        for (let i = 0; i < 40; i++) {
+            const current = get(application(), sel("currentEvent"));
+            if (current && Number(getInteger(current, sel("data1"))) === MARK) return;
+            await Bun.sleep(5);
+        }
+        throw new Error("the main thread did not take the posted event");
+    }
+};
+"#,
+            ),
+        )
+        .await
+        .unwrap();
+        for mode in [
+            "no-application",
+            "main-thread",
+            "no-application",
+            "make-application",
+            "events",
+            "main-thread",
+        ] {
+            worker
+                .request(invoke(&id, mode))
+                .await
+                .unwrap_or_else(|error| panic!("{mode}: {error:#}"));
+        }
         worker.stop();
     }
 

@@ -14,8 +14,11 @@ app whose chords or global chords use it, or when one of its handlers runs. An
 exited package loses its JS state; app lifecycle events don't wake it. The Linux and
 Windows sidecar doesn't report its work, so its workers stay. Workers have separate process
 groups, so a package job-control signal cannot target the GUI's process group. Native add-ons run in that same
-child, whose Cocoa main loop services Swift's MainActor. The GUI does not execute
-package JavaScript or load package native add-ons.
+child, whose main run loop services Swift's MainActor. A worker makes no `NSApplication`
+unless its package does (to show a window). Its main thread then waits for AppKit
+events instead, and the worker registers with macOS as a background UI element, so
+it never shows in the Dock. The GUI does not execute package JavaScript or load package
+native add-ons.
 
 An abort, segmentation fault, process exit, disconnected IPC stream, or timeout
 terminates that worker. A stable supervisor automatically creates a fresh VM and
@@ -36,8 +39,8 @@ connection, and a liveness check travels with each action and lifecycle callback
 answered within the 15-second deadline, so a worker stuck in package code since
 its last request does not get the five minutes. In the worker, a timer that is
 never due holds Bun's event loop open, so the loop itself serves the package's
-timers, sockets and native callbacks and sleeps in between; the Cocoa main loop
-waits for the next event with no time limit.
+timers, sockets and native callbacks and sleeps in between; the main run loop
+waits with no time limit.
 
 This is fault isolation, not a permissions sandbox: packages retain the user's
 filesystem/process access. Intentionally hostile code and machine-wide resource
