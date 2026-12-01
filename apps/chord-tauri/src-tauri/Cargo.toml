@@ -97,7 +97,7 @@ rbun = { path = "../../../../rbun/crates/rbun" }
 mac-keycode = "0.0.2"
 fix-path-env = { git = "https://github.com/tauri-apps/fix-path-env-rs" }
 block2 = "0.6.2"
-objc2 = "0.6.5"
+objc2 = { version = "0.6.5", features = ["exception"] }
 objc2-app-kit = { version = "0.3.2", features = [ "block2" ] }
 objc2-foundation = { version = "0.3.2", features = [ "block2" ] }
 objc2-core-foundation = "0.3.2"

@@ -109,6 +109,36 @@ fn wake_application() {
     }
 }
 
+/// Has the process check in with LaunchServices as a UI element, as if Chord.app's
+/// Info.plist said `LSUIElement`. Must run before anything creates `NSApplication`.
+///
+/// A package worker runs Chord.app's own executable, and `NSApplication` registers the
+/// process under that bundle's Info.plist, which makes it an ordinary app. The Dock
+/// then added a bouncing Chord tile for every worker that started and kept it until
+/// `setActivationPolicy(Accessory)` took effect, seconds later on a busy Mac. The
+/// check-in reads the main bundle's Info dictionary, which Foundation keeps mutable,
+/// so a key set there first means the Dock never adds the tile.
+#[cfg(target_os = "macos")]
+fn check_in_as_ui_element() {
+    use objc2::msg_send;
+    use objc2_foundation::{NSBundle, NSNumber, NSString};
+
+    let Some(info) = NSBundle::mainBundle().infoDictionary() else {
+        return;
+    };
+    let key = NSString::from_str("LSUIElement");
+    let value = NSNumber::numberWithBool(true);
+    // Were the dictionary ever immutable, this raises and the worker only shows in the
+    // Dock until its activation policy changes.
+    let result = objc2::exception::catch(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: `setObject:forKey:` takes an object and a copyable key, which these are.
+        let _: () = unsafe { msg_send![&*info, setObject: &*value, forKey: &*key] };
+    }));
+    if let Err(exception) = result {
+        eprintln!("Could not keep this package worker out of the Dock: {exception:?}");
+    }
+}
+
 #[cfg(target_os = "macos")]
 struct MainLoop {
     run_loop: objc2::rc::Retained<objc2_foundation::NSRunLoop>,
@@ -131,6 +161,7 @@ impl MainLoop {
         unsafe { run_loop.addPort_forMode(&port, NSDefaultRunLoopMode) };
         let application = package_ui.then(|| {
             use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+            check_in_as_ui_element();
             let application = NSApplication::sharedApplication(
                 objc2::MainThreadMarker::new().expect("package UI must run on main thread"),
             );
