@@ -20,6 +20,11 @@ events instead, and the worker registers with macOS as a background UI element, 
 it never shows in the Dock. The GUI does not execute package JavaScript or load package
 native add-ons.
 
+macOS holds a process an application starts at ordinary priority or below, whatever it
+asks for, unless it has an application's role. A worker takes that role as it starts,
+and gives it to every process its package starts (`open`, a command-line tool), since
+those are part of a chord someone is waiting on. A child's own children start without it.
+
 An abort, segmentation fault, process exit, disconnected IPC stream, or timeout
 terminates that worker. A stable supervisor automatically creates a fresh VM and
 restores registered handler factories in their original order, preserving the

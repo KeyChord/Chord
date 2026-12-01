@@ -381,6 +381,8 @@ pub async fn run_package_worker(address: String, token: String) -> anyhow::Resul
     // Before the package's threads ask for their priority: with no `NSApplication`,
     // nothing else lifts the cap macOS puts on a process Chord starts.
     scheduling::take_application_role();
+    // What the package starts (`open`, a command-line tool) is part of the chord too.
+    scheduling::give_children_application_role();
     bun_js::package_worker::serve(address, token).await
 }
 

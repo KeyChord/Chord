@@ -45,6 +45,16 @@ impl BoundedStream {
     }
 }
 
+/// How soon the machine should run a child process when it is busy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChildPriority {
+    /// Like any other program: level with whatever else is running.
+    Ordinary,
+    /// What a chord runs, which someone is waiting on: like an application. See
+    /// `scheduling::give_application_role`.
+    Chord,
+}
+
 /// Runs a child while continuously draining stdout and stderr, retaining at most `limit` bytes
 /// from each stream. `kill_on_drop` and a separate Unix process group ensure aborting the future
 /// cannot leave a verbose child running in the background.
@@ -52,6 +62,7 @@ pub async fn bounded_output(
     command: &mut Command,
     limit: usize,
     timeout: Duration,
+    priority: ChildPriority,
 ) -> Result<BoundedOutput> {
     command
         .kill_on_drop(true)
@@ -64,6 +75,9 @@ pub async fn bounded_output(
 
     let mut child = command.spawn().context("failed to spawn child process")?;
     let child_id = child.id();
+    if let (ChildPriority::Chord, Some(pid)) = (priority, child_id) {
+        crate::scheduling::give_application_role(pid);
+    }
     let mut process_group = ChildProcessGroupGuard::new(child_id);
     let stdout = child.stdout.take().context("child stdout was not piped")?;
     let stderr = child.stderr.take().context("child stderr was not piped")?;
@@ -178,9 +192,14 @@ mod tests {
             .arg("-c")
             .arg("i=0; while [ $i -lt 4096 ]; do printf x; printf y >&2; i=$((i + 1)); done");
 
-        let output = bounded_output(&mut command, 128, Duration::from_secs(5))
-            .await
-            .unwrap();
+        let output = bounded_output(
+            &mut command,
+            128,
+            Duration::from_secs(5),
+            ChildPriority::Ordinary,
+        )
+        .await
+        .unwrap();
 
         assert!(output.status.success());
         assert!(output.stdout.is_truncated());
@@ -194,9 +213,14 @@ mod tests {
         let mut command = Command::new("sh");
         command.arg("-c").arg("sleep 30");
 
-        let error = bounded_output(&mut command, 128, Duration::from_millis(50))
-            .await
-            .unwrap_err();
+        let error = bounded_output(
+            &mut command,
+            128,
+            Duration::from_millis(50),
+            ChildPriority::Ordinary,
+        )
+        .await
+        .unwrap_err();
 
         assert!(error.to_string().contains("timed out"));
     }
@@ -206,9 +230,14 @@ mod tests {
         let mut command = Command::new("sh");
         command.arg("-c").arg("sleep 30 &");
 
-        let error = bounded_output(&mut command, 128, Duration::from_millis(50))
-            .await
-            .unwrap_err();
+        let error = bounded_output(
+            &mut command,
+            128,
+            Duration::from_millis(50),
+            ChildPriority::Ordinary,
+        )
+        .await
+        .unwrap_err();
 
         assert!(error.to_string().contains("timed out"));
     }

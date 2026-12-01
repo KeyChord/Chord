@@ -1,6 +1,6 @@
 use crate::app::chord_runner::ChordActionTask;
 use crate::models::ShellChordAction;
-use crate::process::{COMMAND_OUTPUT_LIMIT, COMMAND_TIMEOUT, bounded_output};
+use crate::process::{COMMAND_OUTPUT_LIMIT, COMMAND_TIMEOUT, ChildPriority, bounded_output};
 use anyhow::{Context, Result, bail};
 use nject::injectable;
 use std::fmt::Write;
@@ -70,9 +70,14 @@ pub(crate) async fn run_shell_command(shell: &str, current_dir: Option<PathBuf>)
     log::debug!("Running shell command: {:?}", command);
 
     let started = Instant::now();
-    let output = bounded_output(&mut command, COMMAND_OUTPUT_LIMIT, COMMAND_TIMEOUT)
-        .await
-        .with_context(|| format!("failed to run shell command `{shell}`"))?;
+    let output = bounded_output(
+        &mut command,
+        COMMAND_OUTPUT_LIMIT,
+        COMMAND_TIMEOUT,
+        ChildPriority::Chord,
+    )
+    .await
+    .with_context(|| format!("failed to run shell command `{shell}`"))?;
     let stdout = output.stdout.to_lossy_text();
     let stderr = output.stderr.to_lossy_text();
     log_shell_output(

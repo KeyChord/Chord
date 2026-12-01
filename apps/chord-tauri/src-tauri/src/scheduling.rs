@@ -25,6 +25,13 @@
 //! worker, which has no `NSApplication` unless its package makes one, takes the same
 //! role with [`take_application_role`]. A thread does not pass its class on to the
 //! threads it creates.
+//!
+//! Nor does a process pass its role on: whatever Chord or a worker starts (the `sh` of
+//! a shell chord, the `open` a package runs) is again capped at 31, level with every
+//! batch job on the machine, however urgent the chord. [`give_application_role`] gives
+//! such a child the role, and [`give_children_application_role`] does it for every
+//! child a worker starts. The role survives `exec`, so `sh -c 'open -a Finder'` keeps
+//! it, but a child's own children start without it.
 
 // Only macOS has anything to do here.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -118,10 +125,36 @@ pub fn take_application_role() {
     macos::take_application_role();
 }
 
+/// Gives a process this one started the role [`take_application_role`] takes, so what
+/// a chord runs is scheduled like an application rather than like a batch job. Call
+/// right after starting it. A process that has already exited is left alone; any other
+/// failure is reported once and leaves the child at ordinary priority.
+///
+/// Measured on children of an app opened through LaunchServices: a child's main
+/// thread ran at 31 as started and at 46 once its parent gave it the role. Its own
+/// children ran at 31 again.
+pub fn give_application_role(pid: u32) {
+    #[cfg(target_os = "macos")]
+    macos::give_application_role(pid);
+    #[cfg(not(target_os = "macos"))]
+    let _ = pid;
+}
+
+/// Gives every process the calling process starts from now on the application role
+/// (see [`give_application_role`]), for the life of the process. For a package
+/// worker: everything a package starts is part of a chord someone is waiting on, and
+/// Bun starts it where Chord cannot reach. macOS says when the process has forked, so
+/// the thread this starts sleeps until then.
+pub fn give_children_application_role() {
+    #[cfg(target_os = "macos")]
+    macos::give_children_application_role();
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use super::ThreadPriority;
     use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     pub(super) fn raise_current_thread(priority: ThreadPriority) {
         let class = match priority {
@@ -242,6 +275,127 @@ mod macos {
             );
         }
     }
+
+    /// From <sys/resource.h>, in the part the SDK leaves out: the role of another
+    /// process of the same user, which `task_policy_set` cannot reach. This one is
+    /// `TASK_DEFAULT_APPLICATION` again.
+    const PRIO_DARWIN_ROLE: libc::c_int = 6;
+    const PRIO_DARWIN_ROLE_UI: libc::c_int = 2;
+
+    pub(super) fn give_application_role(pid: u32) {
+        // SAFETY: a system call on plain integers.
+        let status = unsafe { libc::setpriority(PRIO_DARWIN_ROLE, pid, PRIO_DARWIN_ROLE_UI) };
+        if status == 0 {
+            return;
+        }
+        let error = std::io::Error::last_os_error();
+        // A short command can be gone before its parent gets here. And macOS refuses
+        // (`ENOTSUP`) for a process that is not part of an application, as when a
+        // development build or a test is started from a terminal: nothing is capped
+        // there to begin with.
+        if matches!(error.raw_os_error(), Some(libc::ESRCH | libc::ENOTSUP)) {
+            return;
+        }
+        static REPORTED: AtomicBool = AtomicBool::new(false);
+        if !REPORTED.swap(true, Ordering::Relaxed) {
+            // Also reaches the log from a package worker, which has no logger.
+            eprintln!(
+                "Could not give process {pid} an application's role: {error}. What chords start runs at ordinary priority, slowly when the machine is busy"
+            );
+        }
+    }
+
+    pub(super) fn give_children_application_role() {
+        let started = std::thread::Builder::new()
+            .name("chord-child-priority".into())
+            .spawn(|| {
+                // A child runs at ordinary priority until this thread has seen it.
+                raise_current_thread(ThreadPriority::Interactive);
+                if let Err(error) = watch_children(give_application_role) {
+                    eprintln!(
+                        "Stopped raising the priority of the processes this one starts: {error}"
+                    );
+                }
+            });
+        if let Err(error) = started {
+            eprintln!("Could not start the thread that raises child processes: {error}");
+        }
+    }
+
+    /// Calls `on_child` once for each process this one starts from now on, as macOS
+    /// reports that this process forked. Returns only on failure.
+    pub(super) fn watch_children(mut on_child: impl FnMut(u32)) -> std::io::Result<()> {
+        let own_pid = std::process::id();
+        // SAFETY: creates a descriptor this function owns for the life of the process.
+        let queue = unsafe { libc::kqueue() };
+        if queue < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let change = libc::kevent {
+            ident: own_pid as usize,
+            filter: libc::EVFILT_PROC,
+            // One event however many children started since the last look.
+            flags: libc::EV_ADD | libc::EV_CLEAR,
+            fflags: libc::NOTE_FORK,
+            data: 0,
+            udata: std::ptr::null_mut(),
+        };
+        // SAFETY: one valid change, no event buffer.
+        let registered =
+            unsafe { libc::kevent(queue, &change, 1, std::ptr::null_mut(), 0, std::ptr::null()) };
+        if registered < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // The children it already has are not new.
+        let mut raised: std::collections::HashSet<u32> = child_pids(own_pid).into_iter().collect();
+        loop {
+            // SAFETY: plain data, filled in by the call below.
+            let mut event: libc::kevent = unsafe { std::mem::zeroed() };
+            // SAFETY: room for the one event asked for, no timeout.
+            let count = unsafe {
+                libc::kevent(queue, std::ptr::null(), 0, &mut event, 1, std::ptr::null())
+            };
+            if count < 0 {
+                let error = std::io::Error::last_os_error();
+                if error.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(error);
+            }
+            let children = child_pids(own_pid);
+            for &child in &children {
+                if raised.insert(child) {
+                    on_child(child);
+                }
+            }
+            // Forget the ones that are gone, so a reused process ID is raised again.
+            raised.retain(|child| children.contains(child));
+        }
+    }
+
+    /// The processes whose parent is `pid`.
+    fn child_pids(pid: u32) -> Vec<u32> {
+        let mut pids = vec![0 as libc::pid_t; 64];
+        loop {
+            let bytes = (pids.len() * std::mem::size_of::<libc::pid_t>()) as libc::c_int;
+            // SAFETY: the buffer is as large as the call is told.
+            let count = unsafe {
+                libc::proc_listchildpids(pid as libc::pid_t, pids.as_mut_ptr().cast(), bytes)
+            };
+            let Ok(count) = usize::try_from(count) else {
+                return Vec::new();
+            };
+            // A full buffer may have left some out.
+            if count < pids.len() {
+                pids.truncate(count);
+                return pids
+                    .into_iter()
+                    .filter_map(|pid| u32::try_from(pid).ok())
+                    .collect();
+            }
+            pids.resize(pids.len() * 4, 0);
+        }
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -326,5 +480,53 @@ mod tests {
     #[test]
     fn staying_responsive_in_background_can_be_asked_for_off_the_main_thread() {
         stay_responsive_in_background();
+    }
+
+    #[test]
+    fn a_process_hears_of_each_child_it_starts() {
+        let (seen, children) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            macos::watch_children(move |pid| {
+                let _ = seen.send(pid);
+            })
+        });
+        // Other tests start processes too, so wait for these two in particular.
+        for _ in 0..2 {
+            // Registering takes the watcher a moment; a child started before it is not new.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let mut heard = false;
+            while !heard && std::time::Instant::now() < deadline {
+                let mut child = std::process::Command::new("/bin/sleep")
+                    .arg("0.2")
+                    .spawn()
+                    .unwrap();
+                let pid = child.id();
+                let wait = std::time::Instant::now() + std::time::Duration::from_millis(500);
+                while let Ok(seen) =
+                    children.recv_timeout(wait.saturating_duration_since(std::time::Instant::now()))
+                {
+                    if seen == pid {
+                        heard = true;
+                        break;
+                    }
+                }
+                child.wait().unwrap();
+            }
+            assert!(
+                heard,
+                "the watcher never reported a child this test started"
+            );
+        }
+    }
+
+    #[test]
+    fn giving_the_role_to_a_process_that_is_gone_or_outside_an_application_is_quiet() {
+        let mut child = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        let pid = child.id();
+        // A test runs outside an application, where macOS refuses; neither that nor
+        // an exited process is an error to report.
+        give_application_role(pid);
+        child.wait().unwrap();
+        give_application_role(pid);
     }
 }

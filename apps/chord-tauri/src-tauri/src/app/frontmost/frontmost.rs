@@ -68,6 +68,8 @@ impl AppFrontmost {
         }
 
         thread::spawn(|| {
+            // Which app is in front decides which chords the next key can run.
+            crate::scheduling::raise_current_thread(crate::scheduling::ThreadPriority::Interactive);
             start_nsrunloop!();
         });
 

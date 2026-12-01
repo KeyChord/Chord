@@ -13,8 +13,8 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSInteger, NSPoint, NSRect, NSSize};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde::Deserialize;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock, mpsc};
 use std::time::Duration;
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, Wry};
@@ -76,6 +76,16 @@ pub struct ChordModePanel {
     /// `UNANSWERED_SHOWS_BEFORE_RELOAD`).
     #[inject(AtomicU32::new(0))]
     unanswered_shows: AtomicU32,
+
+    /// Counts the panel's shows and hides. A show reaches the main thread some time
+    /// after it was asked for, and does nothing if the count has moved on by then:
+    /// Chord Mode has ended, and the panel must not appear after it.
+    #[inject(Arc::new(AtomicU64::new(0)))]
+    turn: Arc<AtomicU64>,
+
+    /// Where `present` asks for a show, from the thread that carries it out.
+    #[inject(OnceLock::new())]
+    presenter: OnceLock<mpsc::Sender<u64>>,
 
     handle: AppHandle,
     observable: ChordPanelObservable,
@@ -504,13 +514,21 @@ impl ChordModePanel {
         Ok(())
     }
 
-    fn show(&self) -> Result<()> {
-        self.shown.store(true, Ordering::SeqCst);
+    /// Starts a show or a hide, which makes every earlier show out of date.
+    fn next_turn(&self) -> u64 {
+        self.turn.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn show(&self, turn: u64) -> Result<()> {
         let panel = self.panel.load_full();
         let layout = self.observable.get_state()?.layout;
         let extent = *self.extent.lock();
+        let current = self.turn.clone();
 
         self.run_on_main_thread_sync(move || {
+            if current.load(Ordering::SeqCst) != turn {
+                return Ok(());
+            }
             let panel = panel
                 .as_ref()
                 .as_ref()
@@ -542,15 +560,83 @@ impl ChordModePanel {
         })
     }
 
-    pub fn reveal(&self) -> Result<()> {
+    fn reveal(&self, turn: u64) -> Result<()> {
         let panel = self.panel.load_full();
+        let current = self.turn.clone();
         self.handle.run_on_main_thread(move || {
+            if current.load(Ordering::SeqCst) != turn {
+                return;
+            }
             if let Some(panel) = panel.as_ref() {
                 panel.set_alpha_value(1.0);
             }
         })?;
 
         Ok(())
+    }
+
+    /// Shows the panel for a chord without making the caller wait: the thread that
+    /// takes keys calls this, and a chord must never run later because its panel was
+    /// slow to draw. The panel appears, drawn, as soon as the main thread and the
+    /// page get to it, unless Chord Mode has ended by then.
+    pub fn present(&self, is_hint_panel_visible: bool) -> Result<()> {
+        self.observable.set_state(|prev| ChordPanelState {
+            is_visible: is_hint_panel_visible,
+            ..prev
+        })?;
+        self.shown.store(true, Ordering::SeqCst);
+        let turn = self.next_turn();
+        self.presenter()?
+            .send(turn)
+            .map_err(|_| anyhow::anyhow!("the thread that shows the Hint Panel is gone"))
+    }
+
+    fn presenter(&self) -> Result<&mpsc::Sender<u64>> {
+        if let Some(presenter) = self.presenter.get() {
+            return Ok(presenter);
+        }
+        let (shows, requests) = mpsc::channel::<u64>();
+        let handle = self.handle.clone();
+        std::thread::Builder::new()
+            .name("chord-hint-panel".into())
+            .spawn(move || {
+                use crate::app::AppHandleExt;
+                // What the person watches appear as they start a chord.
+                crate::scheduling::raise_current_thread(
+                    crate::scheduling::ThreadPriority::Interactive,
+                );
+                while let Ok(mut turn) = requests.recv() {
+                    // Only the latest show can still be current.
+                    while let Ok(newer) = requests.try_recv() {
+                        turn = newer;
+                    }
+                    handle
+                        .app_state()
+                        .chord_mode_manager()
+                        .panel
+                        .present_turn(turn);
+                }
+            })?;
+        // Chord Mode starts on one thread, so no other show raced this one.
+        Ok(self.presenter.get_or_init(|| shows))
+    }
+
+    /// Orders the panel in, lets the page draw the current state, and reveals it.
+    /// Runs on the presenter thread, which may wait for the main thread and the page.
+    fn present_turn(&self, turn: u64) {
+        if let Err(error) = self.show(turn) {
+            log::error!("Failed to show the Hint Panel: {error:#}");
+        }
+        if self.turn.load(Ordering::SeqCst) != turn {
+            return;
+        }
+        // Whatever goes wrong with the page, the panel is revealed with what it has drawn.
+        if let Err(error) = self.prepare_surface_before_reveal() {
+            log::debug!("Revealing the Hint Panel before it drew: {error:#}");
+        }
+        if let Err(error) = self.reveal(turn) {
+            log::error!("Failed to reveal the Hint Panel: {error:#}");
+        }
     }
 
     fn hide(&self) -> Result<()> {
@@ -571,6 +657,8 @@ impl ChordModePanel {
             ..prev
         })?;
         self.shown.store(false, Ordering::SeqCst);
+        // Before the hide is queued: a show still on its way must find itself out of date.
+        self.next_turn();
         self.hide()?;
         // Now that no one sees it, the window shrinks to what the card needs.
         let latest = *self.latest_extent.lock();
@@ -588,14 +676,16 @@ impl ChordModePanel {
         Ok(true)
     }
 
-    /// Orders the panel's window in. `is_hint_panel_visible` is whether the Hint Panel
-    /// is drawn in it; a hidden one is a `toggle` away.
+    /// Orders the panel's window in, and returns once the main thread has.
+    /// `is_hint_panel_visible` is whether the Hint Panel is drawn in it; a hidden one
+    /// is a `toggle` away. A chord uses `present`, which does not wait.
     pub fn ensure_visible(&self, is_hint_panel_visible: bool) -> Result<bool> {
         self.observable.set_state(|prev| ChordPanelState {
             is_visible: is_hint_panel_visible,
             ..prev
         })?;
-        self.show()?;
+        self.shown.store(true, Ordering::SeqCst);
+        self.show(self.next_turn())?;
         Ok(true)
     }
 

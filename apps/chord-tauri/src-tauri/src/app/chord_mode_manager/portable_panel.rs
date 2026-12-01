@@ -104,6 +104,17 @@ impl ChordModePanel {
         Ok(())
     }
 
+    /// Shows the panel for a chord.
+    pub fn present(&self, is_visible: bool) -> Result<()> {
+        if let Err(error) = self.ensure_visible(is_visible) {
+            log::error!("Failed to show the Hint Panel: {error:#}");
+        }
+        if let Err(error) = self.prepare_surface_before_reveal() {
+            log::debug!("Revealing the Hint Panel before it drew: {error:#}");
+        }
+        self.reveal()
+    }
+
     pub fn reveal(&self) -> Result<()> {
         let window = self.get_or_create_window()?;
         window.show()?;

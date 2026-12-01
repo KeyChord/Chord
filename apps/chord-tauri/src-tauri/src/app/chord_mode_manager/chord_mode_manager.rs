@@ -117,15 +117,11 @@ impl ChordModeManager {
             settings.instant_mode_modifier(),
         );
         let is_hint_panel_hidden = settings.is_hint_panel_hidden_by_default();
-        // The panel only shows the chord. Whatever goes wrong with it, chord mode stays
-        // active and the panel is revealed with what it has drawn.
-        if let Err(error) = self.panel.ensure_visible(!is_hint_panel_hidden) {
+        // The panel only shows the chord. Whatever goes wrong with it, and however long
+        // it takes to draw, Chord Mode is active and takes the next key.
+        if let Err(error) = self.panel.present(!is_hint_panel_hidden) {
             log::error!("Failed to show the Hint Panel: {error:#}");
         }
-        if let Err(error) = self.panel.prepare_surface_before_reveal() {
-            log::debug!("Revealing the Hint Panel before it drew: {error:#}");
-        }
-        self.panel.reveal()?;
         Ok(())
     }
 

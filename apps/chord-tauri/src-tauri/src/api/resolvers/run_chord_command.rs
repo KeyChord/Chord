@@ -1,5 +1,5 @@
 use crate::api::{ApiImpl, AppResult, ChordCommandOutput};
-use crate::process::{COMMAND_OUTPUT_LIMIT, COMMAND_TIMEOUT, bounded_output};
+use crate::process::{COMMAND_OUTPUT_LIMIT, COMMAND_TIMEOUT, ChildPriority, bounded_output};
 use anyhow::{Context, Result, bail};
 use tokio::process::Command;
 
@@ -14,6 +14,8 @@ async fn run(command: String) -> Result<ChordCommandOutput> {
         Command::new(executable).args(args),
         COMMAND_OUTPUT_LIMIT,
         COMMAND_TIMEOUT,
+        // Typed into Settings by someone who is waiting for it.
+        ChildPriority::Chord,
     )
     .await
     .context("failed to run the Chord command")?;
