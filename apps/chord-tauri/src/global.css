@@ -46,6 +46,11 @@
 
 @source '../../../packages/dev/improve/chord';
 
+/* Keep vertical rubber-banding from exposing the background behind the webview. */
+html {
+  overscroll-behavior-y: none;
+}
+
 /*
  * Inter stand-ins for SF Pro, the font of Superwhisper's settings. Sizes give Inter SF Pro's cap height (Inter's runs 3%
  * taller), tracking gives its text width, and weights give its stroke darkness under macOS font smoothing.
