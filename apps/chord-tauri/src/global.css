@@ -51,6 +51,22 @@ html {
   overscroll-behavior-y: none;
 }
 
+/* OpenMono v1.001, licensed under the SIL Open Font License. */
+@font-face {
+  font-family: "OpenMono";
+  src: url("./assets/openmono/OpenMono-Medium.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "OpenMono";
+  src: url("./assets/openmono/OpenMono-Bold.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
 /*
  * Inter stand-ins for SF Pro, the font of Superwhisper's settings. Sizes give Inter SF Pro's cap height (Inter's runs 3%
  * taller), tracking gives its text width, and weights give its stroke darkness under macOS font smoothing.
@@ -1291,7 +1307,12 @@ a.mac-row {
   border-radius: 6px;
   background: var(--mac-keycap-fill);
   box-shadow: inset 0 0 0 1px var(--mac-keycap-border);
-  font: 650 12px/1 var(--mac-font);
+  /* A font shorthand can reset ligatures when the CSS minifier reorders declarations. */
+  font-family: "OpenMono", ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-ligatures: none;
   letter-spacing: 0.03em;
   color: var(--mac-label);
 }
