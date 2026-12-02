@@ -18,6 +18,7 @@
     "@chord/dev.improve.chord.components.ui.button": "workspace:*",
     "@chord/dev.improve.chord.components.ui.checkbox": "workspace:*",
     "@chord/dev.improve.chord.components.ui.group-card": "workspace:*",
+    "@chord/dev.improve.chord.components.ui.kbd": "workspace:*",
     "@chord/dev.improve.chord.lib.state": "workspace:*",
     "@chord/dev.improve.chord.lib.typeshare": "workspace:*",
     "@chord/dev.improve.chord.routes.settings._components.package-placeholders": "workspace:*",

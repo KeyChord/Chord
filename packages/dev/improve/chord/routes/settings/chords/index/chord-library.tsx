@@ -10,6 +10,7 @@ import type {
   DesktopAppMetadata,
 } from "@chord/dev.improve.chord.lib.typeshare";
 import { GroupCard } from "@chord/dev.improve.chord.components.ui.group-card";
+import { CAPS_SPACE_LABEL, CapsSpaceGlyph } from "@chord/dev.improve.chord.components.ui.kbd";
 import {
   listPlaceholders,
   PackagePlaceholders,
@@ -265,8 +266,10 @@ export function ChordKeys({
     return keys ? { text: keys, prefix: true } : { text: token, unresolved: true };
   });
   const pressed = tokens.map((token) => token.text).join("");
+  const shortcut = `${CAPS_SPACE_LABEL}, then ${pressed}`;
   return (
-    <kbd className="mac-keycap" title={pressed} aria-label={pressed}>
+    <kbd className="mac-keycap" title={shortcut} aria-label={shortcut}>
+      <span className="mr-1" aria-hidden="true"><CapsSpaceGlyph /></span>
       {tokens.map((token, index) => (
         <span
           key={index}

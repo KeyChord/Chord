@@ -381,7 +381,7 @@ test("chord sequences show placeholders as one key", () => {
   const html = renderToString(<ChordKeys sequence="<>ab" />);
   // The whole sequence is one keycap; `<>` stays one token rather than two characters.
   expect(html.match(/<kbd/g)).toHaveLength(1);
-  expect(html.match(/<span/g)).toHaveLength(3);
+  expect(html).toContain('class="caps-space-glyph"');
   expect(html).toContain('data-placeholder="true"');
   expect(html).toContain("&lt;&gt;</span>");
 });
@@ -390,7 +390,7 @@ test("chord keys show the keys a placeholder stands for", () => {
   const html = renderToString(
     <ChordKeys sequence="<>ab" resolve={(name) => (name === "<>" ? ";s" : undefined)} />,
   );
-  expect(html).toContain('aria-label=";sab"');
+  expect(html).toContain('aria-label="Caps Lock + Space, then ;sab"');
   expect(html).toContain('data-prefix="true"');
   expect(html).not.toContain("&lt;&gt;");
 });

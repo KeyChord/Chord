@@ -59,6 +59,16 @@ export function hasKeySymbol(key: string) {
   return KEY_SYMBOLS.has(key);
 }
 
+export const CAPS_SPACE_LABEL = "Caps Lock + Space";
+
+export function CapsSpaceGlyph() {
+  return (
+    <span className="caps-space-glyph" role="img" aria-label={CAPS_SPACE_LABEL}>
+      {"\uE000"}
+    </span>
+  );
+}
+
 /** What a keycap shows for `label`: the key's icon if it has one, otherwise the label as text. */
 export function KeyLabel({ label }: { label: string }) {
   const symbol = KEY_SYMBOLS.get(label);

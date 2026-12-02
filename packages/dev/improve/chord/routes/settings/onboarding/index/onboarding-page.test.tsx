@@ -174,3 +174,8 @@ test("finishing without the permission warns that chords will not work", () => {
     "won&#x27;t work",
   );
 });
+
+test("the onboarding recap prefixes the settings chord with Caps Lock and Space", () => {
+  const html = render(<DoneStep isPermissionGranted onFinish={() => {}} />);
+  expect(html).toContain('aria-label="Caps Lock + Space"');
+});

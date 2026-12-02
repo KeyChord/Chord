@@ -67,13 +67,6 @@ html {
   font-display: swap;
 }
 
-@font-face {
-  font-family: "Chord Symbols";
-  src: url("./assets/chord-symbols/ChordSymbols.woff2") format("woff2");
-  font-display: block;
-  unicode-range: U+E000;
-}
-
 /*
  * Inter stand-ins for SF Pro, the font of Superwhisper's settings. Sizes give Inter SF Pro's cap height (Inter's runs 3%
  * taller), tracking gives its text width, and weights give its stroke darkness under macOS font smoothing.
@@ -286,6 +279,7 @@ html {
   background: #ededed;
 }
 .shortcut-key {
+  --caps-space-glyph-size: 18px;
   display: inline-flex;
   height: 18px;
   min-width: 24px;
@@ -307,9 +301,6 @@ html {
 .shortcut-key[data-compact] {
   font-size: 7.75px;
   line-height: 10px;
-}
-.caps-space-glyph {
-  font: 18px/1 "Chord Symbols";
 }
 .preferences-page .switch__control {
   width: 40px;

@@ -1,4 +1,4 @@
-import { hasKeySymbol, Kbd, KbdGroup, KeyLabel } from "@chord/dev.improve.chord.components.ui.kbd";
+import { CAPS_SPACE_LABEL, CapsSpaceGlyph, hasKeySymbol, Kbd, KbdGroup, KeyLabel } from "@chord/dev.improve.chord.components.ui.kbd";
 import getPrettyKey from "pretty-key";
 
 // Key names used in shortcuts that pretty-key doesn't recognize.
@@ -11,12 +11,10 @@ const KEY_ALIASES = new Map([
   ["globe", "🌐"],
 ]);
 
-export function CapsSpaceKey() {
+function CapsSpaceKey() {
   return (
-    <Kbd className="shortcut-key" data-symbol="" title="Caps Lock + Space">
-      <span className="caps-space-glyph" role="img" aria-label="Caps Lock + Space">
-        {"\uE000"}
-      </span>
+    <Kbd className="shortcut-key" data-symbol="" title={CAPS_SPACE_LABEL}>
+      <CapsSpaceGlyph />
     </Kbd>
   );
 }
@@ -33,18 +31,25 @@ export function ShortcutKeys({ shortcut }: { shortcut: string }) {
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {chords.map((chord) => (
-        <div key={`${shortcut}:${chord.id}`} className="flex items-center gap-1.5">
-          <KbdGroup>
-            {chord.keys.map((key) => (
-              <ShortcutKey key={key} shortcutKey={key} />
-            ))}
-          </KbdGroup>
-          {chord.id !== chords.at(-1)?.id ? (
-            <span className="text-xs text-muted-foreground">then</span>
-          ) : null}
-        </div>
-      ))}
+      {chords.map((chord, index) => {
+        const capsSpace = index === 0
+          && /^(caps|caps_?lock)$/i.test(chord.keys[0] ?? "")
+          && /^space(bar)?$/i.test(chord.keys[1] ?? "");
+        const keys = capsSpace ? chord.keys.slice(2) : chord.keys;
+        return (
+          <div key={`${shortcut}:${chord.id}`} className="flex items-center gap-1.5">
+            <KbdGroup>
+              {capsSpace && <CapsSpaceKey />}
+              {keys.map((key) => (
+                <ShortcutKey key={key} shortcutKey={key} />
+              ))}
+            </KbdGroup>
+            {chord.id !== chords.at(-1)?.id ? (
+              <span className="text-xs text-muted-foreground">then</span>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }

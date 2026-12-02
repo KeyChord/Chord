@@ -1,4 +1,4 @@
-"""Draw and build ChordSymbols.woff2 with Python and fonttools[woff]."""
+"""Build the web and AppKit versions of Chord Symbols with Python and fonttools[woff]."""
 
 from pathlib import Path
 
@@ -89,6 +89,7 @@ def build_font():
     font.setupPost()
     font.font["head"].created = font.font["head"].modified = timestampSinceEpoch(0)
     font.font.recalcTimestamp = False
+    font.save(Path(__file__).with_name("ChordSymbols.ttf"))
     font.font.flavor = "woff2"
     font.save(Path(__file__).with_name("ChordSymbols.woff2"))
 

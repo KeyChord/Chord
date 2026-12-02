@@ -1,6 +1,6 @@
 import type { Chord, ChordExecutionState, ChordHint, ChordInputState, ChordMacrosState, ChordPanelState, ChordReference, FrontmostState, HintPanelState, InstantModeModifier } from '@chord/dev.improve.chord.lib.typeshare';
 import { cn } from '@chord/com.npmjs.utils-cn';
-import { hasKeySymbol, Kbd, KeyLabel } from '@chord/dev.improve.chord.components.ui.kbd';
+import { CapsSpaceGlyph, hasKeySymbol, Kbd, KeyLabel } from '@chord/dev.improve.chord.components.ui.kbd';
 import { useHintPanelState } from '@chord/dev.improve.chord.lib.state/hint-panel';
 import { getCollapseEarlierKeys } from '@chord/dev.improve.chord.lib.state/panel-preferences';
 import { defaultInstantModeModifier, instantModeModifierName } from '@chord/dev.improve.chord.lib.state/instant-mode-modifier';
@@ -422,6 +422,7 @@ export function ChordsPageContent({
 				? 'open'
 				: undefined;
 	const insertText = chordInputState.inserting ? chordInputState.quotes.at(-1) ?? '' : undefined;
+	const insertShortcuts = <><CapsSpaceGlyph /> closes the quote · Esc cancels</>;
 	const currentPrefixLength = selectedTokens.length;
 	const commandPrefix = getCommandPrefix(selectedTokens);
 	const commandPrefixTokens = commandPrefix.tokens;
@@ -658,7 +659,9 @@ export function ChordsPageContent({
 							</div>
 							{executionError
 								? <div role="alert" className="line-clamp-2 w-full text-center text-xs leading-4 text-red-600 dark:text-red-400">{executionError}</div>
-								: <div className="line-clamp-2 w-full text-center text-xs leading-4 text-foreground/90">{floatingDescription}</div>}
+						: <div className="line-clamp-2 w-full text-center text-xs leading-4 text-foreground/90">
+							{chordInputState.inserting ? <>Insert mode · {insertShortcuts}</> : floatingDescription}
+						</div>}
 							{escapeSuggestions && <ChordEscapeSuggestions result={escapeSuggestions} />}
 						</div>
 					) : <>
@@ -675,7 +678,7 @@ export function ChordsPageContent({
 							<div className="min-h-8 rounded-md border border-border/80 bg-background/95 px-2 py-1 font-mono text-sm text-foreground shadow-sm">
 								<InsertText text={insertText} />
 							</div>
-							<p className="text-xs text-foreground/60">Caps+Space closes the quote · Esc cancels</p>
+							<p className="text-xs text-foreground/60">{insertShortcuts}</p>
 						</div>
 					) : (
 					<div className="relative flex items-start">

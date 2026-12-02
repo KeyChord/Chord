@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@chord/com.npmjs.tanstack__react-query";
 import { InstantModeModifier } from "@chord/dev.improve.chord.lib.typeshare";
+import { ShortcutKeys } from "@chord/dev.improve.chord.routes.settings._components.shortcut-keys";
 
 const previousWindow = globalThis.window;
 globalThis.window = {
@@ -32,4 +33,16 @@ test("the Instant Mode key can be any modifier and shows the saved one", () => {
   }
   expect(html).toContain('value="shift" selected=""');
   expect(render(InstantModeModifier.Meta)).toContain('value="meta" selected=""');
+});
+
+test("Caps Lock and Space share one keycap at the start of a shortcut", () => {
+  const activation = render(InstantModeModifier.Shift);
+  expect(activation).toContain('class="caps-space-glyph"');
+  expect(activation.match(/<kbd/g)).toHaveLength(2); // Activation and the example prefix.
+
+  const shortcut = renderToString(<ShortcutKeys shortcut="caps_lock+spacebar 0 r" />);
+  expect(shortcut).toContain('aria-label="Caps Lock + Space"');
+  expect(shortcut.match(/<kbd/g)).toHaveLength(3);
+  expect(shortcut.match(/>then<\/span>/g)).toHaveLength(2);
+  expect(renderToString(<ShortcutKeys shortcut="cmd+space" />)).not.toContain("caps-space-glyph");
 });

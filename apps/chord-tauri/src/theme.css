@@ -1,5 +1,19 @@
 /* The palette, theme tokens and base styles shared by Settings and the Hint Panel. */
 
+@font-face {
+  font-family: "Chord Symbols";
+  src: url("./assets/chord-symbols/ChordSymbols.woff2") format("woff2");
+  font-display: block;
+  unicode-range: U+E000;
+}
+
+.caps-space-glyph {
+  display: inline-block;
+  font: var(--caps-space-glyph-size, 1.25em)/1 "Chord Symbols";
+  letter-spacing: normal;
+  vertical-align: middle;
+}
+
 /* Keep controls and portaled overlays on the same neutral palette. */
 :root,
 .light,

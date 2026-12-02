@@ -2,6 +2,7 @@ import { desktopPlatform } from "@chord/dev.improve.chord.lib.state";
 import { useMutation } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
 import { Button } from "@chord/dev.improve.chord.components.ui.button";
+import { CapsSpaceGlyph } from "@chord/dev.improve.chord.components.ui.kbd";
 import { Switch } from "@chord/dev.improve.chord.components.ui.switch";
 import { usePermissionsState } from "@chord/dev.improve.chord.lib.state";
 import { TriangleAlert } from "lucide-react";
@@ -56,7 +57,7 @@ export function DoneStep({
           the list on your screen. It shows the chords for whichever app you're using.
         </Tip>
         <Tip title="Open Chord's settings">
-          Use the chord <Key>0</Key> <Key>,</Key> or click the Chord icon in{" "}
+          Use the chord <Key><CapsSpaceGlyph /></Key> <Key>0</Key> <Key>,</Key> or click the Chord icon in{" "}
           {desktopPlatform === "macos" ? "the menu bar" : "your system tray"}.
         </Tip>
       </div>

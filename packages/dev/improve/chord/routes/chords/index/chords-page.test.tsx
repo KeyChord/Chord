@@ -195,7 +195,8 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
       chordMacrosData={{ entries: [] }}
     />);
     expect(html).toContain("Hello, World");
-    expect(html).toContain("Caps+Space closes the quote");
+    expect(html).toContain('aria-label="Caps Lock + Space"');
+    expect(html).toContain("closes the quote · Esc cancels");
   });
 
   test(`${layout} uses More for an unlabeled default placeholder prefix`, () => {

@@ -1,3 +1,4 @@
+use crate::app::AppHandleExt;
 use crate::constants::{
     CHECK_FOR_UPDATES_MENU_ID, CHECK_FOR_UPDATES_MENU_LABEL, QUIT_MENU_ID, RELOAD_CONFIGS_MENU_ID,
     SETTINGS_MENU_ID, UPDATE_MENU_ID,
@@ -10,7 +11,9 @@ use tauri::{
     menu::{Menu, MenuBuilder, MenuItemBuilder},
     tray::TrayIconBuilder,
 };
-use crate::app::AppHandleExt;
+
+#[cfg(target_os = "macos")]
+mod macos;
 
 #[cfg(debug_assertions)]
 use crate::constants::OPEN_INSPECTOR_MENU_ID;
@@ -72,7 +75,12 @@ fn build_menu(handle: &AppHandle, update: &AppUpdateState) -> tauri::Result<Menu
         menu = menu.text(OPEN_INSPECTOR_MENU_ID, inspector_text);
     }
 
-    menu.separator().text(QUIT_MENU_ID, "Quit Chord").build()
+    let menu = menu.separator().text(QUIT_MENU_ID, "Quit Chord").build()?;
+    #[cfg(target_os = "macos")]
+    if let Err(error) = macos::add_chord_shortcuts(handle, &menu) {
+        log::warn!("Failed to label Chord's menu bar shortcuts: {error:#}");
+    }
+    Ok(menu)
 }
 
 /// Rebuilds the menu, because a macOS menu item can't be shown or hidden once it exists.
