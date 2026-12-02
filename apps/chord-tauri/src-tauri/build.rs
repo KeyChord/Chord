@@ -51,20 +51,29 @@ fn main() {
 fn bundle_core_chords() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let relative = "chords/com/leonsilicon/chord/macos.toml";
-    let canonical = manifest
-        .join("../../../../chords/@keychord/chords-chord")
-        .join(relative);
-    let bundled = manifest.join("../data/chords-chord").join(relative);
-    println!("cargo:rerun-if-changed={}", canonical.display());
-    println!("cargo:rerun-if-changed={}", bundled.display());
-    let source = if canonical.is_file() {
+    let canonical = manifest.join("../../../../chords/@keychord/chords-chord");
+    let bundled = manifest.join("../data/chords-chord");
+    for root in [&canonical, &bundled] {
+        println!("cargo:rerun-if-changed={}", root.join(relative).display());
+        println!(
+            "cargo:rerun-if-changed={}",
+            root.join("package.json").display()
+        );
+    }
+    let root = if canonical.join(relative).is_file() {
         canonical
     } else {
         bundled
     };
+    let source = root.join(relative);
     let contents = std::fs::read(&source).expect("the core Chord bindings must be bundled");
     let output = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     std::fs::write(output.join("chords-chord.macos.toml"), contents)
         .expect("write bundled Chord bindings");
+    std::fs::copy(
+        root.join("package.json"),
+        output.join("chords-chord.package.json"),
+    )
+    .expect("write bundled Chord package manifest");
     println!("cargo:rustc-env=CHORD_CORE_SOURCE={}", source.display());
 }

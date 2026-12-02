@@ -138,13 +138,13 @@ export function SettingsChordsPageContent({
       packages.filter((pkg) => !personalNames.has(pkg.name)),
       personalNames,
       apps,
-      new Set(chordPackageManagerData.builtinPackages ?? []),
     );
-  }, [packages, personalPackages, apps, chordPackageManagerData.builtinPackages]);
+  }, [packages, personalPackages, apps]);
   const {
     mutate: setPackageOrder,
     variables: savingOrder,
     isPending: savingPackageOrder,
+    isError: packageOrderFailed,
   } = useMutation({
     mutationFn: (order: string[]) => taurpc.setPackageOrder(order),
     // Saves run one at a time, so the last order the user chose is the one Chord keeps.
@@ -237,6 +237,11 @@ export function SettingsChordsPageContent({
           editing={editingOrder && canReorderPackages(shownPackages, search)}
           onReorder={setPackageOrder}
         />
+        {packageOrderFailed && (
+          <p role="alert" className="mac-section-footer text-destructive">
+            Couldn't save the package order. Try moving the package again.
+          </p>
+        )}
         <DefaultGlobalPrefixSetting />
         {pendingApprovals === 0 && thirdParty}
         <OtherSources />

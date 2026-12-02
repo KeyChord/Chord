@@ -1,3 +1,9 @@
+import {
+  FlexRender,
+  tableFeatures,
+  useTable,
+  type ColumnDef,
+} from "@chord/com.npmjs.tanstack__react-table";
 import type {
   Chord,
   ChordPackage,
@@ -69,18 +75,11 @@ export function listLibraryChords(
     .toSorted((a, b) => Number(b.personal) - Number(a.personal));
 }
 
-/**
- * Where a package ranks. Chord's core package always comes first and personal packages follow
- * it; the user orders installed packages, which always rank above built-in ones.
- */
-export type PackageRank = "core" | "personal" | "installed" | "builtin";
-
-export const CORE_PACKAGE = "@keychord/chords-chord";
+const CORE_PACKAGE = "@keychord/chords-chord";
 
 export interface LibraryPackage {
   name: string;
-  personal: boolean;
-  rank: PackageRank;
+  version?: string;
   chords: LibraryChord[];
   placeholders: PlaceholderEntry[];
   fileCount: number;
@@ -88,84 +87,57 @@ export interface LibraryPackage {
   appId?: string;
 }
 
-/** Keeps the native rank order of `packages`, highest first. */
+/** Keep the registry's package order. */
 export function listLibraryPackages(
   packages: ChordPackage[],
   personalNames: Set<string>,
   apps: Record<string, DesktopAppMetadata>,
-  builtinNames: Set<string> = new Set(),
 ): LibraryPackage[] {
-  return packages
-    .map((pkg): LibraryPackage => {
-      const chords = listLibraryChords([pkg], personalNames, apps);
-      const appIds = new Set(chords.map((row) => row.appId));
-      const personal = personalNames.has(pkg.name);
-      return {
-        name: pkg.name,
-        personal,
-        rank:
-          pkg.name === CORE_PACKAGE
-            ? "core"
-            : personal
-              ? "personal"
-              : builtinNames.has(pkg.name)
-                ? "builtin"
-                : "installed",
-        chords,
-        placeholders: listPlaceholders([pkg]),
-        fileCount: new Set([
-          ...Object.keys(pkg.rawChordsFiles),
-          ...Object.keys(pkg.compiledChordsFiles),
-        ]).size,
-        appLabels: [...new Set(chords.map((row) => row.appLabel))],
-        appId: appIds.size === 1 ? chords[0]?.appId : undefined,
-      };
-    })
-    .toSorted((a, b) => rankOrder.indexOf(a.rank) - rankOrder.indexOf(b.rank));
+  return packages.map((pkg) => {
+    const chords = listLibraryChords([pkg], personalNames, apps);
+    const appIds = new Set(chords.map((row) => row.appId));
+    return {
+      name: pkg.name,
+      version: pkg.version,
+      chords,
+      placeholders: listPlaceholders([pkg]),
+      fileCount: new Set([
+        ...Object.keys(pkg.rawChordsFiles),
+        ...Object.keys(pkg.compiledChordsFiles),
+      ]).size,
+      appLabels: [...new Set(chords.map((row) => row.appLabel))],
+      appId: appIds.size === 1 ? chords[0]?.appId : undefined,
+    };
+  });
 }
 
-const rankOrder: PackageRank[] = ["core", "personal", "installed", "builtin"];
-
-const rankable = (rank: PackageRank) => rank === "installed" || rank === "builtin";
-
-/** Whether Edit Order has anything to reorder: installed or built-in packages, unfiltered. */
 export function canReorderPackages(packages: LibraryPackage[], search = ""): boolean {
-  return !search.trim() && packages.some((pkg) => rankable(pkg.rank));
+  return !search.trim() && packages.length > 1;
 }
 
 export type DropPlace = "before" | "after";
 
-/**
- * The order to save after moving package `name` before or after `target`, or undefined when the
- * two are in different groups or nothing would change. Installed packages stay above built-in
- * ones, and the order lists only the packages the user ranks.
- */
 export function movePackage(
   packages: LibraryPackage[],
   name: string,
   target: string,
   place: DropPlace,
 ): string[] | undefined {
-  const ranked = packages.filter((pkg) => rankable(pkg.rank));
-  const rank = ranked.find((pkg) => pkg.name === name)?.rank;
-  if (!rank || name === target || ranked.find((pkg) => pkg.name === target)?.rank !== rank) {
-    return undefined;
-  }
-  const group = ranked.filter((pkg) => pkg.rank === rank).map((pkg) => pkg.name);
-  const moved = group.filter((other) => other !== name);
-  moved.splice(moved.indexOf(target) + (place === "after" ? 1 : 0), 0, name);
-  if (moved.every((other, index) => other === group[index])) return undefined;
-  const next = moved.values();
-  return ranked.map((pkg) => (pkg.rank === rank ? next.next().value! : pkg.name));
+  const order = packages.map((pkg) => pkg.name);
+  const sourceIndex = order.indexOf(name);
+  const targetIndex = order.indexOf(target);
+  if (sourceIndex === -1 || targetIndex === -1 || sourceIndex === targetIndex) return undefined;
+  const insertAt = targetIndex + (place === "after" ? 1 : 0) - Number(sourceIndex < targetIndex);
+  if (sourceIndex === insertAt) return undefined;
+  order.splice(sourceIndex, 1);
+  order.splice(insertAt, 0, name);
+  return order;
 }
 
-/**
- * Shows `packages` in a saved `order` before Chord reports it back. Packages the order doesn't
- * name keep their place.
- */
+/** Preview the saved order while retaining the positions of packages it doesn't name. */
 export function applyPackageOrder(packages: LibraryPackage[], order: string[]): LibraryPackage[] {
   const position = new Map(order.map((name, index) => [name, index]));
-  const listed = (pkg: LibraryPackage) => rankable(pkg.rank) && position.has(pkg.name);
+  const listed = (pkg: LibraryPackage) => position.has(pkg.name);
   const sorted = packages
     .filter(listed)
     .toSorted((a, b) => position.get(a.name)! - position.get(b.name)!)
@@ -173,20 +145,8 @@ export function applyPackageOrder(packages: LibraryPackage[], order: string[]): 
   return packages.map((pkg) => (listed(pkg) ? sorted.next().value! : pkg));
 }
 
-const rankGroups: Partial<Record<PackageRank, { label: string; description: string }>> = {
-  core: {
-    label: "Core",
-    description: "Chord's own chords. They override every other package.",
-  },
-  installed: {
-    label: "Installed",
-    description: "When two packages define the same chord, the higher one runs.",
-  },
-  builtin: {
-    label: "Built-in",
-    description: "Chord's default packages. Installed packages always override them.",
-  },
-};
+const features = tableFeatures({});
+const packageColumns: ColumnDef<typeof features, LibraryPackage>[] = [{ id: "package" }];
 
 interface Drop {
   target: string;
@@ -197,7 +157,7 @@ interface Drop {
 
 interface DragState {
   name: string;
-  rank: PackageRank;
+  pointerId: number;
   /** The pointer's latest viewport y. */
   y: number;
   /** How far below the card's top edge the pointer grabbed it, so the card follows the pointer. */
@@ -272,7 +232,7 @@ function plural(count: number, noun: string) {
 /** A package's icon for its card header: the app's own icon, else a glyph for its kind. */
 function PackageIcon({ entry, app }: { entry: LibraryPackage; app?: DesktopAppMetadata }) {
   if (app?.iconDataUrl) return <img src={app.iconDataUrl} alt="" />;
-  const Icon = entry.rank === "core" ? Keyboard : Package;
+  const Icon = entry.name === CORE_PACKAGE ? Keyboard : Package;
   return <Icon size={17} strokeWidth={1.6} />;
 }
 
@@ -321,22 +281,73 @@ export function ChordKeys({
   );
 }
 
-/** A chord: its name and action type lead, and its keys trail on one keycap. */
-function ChordRow({ entry, resolve }: { entry: LibraryChord; resolve?: PlaceholderKeys }) {
+function ChordLabel({ entry }: { entry: LibraryChord }) {
   const kind = entry.chord.actions[0] ? actionKinds[entry.chord.actions[0].type] : undefined;
   return (
-    <div className="mac-row" data-chord>
-      <span className="mac-row-text">
-        <span className="mac-row-title" title={entry.chord.name}>
-          {entry.chord.name}
-        </span>
-        <span className="mac-row-subtitle">{kind?.label ?? "No actions"}</span>
+    <span className="mac-row-text">
+      <span className="mac-row-title" title={entry.chord.name}>
+        {entry.chord.name}
       </span>
-      <ChordKeys
-        sequence={entry.chord.rawTrigger}
-        resolve={resolve && ((name) => resolve(entry.pathslug, name))}
-      />
-    </div>
+      <span className="mac-row-subtitle">{kind?.label ?? "No actions"}</span>
+    </span>
+  );
+}
+
+function ChordTable({ chords, resolve }: { chords: LibraryChord[]; resolve: PlaceholderKeys }) {
+  const columns = useMemo<ColumnDef<typeof features, LibraryChord>[]>(
+    () => [
+      {
+        id: "chord",
+        header: "Chord",
+        cell: ({ row }) => <ChordLabel entry={row.original} />,
+      },
+      {
+        id: "keys",
+        header: "Keys",
+        cell: ({ row }) => (
+          <ChordKeys
+            sequence={row.original.chord.rawTrigger}
+            resolve={(name) => resolve(row.original.pathslug, name)}
+          />
+        ),
+      },
+    ],
+    [resolve],
+  );
+  const table = useTable({ features, columns, data: chords, getRowId: (chord) => chord.id });
+
+  return (
+    <table className="w-full" aria-label={`${chords[0]!.appLabel} chords`}>
+      <thead className="sr-only">
+        {table.getHeaderGroups().map((group) => (
+          <tr key={group.id}>
+            {group.headers.map((header) => (
+              <th key={header.id} scope="col">
+                <FlexRender header={header} />
+              </th>
+            ))}
+          </tr>
+        ))}
+      </thead>
+      <tbody>
+        {table.getRowModel().rows.map((row) => (
+          <tr key={row.id} data-chord className="h-[46px]">
+            {row.getAllCells().map((cell) => (
+              <td
+                key={cell.id}
+                className={
+                  cell.column.id === "keys"
+                    ? "whitespace-nowrap py-1.5 pl-3 pr-3.5 text-right"
+                    : "w-full max-w-0 py-1.5 pl-3.5"
+                }
+              >
+                <FlexRender cell={cell} />
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -371,15 +382,13 @@ export function PackageContents({
         </>
       )}
       {groups.map(([appId, chords]) => (
-        <div key={appId ?? "global"} role="group" aria-label={`${chords[0]!.appLabel} chords`}>
+        <div key={appId ?? "global"}>
           {(groups.length > 1 || entry.placeholders.length > 0) && (
             <div className="mac-row mac-subheader" title={appId}>
               {chords[0]!.appLabel}
             </div>
           )}
-          {chords.map((row) => (
-            <ChordRow key={row.id} entry={row} resolve={resolve} />
-          ))}
+          <ChordTable chords={chords} resolve={resolve} />
         </div>
       ))}
       {entry.chords.length === 0 && (
@@ -397,10 +406,6 @@ function matchesSearch(entry: LibraryPackage, search: string) {
   );
 }
 
-/**
- * The package library: inset grouped lists for core, installed and built-in packages. A row
- * opens the package; Edit shows handles to reorder installed and built-in packages.
- */
 export function ChordLibrary({
   packages,
   apps,
@@ -416,14 +421,11 @@ export function ChordLibrary({
   initiallyExpanded?: string;
   /** Edit Order mode, toggled from the page's toolbar: cards collapse and show drag handles. */
   editing?: boolean;
-  /**
-   * Lets the user drag installed and built-in packages within their group, and receives the
-   * order to save. Rows stay in the given rank order.
-   */
+  /** Save the new package order. */
   onReorder?: (order: string[]) => void;
 }) {
   const hintId = useId();
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLTableElement>(null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(
     () => new Set(initiallyExpanded ? [initiallyExpanded] : []),
   );
@@ -444,7 +446,20 @@ export function ChordLibrary({
   const dragRef = useRef<DragState | null>(null);
   const [dragging, setDragging] = useState<{ name: string; drop?: Drop } | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const visible = packages.filter((entry) => matchesSearch(entry, search));
+  const visible = useMemo(
+    () => packages.filter((entry) => matchesSearch(entry, search)),
+    [packages, search],
+  );
+  const preview = useMemo(
+    () => (dragging?.drop ? applyPackageOrder(visible, dragging.drop.order) : visible),
+    [dragging?.drop, visible],
+  );
+  const table = useTable({
+    features,
+    columns: packageColumns,
+    data: preview,
+    getRowId: (entry) => `package:${entry.name}`,
+  });
   // Reordering a filtered list would be confusing, so Edit needs the full list.
   const canReorder = !!onReorder && canReorderPackages(packages, search);
   const reordering = editing && canReorder;
@@ -454,29 +469,23 @@ export function ChordLibrary({
     setAnnouncement(`Moved ${name} ${place === "before" ? "above" : "below"} ${target}.`);
   }
 
-  /** Where the dragged package would land: between the packages of its group. */
-  /** The list's cards by package, with their resting tops (ignoring any slide in progress). */
+  /** Read the card positions from their containers, independent of card animations. */
   function cards() {
-    const list = listRef.current?.querySelector<HTMLElement>(".mac-card-list");
-    const listTop = list?.getBoundingClientRect().top ?? 0;
-    return [...(list?.querySelectorAll<HTMLElement>("[data-package]") ?? [])].map((card) => ({
-      card,
-      name: card.dataset.package!,
-      rank: card.dataset.rank,
-      top: listTop + card.offsetTop,
+    const anchors = listRef.current?.querySelectorAll<HTMLElement>("[data-package]") ?? [];
+    return Array.from(anchors, (anchor) => ({
+      card: anchor.firstElementChild as HTMLElement,
+      name: anchor.dataset.package!,
+      top: anchor.getBoundingClientRect().top,
     }));
   }
 
-  /**
-   * Where the lifted package would land, as on macOS: once its centre passes another card's
-   * middle, that card makes room. Only cards of the same group count.
-   */
+  /** Move the other cards aside as the lifted card's center passes their midpoint. */
   function findDrop(drag: DragState): Drop | undefined {
     const all = cards();
     const lifted = all.find((entry) => entry.name === drag.name);
     if (!lifted) return undefined;
     const centre = drag.y - drag.grab + lifted.card.offsetHeight / 2;
-    const others = all.filter((entry) => entry.rank === drag.rank && entry.name !== drag.name);
+    const others = all.filter((entry) => entry.name !== drag.name);
     const slot = others.filter((entry) => entry.top + entry.card.offsetHeight / 2 < centre).length;
     const target = others[Math.min(slot, others.length - 1)];
     if (!target) return undefined;
@@ -497,7 +506,11 @@ export function ChordLibrary({
     const drag = dragRef.current;
     if (!drag) return;
     const drop = findDrop(drag);
-    if (drop?.order.join() !== drag.drop?.order.join()) {
+    const previousOrder = drag.drop?.order;
+    if (
+      drop?.order.length !== previousOrder?.length ||
+      drop?.order.some((name, index) => name !== previousOrder?.[index])
+    ) {
       // Note where the other cards are now, so they can slide from there to their new places.
       slideFrom.current = new Map(
         cards()
@@ -548,7 +561,7 @@ export function ChordLibrary({
     const card = event.currentTarget.closest<HTMLElement>("[data-package]");
     dragRef.current = {
       name: entry.name,
-      rank: entry.rank,
+      pointerId: event.pointerId,
       y: event.clientY,
       grab: event.clientY - (card?.getBoundingClientRect().top ?? event.clientY),
       scroller: scrollParent(event.currentTarget),
@@ -564,13 +577,12 @@ export function ChordLibrary({
     if (drag.frame === undefined) autoScroll();
   }
 
-  /** Arrow keys on a focused handle move its package one place within its group. */
+  /** Arrow keys on a focused handle move its package one place. */
   function stepDrag(event: KeyboardEvent<HTMLButtonElement>, entry: LibraryPackage) {
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     event.preventDefault();
     const up = event.key === "ArrowUp";
-    const group = packages.filter((pkg) => pkg.rank === entry.rank);
-    const target = group[group.findIndex((pkg) => pkg.name === entry.name) + (up ? -1 : 1)];
+    const target = packages[packages.findIndex((pkg) => pkg.name === entry.name) + (up ? -1 : 1)];
     if (!target) return;
     const place: DropPlace = up ? "before" : "after";
     const order = movePackage(packages, entry.name, target.name, place);
@@ -605,6 +617,10 @@ export function ChordLibrary({
   }, [dragging]);
   useEffect(() => {
     if (!isDragging) return;
+    if (!reordering) {
+      end(false);
+      return;
+    }
     const cancel = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -613,9 +629,15 @@ export function ChordLibrary({
     };
     // The window follows the pointer, not the handle: the list moves the held card as it
     // reorders, and a moved element loses its pointer capture.
-    const move = (event: globalThis.PointerEvent) => moveDrag(event.clientY);
-    const up = () => end(true);
-    const lost = () => end(false);
+    const move = (event: globalThis.PointerEvent) => {
+      if (event.pointerId === dragRef.current?.pointerId) moveDrag(event.clientY);
+    };
+    const up = (event: globalThis.PointerEvent) => {
+      if (event.pointerId === dragRef.current?.pointerId) end(true);
+    };
+    const lost = (event: globalThis.PointerEvent) => {
+      if (event.pointerId === dragRef.current?.pointerId) end(false);
+    };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", lost);
@@ -634,16 +656,14 @@ export function ChordLibrary({
   function renderCard(entry: LibraryPackage) {
     const app = entry.appId ? apps[entry.appId] : undefined;
     const needsKeys = entry.placeholders.some(placeholderNeedsKeys);
-    const rankLabel = rankGroups[entry.rank]?.label ?? "Local";
     return (
-      <div key={entry.name} role="listitem" className="mac-section">
-        {/* Each package is its own card: its chords sit inside. */}
+      <div data-package={entry.name}>
         <GroupCard
           icon={<PackageIcon entry={entry} app={app} />}
           title={packageTitle(entry, app)}
           subtitle={
             <>
-              {rankLabel} · <span title={entry.name}>{entry.name}</span>
+              {entry.version ?? "No version"} · <span title={entry.name}>{entry.name}</span>
               {needsKeys && (
                 <span className="text-amber-700 dark:text-amber-300"> · needs keys</span>
               )}
@@ -655,13 +675,8 @@ export function ChordLibrary({
           open={!reordering && expanded.has(entry.name)}
           dragging={dragging?.name === entry.name}
           onOpenChange={() => toggle(entry.name)}
-          rootProps={{
-            "data-package": entry.name,
-            "data-rank": entry.rank,
-          }}
           actions={
-            reordering &&
-            rankable(entry.rank) && (
+            reordering && (
               // The shared Button drops `title` and handles presses itself.
               <button
                 type="button"
@@ -684,7 +699,7 @@ export function ChordLibrary({
   }
 
   return (
-    <section aria-label="Chord packages" ref={listRef}>
+    <section aria-label="Chord packages">
       <p className="sr-only" role="status">
         {plural(visible.length, "package")}
       </p>
@@ -697,18 +712,22 @@ export function ChordLibrary({
       <p className="sr-only" aria-live="polite">
         {announcement}
       </p>
-      <div
-        role="list"
-        aria-label="Packages"
-        className="mac-card-list"
-        data-dragging={isDragging || undefined}
-      >
-        {/* While dragging, the list shows where everything would land. */}
-        {(dragging?.drop ? applyPackageOrder(visible, dragging.drop.order) : visible).map(
-          renderCard,
-        )}
-      </div>
-      {visible.length === 0 && (
+      {visible.length > 0 ? (
+        <table
+          ref={listRef}
+          aria-label="Packages"
+          className="mac-card-list w-full table-fixed border-separate border-spacing-0"
+          data-dragging={isDragging || undefined}
+        >
+          <tbody className="[&>tr+tr>td]:pt-2.5">
+            {table.getRowModel().rows.map((row) => (
+              <tr key={row.id}>
+                <td className="p-0">{renderCard(row.original)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
         <div className="mac-list">
           <div className="px-4 py-8 text-center">
             <Package className="mx-auto mb-3 size-7 opacity-40" strokeWidth={1.4} />

@@ -27,7 +27,7 @@ pub struct RawChordPackage {
 
 impl RawChordPackage {
     pub fn package_name(&self) -> String {
-        if let Ok(Some(name)) = self.get_package_name_from_package_json().inspect_err(|e| {
+        if let Ok(Some(name)) = self.package_manifest_field("name").inspect_err(|_| {
             log::error!("failed to infer package name from package.json, falling back to dirname")
         }) {
             name
@@ -36,15 +36,31 @@ impl RawChordPackage {
         }
     }
 
-    fn get_package_name_from_package_json(&self) -> anyhow::Result<Option<String>> {
-        if let Some(package_json_contents) = &self.package_json_contents {
-            let json: serde_json::Value = serde_json::from_str(package_json_contents)?;
-            Ok(json
-                .get("name")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string()))
-        } else {
-            Ok(None)
+    pub fn package_version(&self) -> Option<String> {
+        self.package_json_contents
+            .as_deref()
+            .and_then(Self::manifest_version)
+    }
+
+    pub(crate) fn manifest_version(contents: &str) -> Option<String> {
+        Self::read_manifest_field(contents, "version")
+            .ok()
+            .flatten()
+            .filter(|version| !version.trim().is_empty())
+    }
+
+    fn package_manifest_field(&self, field: &str) -> anyhow::Result<Option<String>> {
+        match &self.package_json_contents {
+            Some(contents) => Self::read_manifest_field(contents, field),
+            None => Ok(None),
         }
+    }
+
+    fn read_manifest_field(contents: &str, field: &str) -> anyhow::Result<Option<String>> {
+        let json: serde_json::Value = serde_json::from_str(contents)?;
+        Ok(json
+            .get(field)
+            .and_then(|value| value.as_str())
+            .map(str::to_owned))
     }
 }

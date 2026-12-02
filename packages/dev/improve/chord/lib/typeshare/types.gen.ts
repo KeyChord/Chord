@@ -281,6 +281,8 @@ export interface ChordReference {
 export interface ChordPackage {
 	/** The `name` property of the `package.json` file; defaults to the folder name if not present. */
 	name: string;
+	/** The version declared by the loaded package's manifest, if provided. */
+	version?: string;
 	jsPackage?: ChordJsPackage;
 	rawChordsFiles: Record<FilePathslug, RawChordsFile>;
 	compiledChordsFiles: Record<FilePathslug, CompiledChordsFile>;
@@ -309,12 +311,9 @@ export interface ThirdPartyPackage {
 }
 
 export interface ChordPackageManagerState {
-	/**
-	 * Loaded packages, highest rank first: Chord's core package, personal packages, installed
-	 * packages in the user's order, then built-in packages.
-	 */
+	/** Loaded packages in descending priority order. */
 	packages: ChordPackage[];
-	/** Names of Chord's built-in (default) packages, which rank below every installed package. */
+	/** Names of packages included in Chord’s default catalog. */
 	builtinPackages: string[];
 	/**
 	 * Problems from the last reload, by package name. Files that failed are left out of their
@@ -328,7 +327,7 @@ export interface ChordPackageManagerState {
 }
 
 export interface ChordPackageStoreState {
-	/** The user's ranking of installed and built-in packages, by name, highest first. */
+	/** The user's ranking of packages in the Chord library, by name, highest first. */
 	order: string[];
 }
 

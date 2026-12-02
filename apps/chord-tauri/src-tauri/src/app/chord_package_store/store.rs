@@ -7,9 +7,7 @@ use tauri_plugin_store::{Store, StoreExt};
 
 const ORDER_KEY: &str = "order";
 
-/// The user's ranking of installed and built-in packages, by package name, highest first.
-/// Chord's protected core package and personal packages are not part of it (see
-/// `chord_package_manager::rank_packages`).
+/// The user's ranking of packages in the Chord library, by name, highest first.
 #[injectable]
 pub struct ChordPackageStore {
     handle: AppHandle,

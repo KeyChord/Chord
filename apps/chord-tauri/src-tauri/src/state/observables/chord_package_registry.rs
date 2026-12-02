@@ -6,7 +6,7 @@ use typeshare::typeshare;
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ChordPackageStoreState {
-    /// The user's ranking of installed and built-in packages, by name, highest first.
+    /// The user's ranking of packages in the Chord library, by name, highest first.
     pub order: Vec<String>,
 }
 

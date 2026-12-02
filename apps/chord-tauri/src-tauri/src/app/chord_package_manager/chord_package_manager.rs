@@ -1,6 +1,6 @@
 use crate::app::AppHandleExt;
 use crate::app::chord_package_manager::chord_package_registry::{
-    ChordPackageRegistry, ImportedPackages,
+    ChordPackageRegistry, ImportedPackages, core,
 };
 use crate::app::chord_package_manager::{
     ChordJsPackage, ChordPackage, ChordReference, chords_file_app_id,
@@ -749,22 +749,23 @@ impl ChordPackageManager {
             for package in &packages {
                 {
                     let mut loaded = self.packages.write();
-                    if let Some(mut removed) = loaded.remove(&package.name) {
-                        if package.name == CORE_CHORD_PACKAGE {
-                            // Keep the already compiled protected bindings without reading disk:
-                            // revoking an override must still work if its sources disappeared.
-                            removed.js_package = None;
-                            removed
+                    if package.name == CORE_CHORD_PACKAGE {
+                        if let Some(loaded_core) = loaded.get_mut(&package.name) {
+                            // Keep the already compiled protected bindings if the source disappeared.
+                            loaded_core.version = core::bundled_version();
+                            loaded_core.js_package = None;
+                            loaded_core
                                 .compiled_chords_files
                                 .retain(|path, _| is_core_chords_file(&package.name, path));
-                            removed
+                            loaded_core
                                 .raw_chords_files
                                 .retain(|path, _| is_core_chords_file(&package.name, path));
-                            removed.global_chords.retain(|chord| {
+                            loaded_core.global_chords.retain(|chord| {
                                 is_core_chords_file(&package.name, &chord.chords_file_pathslug)
                             });
-                            loaded.insert(removed.name.clone(), removed);
                         }
+                    } else {
+                        loaded.remove(&package.name);
                     }
                 }
                 self.package_roots.write().remove(&package.name);
@@ -981,9 +982,8 @@ impl ChordPackageManager {
             .unwrap_or_default()
     }
 
-    /// Saves the user's ranking of installed and built-in packages and applies it without a
-    /// reload, so running loops and package workers carry on. Names Chord ranks on its own
-    /// (core and personal packages) or doesn't know are kept but have no effect.
+    /// Saves the library's order and applies it without a reload, so running loops and package
+    /// workers carry on. Personal packages keep their folder order.
     pub async fn set_package_order(&self, order: Vec<String>) -> Result<()> {
         let _reload_guard = self.reload_lock.lock().await;
         let store = self.handle.app_state().chord_package_store();
@@ -1089,6 +1089,10 @@ impl ChordPackageManager {
         placeholder_settings: &PackagePlaceholderSettings,
     ) -> Result<(ChordPackage, Vec<String>)> {
         let name = raw_chord_package.package_name();
+        let mut version = raw_chord_package.package_version();
+        if version.is_none() && name == CORE_CHORD_PACKAGE {
+            version = core::bundled_version();
+        }
         log::debug!("loading package {}", name);
         let root = raw_chord_package.root.clone();
         anyhow::ensure!(
@@ -1218,7 +1222,8 @@ impl ChordPackageManager {
         }
 
         let chord_package = ChordPackage {
-            name: name.clone(),
+            name,
+            version,
             js_package,
             compiled_chords_files,
             raw_chords_files,
@@ -1427,17 +1432,8 @@ fn builtin_packages() -> HashSet<String> {
         .collect()
 }
 
-/// Ranks packages, highest first, without priority numbers:
-///
-/// 1. Chord's protected core package. No other package can use its `0` namespace anyway.
-/// 2. Personal packages in `~/.chord/packages`, in folder-name order.
-/// 3. Installed packages, in the user's saved order. One the order doesn't list yet, such as a
-///    package installed since, goes above the others.
-/// 4. Built-in packages (Chord's defaults), in the user's saved order. An installed package
-///    always overrides a built-in one.
-///
-/// `saved` is the user's order. Returns the ranked names and the saved order with newly seen
-/// packages added; names that aren't loaded right now keep their place in it.
+/// Returns the loaded names in priority order and the saved library order, including offline
+/// packages. Use the previous source-based priorities when migrating an order without core.
 fn rank_packages(
     names: impl IntoIterator<Item = String>,
     personal: &[String],
@@ -1446,45 +1442,49 @@ fn rank_packages(
 ) -> (Vec<String>, Vec<String>) {
     let names = names.into_iter().collect::<HashSet<_>>();
     let mut seen = HashSet::new();
-    let saved = saved
+    let mut order = saved
         .iter()
         .filter(|name| seen.insert(name.as_str()))
         .cloned()
         .collect::<Vec<_>>();
-    let ranked_by_user = |name: &String| name != CORE_CHORD_PACKAGE && !personal.contains(name);
+    if !order.iter().any(|name| name == CORE_CHORD_PACKAGE) {
+        // Legacy orders stored both source groups together but always ranked installed first.
+        order.sort_by_key(|name| builtins.contains(name));
+        if names.contains(CORE_CHORD_PACKAGE) {
+            order.insert(0, CORE_CHORD_PACKAGE.into());
+        }
+    }
+
+    let in_library = |name: &String| name == CORE_CHORD_PACKAGE || !personal.contains(name);
     let mut new = names
         .iter()
-        .filter(|name| ranked_by_user(*name) && !saved.contains(*name))
+        .filter(|name| in_library(name) && !order.contains(name))
         .cloned()
         .collect::<Vec<_>>();
     new.sort();
     let (new_builtins, new_installed): (Vec<_>, Vec<_>) =
         new.into_iter().partition(|name| builtins.contains(name));
-    let order = new_installed
-        .into_iter()
-        .chain(saved)
-        .chain(new_builtins)
-        .collect::<Vec<_>>();
+    let install_at = usize::from(order.first().is_some_and(|name| name == CORE_CHORD_PACKAGE));
+    order.splice(install_at..install_at, new_installed);
+    order.extend(new_builtins);
 
-    let loaded = |name: &&String| names.contains(*name) && ranked_by_user(*name);
-    let ranked = names
-        .get(CORE_CHORD_PACKAGE)
-        .into_iter()
-        .chain(personal.iter().filter(|name| names.contains(*name)))
-        .chain(
-            order
-                .iter()
-                .filter(loaded)
-                .filter(|name| !builtins.contains(*name)),
-        )
-        .chain(
-            order
-                .iter()
-                .filter(loaded)
-                .filter(|name| builtins.contains(*name)),
-        )
+    let mut ranked = order
+        .iter()
+        .filter(|name| names.contains(*name) && in_library(name))
         .cloned()
-        .collect();
+        .collect::<Vec<_>>();
+    let personal_at = usize::from(
+        ranked
+            .first()
+            .is_some_and(|name| name == CORE_CHORD_PACKAGE),
+    );
+    ranked.splice(
+        personal_at..personal_at,
+        personal
+            .iter()
+            .filter(|name| *name != CORE_CHORD_PACKAGE && names.contains(*name))
+            .cloned(),
+    );
     (ranked, order)
 }
 
@@ -1581,6 +1581,7 @@ mod executable_app_ids_tests {
             .collect();
         ChordPackage {
             name: name.into(),
+            version: None,
             js_package: None,
             raw_chords_files: HashMap::new(),
             compiled_chords_files,
@@ -1676,7 +1677,7 @@ mod package_rank_tests {
     }
 
     #[test]
-    fn installed_packages_override_built_ins_and_follow_the_saved_order() {
+    fn legacy_order_keeps_existing_priority_when_it_gains_core() {
         let (ranked, order) = rank(
             &[
                 "finder",
@@ -1690,7 +1691,6 @@ mod package_rank_tests {
             &["spotlight", "warp", "finder", "raycast"],
             &["finder", "spotlight"],
         );
-        // A built-in ranked above an installed package by the user still comes after it.
         assert_eq!(
             ranked,
             [
@@ -1702,46 +1702,99 @@ mod package_rank_tests {
                 "finder"
             ]
         );
-        assert_eq!(order, ["spotlight", "warp", "finder", "raycast"]);
+        assert_eq!(
+            order,
+            [CORE_CHORD_PACKAGE, "warp", "raycast", "spotlight", "finder"]
+        );
+        let saved = order.iter().map(String::as_str).collect::<Vec<_>>();
+        let (ranked_again, saved_again) = rank(
+            &[
+                "finder",
+                "raycast",
+                CORE_CHORD_PACKAGE,
+                "mine",
+                "warp",
+                "spotlight",
+            ],
+            &["mine"],
+            &saved,
+            &["finder", "spotlight"],
+        );
+        assert_eq!(ranked_again, ranked);
+        assert_eq!(saved_again, order);
     }
 
     #[test]
-    fn new_installs_go_on_top_and_new_built_ins_go_last() {
+    fn new_installs_and_built_ins_preserve_the_custom_order() {
         let (ranked, order) = rank(
-            &["warp", "raycast", "rift", "finder", "spotlight"],
+            &[
+                "warp",
+                "raycast",
+                "rift",
+                "finder",
+                "spotlight",
+                CORE_CHORD_PACKAGE,
+            ],
             &[],
-            &["warp", "finder", "gone"],
+            &["finder", CORE_CHORD_PACKAGE, "warp", "gone"],
             &["finder", "spotlight"],
         );
-        assert_eq!(ranked, ["raycast", "rift", "warp", "finder", "spotlight"]);
-        // A package that isn't loaded right now keeps its place for when it returns.
+        assert_eq!(
+            ranked,
+            [
+                "raycast",
+                "rift",
+                "finder",
+                CORE_CHORD_PACKAGE,
+                "warp",
+                "spotlight"
+            ]
+        );
         assert_eq!(
             order,
-            ["raycast", "rift", "warp", "finder", "gone", "spotlight"]
+            [
+                "raycast",
+                "rift",
+                "finder",
+                CORE_CHORD_PACKAGE,
+                "warp",
+                "gone",
+                "spotlight"
+            ]
         );
 
-        let (ranked, again) = rank(
-            &["warp", "raycast", "rift", "finder", "spotlight"],
+        let (ranked_again, again) = rank(
+            &[
+                "warp",
+                "raycast",
+                "rift",
+                "finder",
+                "spotlight",
+                CORE_CHORD_PACKAGE,
+            ],
             &[],
             &order.iter().map(String::as_str).collect::<Vec<_>>(),
             &["finder", "spotlight"],
         );
         assert_eq!(again, order, "a saved order is stable");
-        assert_eq!(ranked, ["raycast", "rift", "warp", "finder", "spotlight"]);
+        assert_eq!(ranked_again, ranked);
     }
 
     #[test]
-    fn core_and_personal_packages_are_not_ranked_by_the_user() {
+    fn personal_packages_keep_their_folder_order_when_core_moves() {
         let (ranked, order) = rank(
-            &["mine", CORE_CHORD_PACKAGE, "warp"],
-            &["mine"],
-            &["warp", "mine", "warp", CORE_CHORD_PACKAGE],
-            &[],
+            &["mine", CORE_CHORD_PACKAGE, "warp", "work", "finder"],
+            &["mine", "work"],
+            &["finder", "warp", "work", "warp", CORE_CHORD_PACKAGE, "mine"],
+            &["finder"],
         );
-        assert_eq!(ranked, [CORE_CHORD_PACKAGE, "mine", "warp"]);
+        assert_eq!(
+            ranked,
+            ["mine", "work", "finder", "warp", CORE_CHORD_PACKAGE]
+        );
         assert_eq!(
             order,
-            ["warp", "mine", CORE_CHORD_PACKAGE],
+            ["finder", "warp", "work", CORE_CHORD_PACKAGE, "mine"],
             "duplicates are dropped"
         );
     }
@@ -1780,6 +1833,7 @@ mod file_picker_tests {
         };
         ChordPackage {
             name: name.into(),
+            version: None,
             js_package: None,
             raw_chords_files: HashMap::new(),
             compiled_chords_files: HashMap::from([(path, file)]),
@@ -1885,6 +1939,7 @@ mod file_picker_tests {
         let path = PathBuf::from("chords/macos.toml");
         ChordPackage {
             name: name.into(),
+            version: None,
             js_package: None,
             raw_chords_files: HashMap::new(),
             compiled_chords_files: HashMap::new(),
@@ -2029,6 +2084,7 @@ mod worker_scope_tests {
         let root = format!("chords/{platform}");
         let package = ChordPackage {
             name: "fixture".into(),
+            version: None,
             js_package: None,
             raw_chords_files: HashMap::new(),
             compiled_chords_files: HashMap::from([
@@ -2095,6 +2151,7 @@ mod worker_scope_tests {
         };
         let package = ChordPackage {
             name: "fixture".into(),
+            version: None,
             js_package: None,
             raw_chords_files: HashMap::new(),
             compiled_chords_files: HashMap::from([

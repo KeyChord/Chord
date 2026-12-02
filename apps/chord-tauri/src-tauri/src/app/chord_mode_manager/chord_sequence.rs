@@ -596,6 +596,7 @@ mod tests {
         };
         ChordPackage {
             name: "@fixture/test".into(),
+            version: None,
             js_package: None,
             raw_chords_files: HashMap::new(),
             compiled_chords_files: HashMap::from([(path, file)]),

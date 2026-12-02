@@ -61,14 +61,13 @@ function pkg(name: string): ChordPackage {
 function render(
   packages: ChordPackage[],
   thirdPartyPackages: ThirdPartyPackage[] = [],
-  builtinPackages: string[] = [],
   configurePackage?: string,
 ) {
   const state: ChordPackageManagerState = {
     packages,
     errors: {},
     thirdPartyPackages,
-    builtinPackages,
+    builtinPackages: [],
     personalPackages: [{ dirname: "work", name: "@me/work" }],
   };
   const client = new QueryClient();
@@ -96,8 +95,8 @@ test("Packages lists installed packages while Local Chords keeps personal editin
   const packages = [pkg("@keychord/finder"), pkg("@me/work"), pkg("@keychord/terminal")];
   const rows = listLibraryPackages(packages, new Set(["@me/work"]), {});
   expect(rows.map((row) => row.name)).toEqual([
-    "@me/work",
     "@keychord/finder",
+    "@me/work",
     "@keychord/terminal",
   ]);
   expect(packages[0]?.name).toBe("@keychord/finder");
@@ -131,7 +130,7 @@ test("Local Chords remains editable when no external packages are installed", ()
 test("opening Chords to configure a package discloses it in place", () => {
   const finder = "@keychord/chords-finder";
   const terminal = "@keychord/chords-terminal";
-  const html = render([pkg(finder), pkg(terminal)], [], [], terminal);
+  const html = render([pkg(finder), pkg(terminal)], [], terminal);
 
   // Every package stays listed; only the one to configure shows its chords.
   expect(html).toMatch(
@@ -141,6 +140,8 @@ test("opening Chords to configure a package discloses it in place", () => {
     new RegExp(`aria-expanded="false" aria-controls="[^"]*" aria-label="Show ${finder} chords"`),
   );
   expect(html).toContain(`aria-label="${terminal} details"`);
+  expect(html).toContain('aria-label="Every app chords"');
+  expect(html).toMatch(/<table[^>]*aria-label="Every app chords"/);
   expect(html).toContain(`title="${terminal} action"`);
   expect(html).not.toContain(`title="${finder} action"`);
 
@@ -294,58 +295,24 @@ test("app-scoped chords use friendly names while global chords remain available 
   expect(global[1]?.appId).toBe("com.apple.finder");
 });
 
-test("packages keep their native rank, with installed ones above built-ins", () => {
-  const names = [
-    "@keychord/chords-chord",
-    "@keychord/raycast",
-    "@me/work",
-    "@keychord/warp",
-    "@keychord/finder",
-    "@keychord/spotlight",
-  ];
-  const rows = listLibraryPackages(
-    names.map(pkg),
-    new Set(["@me/work"]),
-    {},
-    new Set(["@keychord/finder", "@keychord/spotlight"]),
-  );
-  expect(rows.map((row) => [row.name, row.rank])).toEqual([
-    ["@keychord/chords-chord", "core"],
-    ["@me/work", "personal"],
-    ["@keychord/raycast", "installed"],
-    ["@keychord/warp", "installed"],
-    ["@keychord/finder", "builtin"],
-    ["@keychord/spotlight", "builtin"],
-  ]);
+test("packages keep the registry order and can move across previous source groups", () => {
+  const names = ["@keychord/chords-chord", "@keychord/raycast", "@keychord/finder"];
+  const rows = listLibraryPackages(names.map(pkg), new Set(), {});
+  expect(rows.map((row) => row.name)).toEqual(names);
 
-  // Moves stay within their group, and the saved order lists only packages the user ranks.
-  const moved = ["@keychord/warp", "@keychord/raycast", "@keychord/finder", "@keychord/spotlight"];
-  expect(movePackage(rows, "@keychord/warp", "@keychord/raycast", "before")).toEqual(moved);
-  expect(movePackage(rows, "@keychord/raycast", "@keychord/warp", "after")).toEqual(moved);
-  expect(movePackage(rows, "@keychord/spotlight", "@keychord/finder", "before")).toEqual([
-    "@keychord/raycast",
-    "@keychord/warp",
-    "@keychord/spotlight",
-    "@keychord/finder",
-  ]);
-  // Dropping a package where it already is changes nothing.
-  expect(movePackage(rows, "@keychord/warp", "@keychord/raycast", "after")).toBeUndefined();
-  expect(movePackage(rows, "@keychord/raycast", "@keychord/warp", "before")).toBeUndefined();
-  expect(movePackage(rows, "@keychord/warp", "@keychord/warp", "before")).toBeUndefined();
-  // Packages never cross groups, and core and personal packages aren't ranked.
-  expect(movePackage(rows, "@keychord/finder", "@keychord/warp", "after")).toBeUndefined();
+  expect(movePackage(rows, "@keychord/raycast", "@keychord/chords-chord", "after")).toBeUndefined();
   expect(movePackage(rows, "@keychord/raycast", "@keychord/finder", "before")).toBeUndefined();
-  expect(movePackage(rows, "@keychord/chords-chord", "@keychord/raycast", "after")).toBeUndefined();
-  expect(movePackage(rows, "@me/work", "@keychord/raycast", "after")).toBeUndefined();
+  expect(movePackage(rows, "@keychord/finder", "@keychord/finder", "before")).toBeUndefined();
+  expect(movePackage(rows, "@keychord/finder", "missing", "before")).toBeUndefined();
 
-  // While the order saves, the rows show it.
-  expect(applyPackageOrder(rows, moved).map((row) => row.name)).toEqual([
-    "@keychord/chords-chord",
-    "@me/work",
-    "@keychord/warp",
-    "@keychord/raycast",
+  const moved = movePackage(rows, "@keychord/finder", "@keychord/chords-chord", "before");
+  expect(moved).toEqual(["@keychord/finder", "@keychord/chords-chord", "@keychord/raycast"]);
+  const preview = applyPackageOrder(rows, moved!);
+  expect(preview.map((row) => row.name)).toEqual(moved!);
+  expect(movePackage(preview, "@keychord/chords-chord", "@keychord/raycast", "after")).toEqual([
     "@keychord/finder",
-    "@keychord/spotlight",
+    "@keychord/raycast",
+    "@keychord/chords-chord",
   ]);
 });
 
@@ -359,28 +326,40 @@ test("moves among many packages land exactly where they are dropped", () => {
   expect(movePackage(rows, "a", "e", "after")).toEqual(["b", "c", "d", "e", "a"]);
 });
 
-test("each package is its own card in rank order, reordered in Edit Order", () => {
-  const html = render(
-    ["@keychord/chords-chord", "@keychord/raycast", "@keychord/warp", "@keychord/finder"].map(pkg),
-    [],
-    ["@keychord/finder"],
+test("the packages table shows manifest versions before the package names", () => {
+  const core = "@keychord/chords-chord";
+  const raycast = "@keychord/raycast";
+  const finder = "@keychord/finder";
+  const html = render([
+    { ...pkg(finder), version: "0.4.1" },
+    { ...pkg(core), version: "0.0.1" },
+    { ...pkg(raycast), version: "1.5.0-beta.2" },
+    pkg("unversioned"),
+  ]);
+  expect(html).toMatch(/<table[^>]*aria-label="Packages"/);
+  expect(html.indexOf(`data-package="${finder}"`)).toBeLessThan(
+    html.indexOf(`data-package="${core}"`),
   );
-  const card = (name: string) => html.indexOf(`data-package="${name}"`);
-  // Core, then installed, then built-in, each card naming its rank.
-  expect(card("@keychord/chords-chord")).toBeGreaterThan(-1);
-  expect(card("@keychord/chords-chord")).toBeLessThan(card("@keychord/raycast"));
-  expect(card("@keychord/warp")).toBeLessThan(card("@keychord/finder"));
-  expect(html).toContain("Core · ");
-  expect(html).toContain("Installed · ");
-  expect(html).toContain("Built-in · ");
+  expect(html).toContain(`0.4.1 · <span title="${finder}"`);
+  expect(html).toContain(`0.0.1 · <span title="${core}"`);
+  expect(html).toContain(`1.5.0-beta.2 · <span title="${raycast}"`);
+  expect(html).toContain('No version · <span title="unversioned"');
   expect(html).toContain("the higher one runs.");
-  // Packages read by name, with the full package name beneath.
   expect(html).toContain(">Raycast</span>");
-  // Handles appear only after Edit Order, so rows stay plain until the user reorders.
-  // Edit Order is a round icon button in the toolbar, named for screen readers.
   expect(html).toMatch(/aria-pressed="false" aria-label="Edit Order"/);
   expect(html).not.toContain('aria-label="Reorder');
   expect(html).toContain("press the Up or Down arrow key");
+});
+
+test("Edit Order exposes a drag handle for every package", () => {
+  const names = ["@keychord/chords-chord", "@keychord/raycast", "@keychord/finder"];
+  const rows = listLibraryPackages(names.map(pkg), new Set(), {});
+  const html = renderToString(
+    <ChordLibrary packages={rows} apps={{}} editing onReorder={() => {}} />,
+  );
+  for (const name of names) {
+    expect(html).toContain(`aria-label="Reorder ${name}"`);
+  }
 });
 
 test("package titles use the app or the name after chords-", () => {

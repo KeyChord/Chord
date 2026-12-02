@@ -17,6 +17,9 @@ use typeshare::typeshare;
 pub struct ChordPackage {
     /// The `name` property of the `package.json` file; defaults to the folder name if not present.
     pub name: String,
+    /// The version declared by the loaded package's manifest, if provided.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 
     pub js_package: Option<ChordJsPackage>,
 

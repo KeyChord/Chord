@@ -10,6 +10,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 const BUNDLED_BINDINGS: &str = include_str!(concat!(env!("OUT_DIR"), "/chords-chord.macos.toml"));
+const BUNDLED_MANIFEST: &str = include_str!(concat!(env!("OUT_DIR"), "/chords-chord.package.json"));
+
+pub(in crate::app::chord_package_manager) fn bundled_version() -> Option<String> {
+    RawChordPackage::manifest_version(BUNDLED_MANIFEST)
+}
 
 fn core_bindings(store: &PackageStore) -> Result<(PathBuf, String)> {
     use std::hash::{Hash, Hasher};
@@ -31,9 +36,8 @@ fn core_bindings(store: &PackageStore) -> Result<(PathBuf, String)> {
     let file = root.join(CORE_CHORD_FILE);
     std::fs::create_dir_all(file.parent().context("Core file has no parent")?)?;
     let manifest = root.join("package.json");
-    let manifest_contents = serde_json::json!({"name": CORE_CHORD_PACKAGE}).to_string();
-    if std::fs::read_to_string(&manifest).ok().as_deref() != Some(&manifest_contents) {
-        std::fs::write(manifest, manifest_contents)?;
+    if std::fs::read_to_string(&manifest).ok().as_deref() != Some(BUNDLED_MANIFEST) {
+        std::fs::write(manifest, BUNDLED_MANIFEST)?;
     }
     let mut linked = false;
     #[cfg(all(debug_assertions, unix))]
@@ -103,6 +107,7 @@ fn compile_core_contents(contents: &str) -> Result<ChordPackage> {
     };
     let package = ChordPackage {
         name: CORE_CHORD_PACKAGE.into(),
+        version: bundled_version(),
         js_package: None,
         global_chords,
         raw_chords_files: HashMap::from([(path.clone(), toml::from_str(contents)?)]),
@@ -122,9 +127,7 @@ fn protect_core_contents(
         .or_insert_with(|| RawChordPackage {
             dirname: "chords-chord".into(),
             root: root.to_path_buf(),
-            package_json_contents: Some(
-                serde_json::json!({"name": CORE_CHORD_PACKAGE}).to_string(),
-            ),
+            package_json_contents: Some(BUNDLED_MANIFEST.into()),
             chords_files_contents: HashMap::new(),
             js_files_contents: HashMap::new(),
             bin_files_contents: HashMap::new(),
@@ -235,10 +238,13 @@ mod tests {
             contents
         );
         assert_eq!(core_bindings(&store).unwrap(), (path, contents));
-        load_core_package(&store).unwrap();
+        let compiled = load_core_package(&store).unwrap();
+        assert!(compiled.version.is_some());
         let mut packages = HashMap::new();
         protect_core_package(&mut packages, &store).unwrap();
-        assert!(store.contains(&packages[CORE_CHORD_PACKAGE].root));
+        let raw = &packages[CORE_CHORD_PACKAGE];
+        assert!(store.contains(&raw.root));
+        assert_eq!(raw.package_version(), compiled.version);
         std::fs::remove_dir_all(root).unwrap();
     }
 
