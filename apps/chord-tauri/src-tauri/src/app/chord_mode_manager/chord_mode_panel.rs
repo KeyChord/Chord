@@ -1,4 +1,5 @@
 use crate::IndicatorPanel;
+use crate::app::frontmost::focused_window_bounds;
 use crate::models::ChordLayout;
 use crate::startup::APP_STATE_STORE_PATH;
 use crate::state::{ChordPanelObservable, ChordPanelState, Observable};
@@ -7,10 +8,12 @@ use arc_swap::ArcSwap;
 use nject::injectable;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSScreen, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
-    NSWindowAnimationBehavior, NSWindowOrderingMode, NSWindowStyleMask,
+    NSEvent, NSScreen, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+    NSVisualEffectState, NSWindowAnimationBehavior, NSWindowOrderingMode, NSWindowStyleMask,
 };
-use objc2_foundation::{MainThreadMarker, NSInteger, NSPoint, NSRect, NSSize};
+use objc2_foundation::{
+    MainThreadMarker, NSInteger, NSIntersectionRect, NSPoint, NSPointInRect, NSRect, NSSize,
+};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde::Deserialize;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -205,7 +208,7 @@ impl ChordModePanel {
         let extent = *self.extent.lock();
         self.run_on_main_thread_sync(move || {
             if let Some(panel) = panel.as_ref() {
-                Self::position_panel(panel, layout, extent);
+                Self::position_panel(panel, layout, extent, panel.as_panel().screen());
             }
             Ok(())
         })?;
@@ -284,35 +287,70 @@ impl ChordModePanel {
         let panel = self.panel.load_full();
         self.handle.run_on_main_thread(move || {
             if let Some(panel) = panel.as_ref() {
-                Self::position_panel(panel, layout, Some(extent));
+                Self::position_panel(panel, layout, Some(extent), panel.as_panel().screen());
             }
         })?;
         Ok(())
     }
 
-    /// The display the panel shows on: the one it was last on, as before. When that
-    /// display is gone, `NSWindow.screen` is nil, which left the panel off screen while
-    /// chords still ran, so the main display takes its place.
-    fn target_screen(panel: &PanelHandle<Wry>) -> Option<Retained<NSScreen>> {
-        let mtm = MainThreadMarker::new()?;
-        panel
-            .as_panel()
-            .screen()
-            .or_else(|| NSScreen::mainScreen(mtm))
-            .or_else(|| NSScreen::screens(mtm).firstObject())
+    fn screen_index_for_window(
+        window: NSRect,
+        primary_screen_top: f64,
+        screen_frames: impl Iterator<Item = NSRect>,
+    ) -> Option<usize> {
+        // Accessibility measures down from the top of the primary display. AppKit measures up.
+        let window = NSRect::new(
+            NSPoint::new(window.origin.x, primary_screen_top - window.max().y),
+            window.size,
+        );
+        screen_frames
+            .enumerate()
+            .filter_map(|(index, frame)| {
+                let overlap = NSIntersectionRect(window, frame).size;
+                let area = overlap.width * overlap.height;
+                (area > 0.0).then_some((index, area))
+            })
+            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+            .map(|(index, _)| index)
     }
 
-    fn position_panel(panel: &PanelHandle<Wry>, layout: ChordLayout, extent: Option<PanelExtent>) {
+    fn target_screen(focused_window: Option<NSRect>) -> Option<Retained<NSScreen>> {
+        let mtm = MainThreadMarker::new()?;
+        let screens = NSScreen::screens(mtm);
+        let primary = screens.firstObject()?;
+        if let Some(window) = focused_window
+            && let Some(index) = Self::screen_index_for_window(
+                window,
+                primary.frame().max().y,
+                screens.iter().map(|screen| screen.frame()),
+            )
+        {
+            return Some(screens.objectAtIndex(index));
+        }
+
+        let pointer = NSEvent::mouseLocation();
+        screens
+            .iter()
+            .find(|screen| NSPointInRect(pointer, screen.frame()))
+            .or_else(|| NSScreen::mainScreen(mtm))
+            .or(Some(primary))
+    }
+
+    fn position_panel(
+        panel: &PanelHandle<Wry>,
+        layout: ChordLayout,
+        extent: Option<PanelExtent>,
+        screen: Option<Retained<NSScreen>>,
+    ) {
         let native_panel = panel.as_panel();
         // Keep the native window out of mouse hit testing after layout changes
         // and before every show, including its transparent webview and vibrancy.
         native_panel.setIgnoresMouseEvents(true);
         native_panel.setAcceptsMouseMovedEvents(false);
-        match Self::target_screen(panel) {
+        match screen.or_else(|| Self::target_screen(None)) {
             Some(screen) => {
                 let frame = Self::frame_for_layout(layout, screen.visibleFrame(), extent);
-                native_panel.setContentSize(frame.size);
-                native_panel.setFrameOrigin(frame.origin);
+                native_panel.setFrame_display(frame, false);
             }
             None => log::warn!("No display to show the Hint Panel on"),
         }
@@ -519,7 +557,7 @@ impl ChordModePanel {
         self.turn.fetch_add(1, Ordering::SeqCst) + 1
     }
 
-    fn show(&self, turn: u64) -> Result<()> {
+    fn show(&self, turn: u64, focused_window: Option<NSRect>) -> Result<()> {
         let panel = self.panel.load_full();
         let layout = self.observable.get_state()?.layout;
         let extent = *self.extent.lock();
@@ -533,7 +571,8 @@ impl ChordModePanel {
                 .as_ref()
                 .as_ref()
                 .ok_or_else(|| anyhow::anyhow!("chord-mode panel was not initialized"))?;
-            Self::position_panel(panel, layout, extent);
+            panel.set_alpha_value(0.0);
+            Self::position_panel(panel, layout, extent, Self::target_screen(focused_window));
             // The panel is only drawn: it takes no clicks and no keys. A broken invariant
             // is put right and logged rather than leaving chord mode without its panel.
             if let Err(error) = Self::ensure_nonactivating(panel) {
@@ -541,7 +580,6 @@ impl ChordModePanel {
                 panel.set_style_mask(Self::nonactivating_style_mask().into());
             }
 
-            panel.set_alpha_value(0.0);
             let _ = panel.make_first_responder(None);
             panel.resign_key_window();
             panel.resign_main_window();
@@ -624,7 +662,11 @@ impl ChordModePanel {
     /// Orders the panel in, lets the page draw the current state, and reveals it.
     /// Runs on the presenter thread, which may wait for the main thread and the page.
     fn present_turn(&self, turn: u64) {
-        if let Err(error) = self.show(turn) {
+        if self.turn.load(Ordering::SeqCst) != turn {
+            return;
+        }
+        let focused_window = focused_window_bounds();
+        if let Err(error) = self.show(turn, focused_window) {
             log::error!("Failed to show the Hint Panel: {error:#}");
         }
         if self.turn.load(Ordering::SeqCst) != turn {
@@ -685,7 +727,7 @@ impl ChordModePanel {
             ..prev
         })?;
         self.shown.store(true, Ordering::SeqCst);
-        self.show(self.next_turn())?;
+        self.show(self.next_turn(), None)?;
         Ok(true)
     }
 
@@ -702,6 +744,27 @@ impl ChordModePanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn focused_window_uses_the_display_with_the_largest_overlap() {
+        let rect =
+            |x, y, width, height| NSRect::new(NSPoint::new(x, y), NSSize::new(width, height));
+        let primary = rect(0.0, 0.0, 1440.0, 900.0);
+        let left = rect(-1920.0, 0.0, 1920.0, 1080.0);
+        let above = rect(0.0, 900.0, 1920.0, 1080.0);
+        let screen_index = |window| {
+            ChordModePanel::screen_index_for_window(
+                window,
+                primary.max().y,
+                [primary, left, above].into_iter(),
+            )
+        };
+
+        assert_eq!(screen_index(rect(300.0, 100.0, 900.0, 600.0)), Some(0));
+        assert_eq!(screen_index(rect(-700.0, 100.0, 900.0, 600.0)), Some(1));
+        assert_eq!(screen_index(rect(400.0, -900.0, 900.0, 600.0)), Some(2));
+        assert_eq!(screen_index(rect(2400.0, 100.0, 900.0, 600.0)), None);
+    }
 
     #[test]
     fn layouts_follow_the_displays_visible_frame_including_negative_origins() {
