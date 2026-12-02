@@ -11,6 +11,16 @@ const KEY_ALIASES = new Map([
   ["globe", "🌐"],
 ]);
 
+export function CapsSpaceKey() {
+  return (
+    <Kbd className="shortcut-key" data-symbol="" title="Caps Lock + Space">
+      <span className="caps-space-glyph" role="img" aria-label="Caps Lock + Space">
+        {"\uE000"}
+      </span>
+    </Kbd>
+  );
+}
+
 export function ShortcutKeys({ shortcut }: { shortcut: string }) {
   const chords = shortcut.split(" ").reduce<{ id: string; keys: string[] }[]>((items, chord) => {
     const prefix = items.length > 0 ? `${items.at(-1)?.id ?? ""} ${chord}` : chord;

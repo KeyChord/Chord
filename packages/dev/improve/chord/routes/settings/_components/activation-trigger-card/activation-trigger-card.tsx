@@ -16,7 +16,7 @@ import {
   instantModeModifierLabel,
 } from "@chord/dev.improve.chord.lib.state/instant-mode-modifier";
 import type { InstantModeModifier } from "@chord/dev.improve.chord.lib.typeshare";
-import { ShortcutKeys } from "@chord/dev.improve.chord.routes.settings._components.shortcut-keys";
+import { CapsSpaceKey } from "@chord/dev.improve.chord.routes.settings._components.shortcut-keys";
 import { TriangleAlert } from "lucide-react";
 
 export function ActivationTriggerCard() {
@@ -35,7 +35,7 @@ export function ActivationTriggerCard() {
             </p>
           </div>
           <div className="shrink-0">
-            <ShortcutKeys shortcut="capsLock+space" />
+            <CapsSpaceKey />
           </div>
         </div>
         <InstantModeKeyRow />
