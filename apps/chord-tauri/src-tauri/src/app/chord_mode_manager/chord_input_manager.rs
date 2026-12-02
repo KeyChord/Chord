@@ -1,6 +1,7 @@
 use super::chord_loops::{ChordLoops, run_plan, select_run_window};
 use super::chord_sequence::{ChordSequence, ChordSequenceDispatch, ChordTaskQueue};
 use super::instant_mode::{InstantInput, handle_instant_key_event};
+use super::typing_sound::TypingSound;
 use crate::app::AppHandleExt;
 use crate::app::chord_runner::{ChordActionTask, release_chord_sequences};
 use crate::app::state::AppSingleton;
@@ -43,6 +44,8 @@ pub struct ChordInputManager {
     task_queue: ChordTaskQueue,
     #[inject(ChordLoops::default())]
     loops: ChordLoops,
+    #[inject(TypingSound::default())]
+    typing_sound: TypingSound,
     /// Counts executions, so a run that fails later only marks its own chord.
     #[inject(Arc::new(AtomicU64::new(0)))]
     executions: Arc<AtomicU64>,
@@ -157,6 +160,9 @@ impl ChordInputManager {
     pub fn begin(&self, held_modifiers: Vec<Key>, instant_modifier: InstantModeModifier) {
         *self.held_keys.lock() = held_modifiers.into_iter().collect();
         *self.instant_modifier.lock() = instant_modifier;
+        if self.handle.app_state().settings().typing_sounds_enabled() {
+            self.typing_sound.prepare();
+        }
     }
 
     // Called only while Chord mode is active.
@@ -197,6 +203,7 @@ impl ChordInputManager {
         // This is the keyboard entry point used by Chord mode. Instant input runs
         // against a snapshot of the locked prefix; it never appends the action key.
         let mut state = self.observable.get_state()?;
+        let input_len = state.input.len();
         let releases_instant_modifier =
             matches!(key_event, KeyEvent::Release(key) if instant_modifier.is_key(key));
         let instant = if other_modifier && !releases_instant_modifier {
@@ -217,6 +224,10 @@ impl ChordInputManager {
                 hold,
             } => {
                 self.observable.set_state(|_| state)?;
+                // A held action was triggered by a fresh sequence key.
+                if hold {
+                    self.play_typing_sound();
+                }
                 return self.execute_input(
                     &input,
                     &quotes,
@@ -230,7 +241,11 @@ impl ChordInputManager {
                 );
             }
             InstantInput::Changed => {
+                let typed_prefix = state.input.len() > input_len;
                 self.observable.set_state(|_| state)?;
+                if typed_prefix {
+                    self.play_typing_sound();
+                }
                 return self.dispatch_current_buffer(
                     if matches!(key_event, KeyEvent::Press(_)) {
                         &press_triggers
@@ -737,10 +752,19 @@ impl ChordInputManager {
             state.quotes,
             key.0 == KeyMappingCode::Quote,
         )?;
+        if grew {
+            self.play_typing_sound();
+        }
         self.dispatch_current_buffer(
             &[ChordEventTrigger::Keydown, ChordEventTrigger::Keypress],
             event,
         )
+    }
+
+    fn play_typing_sound(&self) {
+        if self.handle.app_state().settings().typing_sounds_enabled() {
+            self.typing_sound.play();
+        }
     }
 
     fn close_block(&self) -> Result<()> {
@@ -845,6 +869,7 @@ impl ChordInputManager {
             .quotes
             .pop()
             .unwrap_or_default();
+        let previous_len = text.len();
         // The OS keeps toggling Caps Lock on a plain Caps press, so read it as typed.
         let caps_lock = matches!(key_event, KeyEvent::Press(key) if key.is_letter())
             && crate::app::keyboard::AppKeyboard::get_caps_lock().unwrap_or_else(|error| {
@@ -861,12 +886,17 @@ impl ChordInputManager {
         if !changed {
             return Ok(());
         }
+        let typed_character = text.len() > previous_len;
         self.observable.set_state(|mut state| {
             if let Some(quote) = state.quotes.last_mut() {
                 *quote = text;
             }
             state
-        })
+        })?;
+        if typed_character {
+            self.play_typing_sound();
+        }
+        Ok(())
     }
 
     /// Caps+Space ends insert mode by closing the quote; Space is held again.

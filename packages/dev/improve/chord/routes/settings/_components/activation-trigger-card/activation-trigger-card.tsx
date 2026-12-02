@@ -10,6 +10,7 @@ import {
 } from "@chord/dev.improve.chord.components.ui.card";
 import { Label } from "@chord/dev.improve.chord.components.ui.label";
 import { Select } from "@chord/dev.improve.chord.components.ui.select";
+import { Switch } from "@chord/dev.improve.chord.components.ui.switch";
 import { useSettingsState } from "@chord/dev.improve.chord.lib.state";
 import {
   INSTANT_MODE_MODIFIERS,
@@ -39,6 +40,7 @@ export function ActivationTriggerCard() {
           </div>
         </div>
         <InstantModeKeyRow />
+        <TypingSoundsRow />
         <VoiceOverWarning />
       </CardContent>
     </Card>
@@ -79,6 +81,39 @@ function InstantModeKeyRow() {
         onValueChange={(value) => {
           save.mutate(value as InstantModeModifier);
         }}
+      />
+    </div>
+  );
+}
+
+function TypingSoundsRow() {
+  const settings = useSettingsState().data;
+  const save = useMutation({ mutationFn: taurpc.setTypingSoundsEnabled });
+  if (!settings) return null;
+  const enabled = settings.typingSoundsEnabled;
+
+  return (
+    <div className="preference-row">
+      <div className="min-w-0 flex-1">
+        <Label htmlFor="typing-sounds" className="preference-label">
+          Typing sounds
+        </Label>
+        <p id="typing-sounds-description" className="preference-description">
+          Play a quiet keyboard click as you type a chord.
+        </p>
+        {save.isError && (
+          <p role="alert" className="preference-description">
+            Couldn’t save the typing sounds setting.
+          </p>
+        )}
+      </div>
+      <Switch
+        id="typing-sounds"
+        aria-label="Typing sounds"
+        aria-describedby="typing-sounds-description"
+        checked={save.isPending ? save.variables ?? enabled : enabled}
+        disabled={save.isPending}
+        onCheckedChange={(checked) => save.mutate(checked)}
       />
     </div>
   );

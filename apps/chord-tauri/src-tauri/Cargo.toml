@@ -86,6 +86,8 @@ atomic_enum = "0.3"
 derive_more = { version = "2", features = ["display"] }
 nject = "0.5.1"
 tauri-plugin-updater = "2"
+fastrand = "2"
+rodio = { version = "0.22.2", default-features = false, features = ["hound", "playback"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-plugin-user-input = "0.1.1"

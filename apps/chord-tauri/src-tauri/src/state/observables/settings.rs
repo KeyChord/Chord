@@ -13,6 +13,7 @@ pub struct AppSettingsState {
     pub show_menu_bar_icon: bool,
     pub show_dock_icon: bool,
     pub is_chord_panel_hidden_by_default: bool,
+    pub typing_sounds_enabled: bool,
     /// The guided first-run setup has been finished or skipped.
     pub is_onboarding_complete: bool,
     pub is_settings_sidebar_collapsed: bool,
@@ -35,6 +36,7 @@ impl Default for AppSettingsState {
             show_menu_bar_icon: true,
             show_dock_icon: true,
             is_chord_panel_hidden_by_default: false,
+            typing_sounds_enabled: false,
             is_onboarding_complete: false,
             is_settings_sidebar_collapsed: false,
             default_global_prefix_for_placeholders: DEFAULT_GLOBAL_PLACEHOLDER_PREFIX,

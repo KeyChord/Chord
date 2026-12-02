@@ -157,7 +157,7 @@ bun apps/chord-tauri/_stage-bun.ts
 vpx _dev
 ```
 
-The Linux desktop backend needs an X11 session and keyboard device access. Follow the [Linux setup instructions](readme.md#linux-and-windows). Windows uses the Microsoft Rust target and WebView2.
+Linux builds also require the ALSA development package (`libasound2-dev` on Debian and Ubuntu). The Linux desktop backend needs an X11 session and keyboard device access. Follow the [Linux setup instructions](readme.md#linux-and-windows). Windows uses the Microsoft Rust target and WebView2.
 
 On macOS, the development runner builds with Tauri and uses Cargo's runner hook
 to launch a signed, immutable `.app` snapshot through Launch Services. The executable

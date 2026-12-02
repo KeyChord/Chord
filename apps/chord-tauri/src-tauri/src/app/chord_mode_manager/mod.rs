@@ -13,3 +13,4 @@ mod chord_mode_manager;
 pub use chord_mode_manager::*;
 mod hint_panel_state;
 pub use hint_panel_state::*;
+mod typing_sound;

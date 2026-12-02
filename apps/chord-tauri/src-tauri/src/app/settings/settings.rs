@@ -82,6 +82,30 @@ impl AppSettings {
             .is_ok_and(|state| state.is_chord_panel_hidden_by_default)
     }
 
+    pub fn typing_sounds_enabled(&self) -> bool {
+        self.observable
+            .get_state()
+            .is_ok_and(|state| state.typing_sounds_enabled)
+    }
+
+    pub fn set_typing_sounds_enabled(&self, enabled: bool) -> anyhow::Result<()> {
+        self.observable.try_set_state(|mut state| {
+            let store = self.handle.store(APP_STATE_STORE_PATH)?;
+            let previous = store.get(TYPING_SOUNDS_ENABLED_KEY);
+            store.set(TYPING_SOUNDS_ENABLED_KEY, enabled);
+            if let Err(error) = store.save() {
+                if let Some(previous) = previous {
+                    store.set(TYPING_SOUNDS_ENABLED_KEY, previous);
+                } else {
+                    store.delete(TYPING_SOUNDS_ENABLED_KEY);
+                }
+                return Err(error).context("failed to save the typing sounds preference");
+            }
+            state.typing_sounds_enabled = enabled;
+            Ok(state)
+        })
+    }
+
     pub fn default_global_prefix_for_placeholders(&self) -> anyhow::Result<char> {
         Ok(self
             .observable
@@ -254,6 +278,10 @@ impl AppSettings {
             defaults.is_chord_panel_hidden_by_default,
         )?;
         let store = self.handle.store(APP_STATE_STORE_PATH)?;
+        let typing_sounds_enabled = store
+            .get(TYPING_SOUNDS_ENABLED_KEY)
+            .and_then(|value| value.as_bool())
+            .unwrap_or(defaults.typing_sounds_enabled);
         let default_global_prefix_for_placeholders = store
             .get(DEFAULT_GLOBAL_PREFIX_FOR_PLACEHOLDERS_KEY)
             .and_then(|value| {
@@ -271,6 +299,7 @@ impl AppSettings {
             show_menu_bar_icon,
             show_dock_icon,
             is_chord_panel_hidden_by_default,
+            typing_sounds_enabled,
             default_global_prefix_for_placeholders,
             instant_mode_modifier,
             ..state
@@ -323,6 +352,7 @@ const SHOW_MENU_BAR_ICON_KEY: &str = "showMenuBarIcon";
 const SHOW_DOCK_ICON_KEY: &str = "showDockIcon";
 // Keeps the Hint Panel's former name: this key is already saved on existing installs.
 const HIDE_HINT_PANEL_BY_DEFAULT_KEY: &str = "hideGuideByDefault";
+const TYPING_SOUNDS_ENABLED_KEY: &str = "typingSoundsEnabled";
 const ONBOARDING_COMPLETE_KEY: &str = "onboardingComplete";
 const SETTINGS_SIDEBAR_COLLAPSED_KEY: &str = "settingsSidebarCollapsed";
 const DEFAULT_GLOBAL_PREFIX_FOR_PLACEHOLDERS_KEY: &str = "defaultGlobalPrefixForPlaceholders";

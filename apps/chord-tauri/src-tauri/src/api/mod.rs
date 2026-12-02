@@ -114,6 +114,7 @@ pub trait Api {
     async fn set_default_global_prefix_for_placeholders(symbol: String) -> AppResult<()>;
     async fn set_hint_panel_layout(layout: String) -> AppResult<()>;
     async fn set_instant_mode_modifier(modifier: String) -> AppResult<()>;
+    async fn set_typing_sounds_enabled(enabled: bool) -> AppResult<()>;
     async fn remove_placeholder_chord_binding(
         package_name: String,
         pathslug: String,

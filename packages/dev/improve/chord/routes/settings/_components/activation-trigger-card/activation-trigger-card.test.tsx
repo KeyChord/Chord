@@ -15,9 +15,11 @@ afterAll(() => {
   globalThis.window = previousWindow;
 });
 
-function render(instantModeModifier: InstantModeModifier) {
+function render(instantModeModifier: InstantModeModifier, typingSoundsEnabled = false) {
   const client = new QueryClient();
-  client.setQueryData(["tauri-observable-states"], { settings: { instantModeModifier } });
+  client.setQueryData(["tauri-observable-states"], {
+    settings: { instantModeModifier, typingSoundsEnabled },
+  });
   return renderToString(
     <QueryClientProvider client={client}>
       <ActivationTriggerCard />
@@ -33,6 +35,15 @@ test("the Instant Mode key can be any modifier and shows the saved one", () => {
   }
   expect(html).toContain('value="shift" selected=""');
   expect(render(InstantModeModifier.Meta)).toContain('value="meta" selected=""');
+});
+
+test("the typing sounds switch reflects the saved preference", () => {
+  const switchMarkup = (enabled: boolean) =>
+    render(InstantModeModifier.Shift, enabled).match(/<input[^>]+role="switch"[^>]+>/)?.[0];
+  const off = switchMarkup(false);
+  expect(off).toContain('aria-label="Typing sounds"');
+  expect(off).not.toContain(' checked=""');
+  expect(switchMarkup(true)).toContain(' checked=""');
 });
 
 test("Caps Lock and Space share one keycap at the start of a shortcut", () => {
