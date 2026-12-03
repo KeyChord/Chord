@@ -53,9 +53,9 @@ While _Chord Mode_ is active, the _Hint Panel_ shows what you've typed and which
 
 ### Jump Desktop on iPad
 
-Jump Desktop forwards Caps Lock as a toggle. In Chord’s **Keyboard Shortcuts** settings, enable **Control + Space activation**. Press Control + Space and release Control while keeping Space held. Type your chord and release Space to run it.
+Jump Desktop sends a Caps Lock toggle without reporting when the iPad key is released. Press Caps Lock, then press Space within a second. Keep Space held while you type the chord and release it to run. Caps Lock still toggles in the remote session.
 
-To keep using the physical Caps key, open **Settings → General → Keyboard → Hardware Keyboard → Modifier Keys** on the iPad and set **Caps Lock** to **Control**. If the iPad uses Control + Space to switch input languages, open **Jump Desktop → Settings → Keyboard → Switch Languages On** and select **Remote Computer**.
+If Jump Desktop does not forward the Caps Lock key on your keyboard, enable **Control + Space activation** in Chord’s **Keyboard Shortcuts** settings. If the iPad uses Control + Space to switch input languages, select **Remote Computer** in **Jump Desktop → Settings → Keyboard → Switch Languages On**.
 
 ## Triggering a Chord
 

@@ -112,6 +112,7 @@ type InputQueue = SyncSender<(u64, InputMessage)>;
 enum ActivationPress {
     Caps { lock_was_on: bool },
     ControlSpace,
+    JumpCapsSpace,
 }
 
 /// The listener threads currently owned by the supervisor.
@@ -601,6 +602,7 @@ impl AppKeyboard {
         let input = CapturedKeyEvent {
             event,
             activation_held: caps_armed
+                || matches!(activation, Some(ActivationPress::JumpCapsSpace))
                 || (matches!(activation, Some(ActivationPress::ControlSpace))
                     && self.control_space_enabled.load(Ordering::Relaxed)),
         };
@@ -712,6 +714,11 @@ impl AppKeyboard {
                         TapEvent::ControlSpacePressed => (
                             KeyEvent::Press(Key(KeyMappingCode::Space)),
                             Some(ActivationPress::ControlSpace),
+                        ),
+                        TapEvent::JumpCapsToggle => return TapAction::Forward,
+                        TapEvent::JumpCapsSpacePressed => (
+                            KeyEvent::Press(Key(KeyMappingCode::Space)),
+                            Some(ActivationPress::JumpCapsSpace),
                         ),
                         TapEvent::CapsPressed { caps_lock_on } => {
                             keyboard.tap_has_caps_press.store(true, Ordering::SeqCst);
@@ -974,6 +981,8 @@ impl AppKeyboard {
             // Lock-state reports and repeats of the Caps key mean nothing to a chord.
             TapEvent::RemappedCapsRepeat
             | TapEvent::NativeCapsToggle
+            | TapEvent::JumpCapsToggle
+            | TapEvent::JumpCapsSpacePressed
             | TapEvent::CapsLockChanged
             | TapEvent::CapsLockRepeated => {}
         }
