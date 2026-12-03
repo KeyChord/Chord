@@ -6,7 +6,7 @@ use crate::models::{
     ActivationKeys, BuiltinChordKind, CORE_CHORD_FILE, CORE_CHORD_PACKAGE, ChordAction,
     ChordCommand, ChordEventTrigger, ChordInputEvent, ChordKeyboardEvent, ChordMacroName,
     ChordMacros, ChordRepeat, ChordRunConfig, ChordStep, ChordTaskAction, Key, MetaChordCommand,
-    TypeChordAction, has_pending_escape, is_core_chords_file, serialize_with_quotes,
+    TypeChordAction, has_pending_escape, is_core_chords_file, is_meta_input, serialize_with_quotes,
     undefined_reference,
 };
 use anyhow::{Context, Result};
@@ -67,11 +67,7 @@ impl ChordSequence {
         keyboard_event: Option<&ChordKeyboardEvent>,
         mut matching: impl FnMut(&ChordInputEvent) -> Vec<(ChordPackage, ChordReference)>,
     ) -> Result<ChordSequenceDispatch> {
-        if raw_event
-            .input
-            .first()
-            .is_some_and(|key| key.to_sequence_char() == Some('0'))
-        {
+        if is_meta_input(&raw_event.input) {
             if !triggers.contains(&ChordEventTrigger::Input) {
                 return Ok(ChordSequenceDispatch {
                     expired: self.reset(),
@@ -754,10 +750,10 @@ name = "Instagram"
         sequence.set_macro(ChordMacroName::Buffer(1), "hsr34".into());
         for (input, description) in [
             ("hsr34", "Reply to story 34"),
-            ("12hsr34", "Repeat 12 times · Reply to story 34"),
+            ("012hsr34", "Repeat 12 times · Reply to story 34"),
             (r"\1", "Reply to story 34"),
-            (r"12\1", "Repeat 12 times · Reply to story 34"),
-            ("1hsr34", "Loop · Reply to story 34"),
+            (r"012\1", "Repeat 12 times · Reply to story 34"),
+            ("01hsr34", "Loop · Reply to story 34"),
         ] {
             for trigger in [ChordEventTrigger::Keydown, ChordEventTrigger::Input] {
                 let dispatch = sequence
@@ -938,7 +934,7 @@ name = "fixture"
 "#,
         );
         let mut sequence = ChordSequence::default();
-        let raw = event("12hsr34");
+        let raw = event("012hsr34");
         let dispatch = sequence
             .dispatch_command(raw.clone(), &[ChordEventTrigger::Input], None, |e| {
                 contexts(&package, e)
@@ -962,7 +958,7 @@ name = "fixture"
         );
         let mut sequence = ChordSequence::default();
         let dispatch = sequence
-            .dispatch_command(event("1ab"), &[ChordEventTrigger::Input], None, |e| {
+            .dispatch_command(event("01ab"), &[ChordEventTrigger::Input], None, |e| {
                 contexts(&package, e)
             })
             .unwrap();
@@ -970,7 +966,7 @@ name = "fixture"
         let plan = dispatch.plan.unwrap();
         assert_eq!(
             (plan.input.as_str(), plan.repeat),
-            ("1ab", ChordRepeat::Loop)
+            ("01ab", ChordRepeat::Loop)
         );
         assert!(plan.delay.is_zero() && plan.intervals.is_empty());
         let [task] = &plan.steps[..] else { panic!() };
@@ -1019,7 +1015,7 @@ name = "fixture"
 "#,
         );
         let mut sequence = ChordSequence::default();
-        let input = r"3`i13`/w]\n/w]";
+        let input = r"03`i13`/w]\n/w]";
         let dispatch = run_with(&mut sequence, &package, input, ChordEventTrigger::Input);
         assert_eq!(dispatch.input_event, Some(event(input)));
         assert_eq!(
@@ -1049,7 +1045,7 @@ name = "fixture"
         let dispatch = run_with(
             &mut sequence,
             &package,
-            "3`i5`/w]",
+            "03`i5`/w]",
             ChordEventTrigger::Input,
         );
         assert_eq!(
@@ -1062,7 +1058,7 @@ name = "fixture"
         let dispatch = run_with(
             &mut sequence,
             &package,
-            "3`d2,i130`/w]",
+            "03`d2,i130`/w]",
             ChordEventTrigger::Input,
         );
         assert_eq!(
@@ -1091,7 +1087,7 @@ name = "fixture"
             )
         );
         // Unconfigured repeats keep the fast in-task repetition.
-        let dispatch = run_with(&mut sequence, &package, "3/w]", ChordEventTrigger::Input);
+        let dispatch = run_with(&mut sequence, &package, "03/w]", ChordEventTrigger::Input);
         assert!(dispatch.plan.is_none());
         assert_eq!(dispatch.tasks[0].num_times, 3);
 
@@ -1099,7 +1095,7 @@ name = "fixture"
         let typing = run_with(
             &mut sequence,
             &package,
-            r"3`i13`/w]\n/w",
+            r"03`i13`/w]\n/w",
             ChordEventTrigger::Keydown,
         );
         assert!(typing.plan.is_none() && typing.input_event.is_none());
@@ -1122,7 +1118,7 @@ name = "fixture"
         let typed = run_with(
             &mut sequence,
             &package,
-            r"2`i0`hsr12\nhsr34",
+            r"02`i0`hsr12\nhsr34",
             ChordEventTrigger::Keydown,
         );
         assert_eq!(handlers(&typed), ["prepare"]);
@@ -1133,7 +1129,7 @@ name = "fixture"
         let dispatch = run_with(
             &mut sequence,
             &package,
-            r"2`i0`hsr12\nhsr34",
+            r"02`i0`hsr12\nhsr34",
             ChordEventTrigger::Input,
         );
         // The typed chord reuses its scope; the earlier chord initializes its own.
@@ -1168,7 +1164,7 @@ name = "fixture"
         let dispatch = run_with(
             &mut sequence,
             &package,
-            r"2xx\n/w]",
+            r"02xx\n/w]",
             ChordEventTrigger::Input,
         );
         assert!(dispatch.input_event.is_none() && dispatch.plan.is_none());
@@ -1191,9 +1187,9 @@ name = "fixture"
         let mut sequence = ChordSequence::default();
         for (input, error) in [
             ("xx", Some("No chord found")),
-            (r"2xx\n/w]", Some(r#"No chord found for "xx""#)),
-            (r"2/w]\nxx", Some(r#"No chord found for "xx""#)),
-            ("12", Some("Incomplete or invalid chord")),
+            (r"02xx\n/w]", Some(r#"No chord found for "xx""#)),
+            (r"02/w]\nxx", Some(r#"No chord found for "xx""#)),
+            ("012", Some("Incomplete or invalid chord")),
             // Chords that only handle keyboard events have no input action to miss.
             ("j,", None),
         ] {
@@ -1297,7 +1293,7 @@ name = "fixture"
         let dispatch = run_with(
             &mut sequence,
             &package,
-            r"3'a\nb'`i50`",
+            r"03'a\nb'`i50`",
             ChordEventTrigger::Input,
         );
         assert_eq!(
@@ -1307,7 +1303,7 @@ name = "fixture"
         // Text notation's `\n` is the Enter key, typed as a newline.
         assert_eq!(typed(&dispatch, 0), ("a\nb".into(), vec![500, 0], 3));
 
-        let input = r"2`i1`'hi'\n/w]";
+        let input = r"02`i1`'hi'\n/w]";
         let dispatch = run_with(&mut sequence, &package, input, ChordEventTrigger::Input);
         assert_eq!(
             dispatch.description.as_deref(),
@@ -1343,24 +1339,24 @@ name = "fixture"
         let keys = |input: &str| Key::parse_sequence(input).unwrap();
         // Typing `'` at a step start opens an empty quote.
         assert_eq!(
-            sequence.edit_quotes(&keys("3'"), vec![], true).unwrap(),
+            sequence.edit_quotes(&keys("03'"), vec![], true).unwrap(),
             (quotes(&[""]), true)
         );
         assert_eq!(
             sequence
-                .edit_quotes(&keys(r"2''\n'"), quotes(&["A", "stale"]), true)
+                .edit_quotes(&keys(r"02''\n'"), quotes(&["A", "stale"]), true)
                 .unwrap(),
             (quotes(&["A", ""]), true)
         );
         // Deleting a closing quote reopens it with its text.
         assert_eq!(
             sequence
-                .edit_quotes(&keys("3'"), quotes(&["Hello"]), false)
+                .edit_quotes(&keys("03'"), quotes(&["Hello"]), false)
                 .unwrap(),
             (quotes(&["Hello"]), true)
         );
         // Elsewhere `'` is an ordinary key, and a closed quote is not insert mode.
-        for input in ["ab'", "3''", "0'"] {
+        for input in ["ab'", "03''", "0'"] {
             assert!(
                 !sequence
                     .edit_quotes(&keys(input), quotes(&["x"]), true)
@@ -1387,7 +1383,7 @@ name = "fixture"
         };
         let typing = sequence
             .dispatch_command(
-                raw("3'", &[""]),
+                raw("03'", &[""]),
                 &[ChordEventTrigger::Keydown],
                 None,
                 |_| panic!("insert mode must not visit packages"),
@@ -1399,7 +1395,7 @@ name = "fixture"
             Some("Insert mode · F6 closes the quote · Esc cancels")
         );
 
-        let input = raw(r"2`i5`''\n/w]", &["Hello, 'World'!"]);
+        let input = raw(r"02`i5`''\n/w]", &["Hello, 'World'!"]);
         let dispatch = sequence
             .dispatch_command(input.clone(), &[ChordEventTrigger::Input], None, |e| {
                 contexts(&package, e)
@@ -1411,7 +1407,7 @@ name = "fixture"
             Some("Repeat 2 times · Interval 500ms · Type 'Hello, \\'World\\'!' → Close tab")
         );
         let plan = dispatch.plan.unwrap();
-        assert_eq!(plan.input, r"2`i5`'Hello, 'World'!'\n/w]");
+        assert_eq!(plan.input, r"02`i5`'Hello, 'World'!'\n/w]");
         let ChordTaskAction::Type(first) = &plan.steps[0].action else {
             panic!("expected typing");
         };
@@ -1523,7 +1519,7 @@ name = "fixture"
         save_macro(&mut sequence, &core, "0b1800x600");
         let dispatch = sequence
             .dispatch_command(
-                tab(&sequence, r"2/wd\=window-dimensions="),
+                tab(&sequence, r"02/wd\=window-dimensions="),
                 &[ChordEventTrigger::Input],
                 None,
                 |e| contexts(&package, e),

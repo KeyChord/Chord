@@ -100,8 +100,8 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
   test(`${layout} completes the chord after Enter in a configured sequence`, () => {
     const path = "chords/dev/fixture/macos.toml";
     const html = renderToString(<ChordsPageContent
-      // 3`d2,i13`/w]⏎/w
-      chordInputData={{ input: ["Digit3", "Backquote", "KeyD", "Digit2", "Comma", "KeyI", "Digit1", "Digit3", "Backquote", "Slash", "KeyW", "BracketRight", "Enter", "Slash", "KeyW"], quotes: [], inserting: false, blocks: [], openBlock: false }}
+      // 03`d2,i13`/w]⏎/w
+      chordInputData={{ input: ["Digit0", "Digit3", "Backquote", "KeyD", "Digit2", "Comma", "KeyI", "Digit1", "Digit3", "Backquote", "Slash", "KeyW", "BracketRight", "Enter", "Slash", "KeyW"], quotes: [], inserting: false, blocks: [], openBlock: false }}
       chordPanelData={{ isVisible: true, layout }}
       frontmostData={{ frontmostAppBundleId: "dev.fixture", filePickerActive: false }}
       hintPanelData={{ packages: [{
@@ -166,7 +166,7 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
     expect(launcherText).toContain(">1P</kbd>");
     expect(launcherText).not.toContain(">1</kbd>");
     expect(launcherText).not.toContain(">P</kbd>");
-    expect(render(["Digit3", ...onePassword])).toMatch(/>3(?:<\/span>)?<\/kbd>.*>1P<\/kbd>/);
+    expect(render(["Digit0", "Digit3", ...onePassword])).toMatch(/>3(?:<\/span>)?<\/kbd>.*>1P<\/kbd>/);
     expect(render(["Slash", "KeyP", "Digit1"])).toContain(">P1</kbd>");
     expect(render(["Slash", "Digit4", "KeyP"]).match(/>(?:4|P|4P)<\/kbd>/g)).toEqual([">4</kbd>", ">P</kbd>"]);
     const punctuation = ["Slash", "Period", "Digit1", "Minus", "KeyP", "Quote", "KeyS"];
@@ -267,10 +267,10 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
     expect(html).toContain("Menu/Tray");
   });
 
-  test(`${layout} shows one repeat-count row at the start of a sequence`, () => {
+  test(`${layout} shows one repeat-count row after 0`, () => {
     const path = "chords/com/leonsilicon/chord/macos.toml";
     const html = renderToString(<ChordsPageContent
-      chordInputData={{ input: [], quotes: [], inserting: false, blocks: [], openBlock: false }}
+      chordInputData={{ input: ["Digit0"], quotes: [], inserting: false, blocks: [], openBlock: false }}
       chordPanelData={{ isVisible: true, layout }}
       frontmostData={{ filePickerActive: false }}
       hintPanelData={{ packages: [{
@@ -279,7 +279,7 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
         chordsFiles: {
           [path]: {
             chords: [],
-            chordHints: [{ rawPattern: '"1-9"', pattern: { range: { prefix: [], keys: ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9"] } }, description: "Repeat count" }],
+            chordHints: [{ rawPattern: '0"1-9"', pattern: { range: { prefix: ["Digit0"], keys: ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9"] } }, description: "Repeat count" }],
           },
         },
       }] }}

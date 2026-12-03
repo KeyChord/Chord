@@ -64,7 +64,7 @@ pub enum ChordRepeat {
 }
 
 /// Options written between backticks and separated by commas, after a repeat count
-/// (`` 3`d2,i13`ab ``), at the start of the input (`` `d5`ab ``), or after a quote
+/// (`` 03`d2,i13`ab ``), at the start of the input (`` `d5`ab ``), or after a quote
 /// (`` 'hello'`i5` ``).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChordRunConfig {
@@ -243,6 +243,36 @@ pub fn typed_quote_count(input: &[Key]) -> usize {
     count
 }
 
+/// The keys of a leading repeat count: `0` and then a count from 1 (`02` runs twice,
+/// `012` twelve times, `01` loops). Zero when the input has no count.
+pub fn repeat_prefix_length(input: &[Key]) -> usize {
+    match input {
+        [Key(KeyMappingCode::Digit0), first, rest @ ..]
+            if first.is_digit() && first.0 != KeyMappingCode::Digit0 =>
+        {
+            2 + rest.iter().take_while(|key| key.is_digit()).count()
+        }
+        _ => 0,
+    }
+}
+
+/// Input in Chord's reserved namespace: `0` not followed by a repeat count. Chords
+/// that start with any other digit are ordinary, global chords, like symbols.
+pub fn is_meta_input(input: &[Key]) -> bool {
+    input.first() == Some(&Key(KeyMappingCode::Digit0)) && repeat_prefix_length(input) == 0
+}
+
+/// Whether a chord starting with `character` works in every app: symbols, and digits
+/// other than `0`, which begins Chord's own commands and repeat counts.
+pub fn is_global_first_char(character: char) -> bool {
+    !character.is_alphabetic() && character != '0'
+}
+
+/// Whether a chord with this trigger, as written in a chords file, works in every app.
+pub fn is_global_trigger(raw_trigger: &str) -> bool {
+    raw_trigger.chars().next().is_some_and(is_global_first_char)
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ChordCommand {
     Pending,
@@ -251,7 +281,8 @@ pub enum ChordCommand {
     Insert {
         quote: usize,
     },
-    /// All input starting with zero belongs to Chord, including unknown commands.
+    /// Input starting with zero belongs to Chord, including unknown commands, unless
+    /// the zero starts a repeat count.
     Meta {
         keys: Vec<Key>,
     },
@@ -271,14 +302,14 @@ impl ChordCommand {
         let Some(input) = expand_typed_input(input, macros)? else {
             return Ok(Self::Pending);
         };
-        if input.first() == Some(&Key(KeyMappingCode::Digit0)) {
+        if is_meta_input(&input) {
             return Ok(Self::Meta { keys: input });
         }
-        let prefix_length = input.iter().take_while(|key| key.is_digit()).count();
+        let prefix_length = repeat_prefix_length(&input);
         let repeat = if prefix_length == 0 {
             ChordRepeat::Times(1)
         } else {
-            let count = Key::serialize_sequence(&input[..prefix_length])
+            let count = Key::serialize_sequence(&input[1..prefix_length])
                 .context("invalid repeat prefix")?
                 .parse::<u32>()
                 .context("repeat count must fit in an unsigned 32-bit integer")?;
@@ -369,22 +400,33 @@ mod tests {
     }
 
     #[test]
-    fn numeric_prefixes_do_not_consume_numeric_arguments() {
+    fn zero_prefixed_counts_do_not_consume_numeric_arguments() {
         for (input, command, repeat) in [
             ("hsr12", "hsr12", ChordRepeat::Times(1)),
-            ("12hsr34", "hsr34", ChordRepeat::Times(12)),
-            ("10ab", "ab", ChordRepeat::Times(10)),
-            ("1ab", "ab", ChordRepeat::Loop),
+            ("012hsr34", "hsr34", ChordRepeat::Times(12)),
+            ("010ab", "ab", ChordRepeat::Times(10)),
+            ("02ab", "ab", ChordRepeat::Times(2)),
+            ("01ab", "ab", ChordRepeat::Loop),
+            // Without a leading zero, digits start an ordinary chord.
+            ("12ab", "12ab", ChordRepeat::Times(1)),
+            ("1ab", "1ab", ChordRepeat::Times(1)),
+            ("1", "1", ChordRepeat::Times(1)),
         ] {
-            assert_eq!(parse(input).unwrap(), run(&[command], repeat, &[]));
+            assert_eq!(
+                parse(input).unwrap(),
+                run(&[command], repeat, &[]),
+                "{input}"
+            );
         }
-        assert_eq!(parse("12").unwrap(), ChordCommand::Pending);
-        assert!(parse("4294967296ab").is_err());
+        assert_eq!(parse("012").unwrap(), ChordCommand::Pending);
+        assert!(parse("04294967296ab").is_err());
     }
 
     #[test]
-    fn zero_always_selects_the_reserved_namespace() {
-        for input in ["0s", "0r", "0q", "0h12", "0", "0h", "0h12x", "00ab"] {
+    fn zero_without_a_count_selects_the_reserved_namespace() {
+        for input in [
+            "0s", "0r", "0q", "0h12", "0", "0h", "0h12x", "00ab", "00", "0`d5`ab",
+        ] {
             assert_eq!(
                 parse(input).unwrap(),
                 ChordCommand::Meta {
@@ -426,7 +468,7 @@ mod tests {
             assert_eq!(parse_keys(&physical), expected);
         }
         // Former system-action chords and unknown escapes never reach a handler.
-        for prefix in ["", "0", "12a"] {
+        for prefix in ["", "0", "12a", "012a"] {
             for suffix in ["", "s", "q", "r", "unknown"] {
                 let mut input = Key::parse_sequence(prefix).unwrap();
                 input.push(Key(KeyMappingCode::Backslash));
@@ -439,12 +481,12 @@ mod tests {
     #[test]
     fn backtick_config_sets_a_delay_and_intervals_between_runs() {
         for (input, expected) in [
-            ("3`i5`ab", run(&["ab"], ChordRepeat::Times(3), &[500])),
-            ("1`i13`ab", run(&["ab"], ChordRepeat::Loop, &[100, 300])),
+            ("03`i5`ab", run(&["ab"], ChordRepeat::Times(3), &[500])),
+            ("01`i13`ab", run(&["ab"], ChordRepeat::Loop, &[100, 300])),
             ("`i9`ab", run(&["ab"], ChordRepeat::Times(1), &[900])),
-            ("2`i0`ab", run(&["ab"], ChordRepeat::Times(2), &[0])),
-            ("2`i10`ab", run(&["ab"], ChordRepeat::Times(2), &[100, 0])),
-            ("2``ab", run(&["ab"], ChordRepeat::Times(2), &[])),
+            ("02`i0`ab", run(&["ab"], ChordRepeat::Times(2), &[0])),
+            ("02`i10`ab", run(&["ab"], ChordRepeat::Times(2), &[100, 0])),
+            ("02``ab", run(&["ab"], ChordRepeat::Times(2), &[])),
             // `d` delays any chord once, with or without a count, before its first run.
             (
                 "`d5`ab",
@@ -455,37 +497,37 @@ mod tests {
                 delayed(run(&["ab"], ChordRepeat::Times(1), &[]), 0),
             ),
             (
-                "3`d2,i130`/ws]",
+                "03`d2,i130`/ws]",
                 delayed(run(&["/ws]"], ChordRepeat::Times(3), &[100, 300, 0]), 200),
             ),
             (
-                "1`i4,d9`ab",
+                "01`i4,d9`ab",
                 delayed(run(&["ab"], ChordRepeat::Loop, &[400]), 900),
             ),
             // Only a leading block is config; later backticks are ordinary keys.
-            ("2gb`", run(&["gb`"], ChordRepeat::Times(2), &[])),
-            ("2`i5`12ab", run(&["12ab"], ChordRepeat::Times(2), &[500])),
+            ("02gb`", run(&["gb`"], ChordRepeat::Times(2), &[])),
+            ("02`i5`12ab", run(&["12ab"], ChordRepeat::Times(2), &[500])),
         ] {
             assert_eq!(parse(input).unwrap(), expected, "{input}");
         }
         // Unclosed, malformed, unknown, repeated, or bodiless configs never dispatch.
         for input in [
-            "3`",
-            "3`i5",
-            "3`i5`",
+            "03`",
+            "03`i5",
+            "03`i5`",
             "`d5`",
-            "3`i`ab",
-            "3`d`ab",
-            "3`d15`ab",
-            "3`i5i1`ab",
-            "3`d5i1`ab",
-            "3`i5,i1`ab",
-            "3`d1,d2`ab",
-            "3`d2,`ab",
-            "3`,d2`ab",
-            "3`d2,,i1`ab",
-            "3`x`ab",
-            "3`i5`0q",
+            "03`i`ab",
+            "03`d`ab",
+            "03`d15`ab",
+            "03`i5i1`ab",
+            "03`d5i1`ab",
+            "03`i5,i1`ab",
+            "03`d1,d2`ab",
+            "03`d2,`ab",
+            "03`,d2`ab",
+            "03`d2,,i1`ab",
+            "03`x`ab",
+            "03`i5`0q",
             "`d5`0q",
         ] {
             assert_eq!(parse(input).unwrap(), ChordCommand::Pending, "{input}");
@@ -496,14 +538,14 @@ mod tests {
     fn enter_separates_chords_only_after_a_count_or_config_block() {
         for (input, expected) in [
             (
-                r"3`i13`/w]\n/w]",
+                r"03`i13`/w]\n/w]",
                 run(&["/w]", "/w]"], ChordRepeat::Times(3), &[100, 300]),
             ),
             (
-                r"3/w]\n/w]",
+                r"03/w]\n/w]",
                 run(&["/w]", "/w]"], ChordRepeat::Times(3), &[]),
             ),
-            (r"1ab\ncd", run(&["ab", "cd"], ChordRepeat::Loop, &[])),
+            (r"01ab\ncd", run(&["ab", "cd"], ChordRepeat::Loop, &[])),
             (
                 r"`i0`ab\ncd",
                 run(&["ab", "cd"], ChordRepeat::Times(1), &[0]),
@@ -513,13 +555,17 @@ mod tests {
                 delayed(run(&["ab", "cd"], ChordRepeat::Times(1), &[]), 500),
             ),
             (
-                r"2ab\n12cd",
+                r"02ab\n12cd",
                 run(&["ab", "12cd"], ChordRepeat::Times(2), &[]),
             ),
         ] {
             assert_eq!(parse(input).unwrap(), expected, "{input}");
         }
         // Without a count or config block, Enter is just another key in the chord.
+        assert_eq!(
+            parse(r"12ab\ncd").unwrap(),
+            run(&[r"12ab\ncd"], ChordRepeat::Times(1), &[])
+        );
         assert_eq!(
             parse(r"/w]\n/w]").unwrap(),
             run(&[r"/w]\n/w]"], ChordRepeat::Times(1), &[])
@@ -528,7 +574,7 @@ mod tests {
             parse(r"a\n").unwrap(),
             run(&[r"a\n"], ChordRepeat::Times(1), &[])
         );
-        for input in [r"3ab\n", r"3\nab", r"3ab\n\ncd", r"3ab\n0q"] {
+        for input in [r"03ab\n", r"03\nab", r"03ab\n\ncd", r"03ab\n0q"] {
             assert_eq!(parse(input).unwrap(), ChordCommand::Pending, "{input}");
         }
     }
@@ -549,7 +595,7 @@ mod tests {
                 steps(vec![quote("hi", &[100, 0])], ChordRepeat::Times(1), &[]),
             ),
             (
-                "3'hi'",
+                "03'hi'",
                 steps(vec![quote("hi", &[])], ChordRepeat::Times(3), &[]),
             ),
             // Inside a quote, Enter, backticks, digits and zero are typed keys.
@@ -558,7 +604,7 @@ mod tests {
                 steps(vec![quote("a\nb`0", &[])], ChordRepeat::Times(1), &[]),
             ),
             (
-                r"2`i9`'hi'`i1`\n/w]\n'yo'",
+                r"02`i9`'hi'`i1`\n/w]\n'yo'",
                 steps(
                     vec![quote("hi", &[100]), chord("/w]"), quote("yo", &[])],
                     ChordRepeat::Times(2),
@@ -574,7 +620,7 @@ mod tests {
                 ),
             ),
             (
-                r"1'a\nb'\nab",
+                r"01'a\nb'\nab",
                 steps(
                     vec![quote("a\nb", &[]), chord("ab")],
                     ChordRepeat::Loop,
@@ -595,11 +641,11 @@ mod tests {
             "'hi'`x`",
             "'hi'`d5`",
             "'hi'`d5,i1`",
-            r"2`i1`'hi'`d5`\nab",
+            r"02`i1`'hi'`d5`\nab",
             "'hi'x",
             r"'hi'\nab",
-            r"3'hi'ab",
-            r"3'hi'\n",
+            r"03'hi'ab",
+            r"03'hi'\n",
         ] {
             assert_eq!(parse(input).unwrap(), ChordCommand::Pending, "{input}");
         }
@@ -619,12 +665,12 @@ mod tests {
                 ),
             ),
             (
-                "3''`i1`",
+                "03''`i1`",
                 &["Hi there"],
                 steps(vec![quote("Hi there", &[100])], ChordRepeat::Times(3), &[]),
             ),
             (
-                r"2''\n/w]\n'yo'\n''",
+                r"02''\n/w]\n'yo'\n''",
                 &["A", "B"],
                 steps(
                     vec![
@@ -642,8 +688,8 @@ mod tests {
         }
         for (input, quotes, index) in [
             ("'", &[][..], 0),
-            ("3'", &[""], 0),
-            (r"2''\n/w]\n'", &["A", "B"], 1),
+            ("03'", &[""], 0),
+            (r"02''\n/w]\n'", &["A", "B"], 1),
             (r"`d5`ab\n'", &[], 0),
         ] {
             assert_eq!(

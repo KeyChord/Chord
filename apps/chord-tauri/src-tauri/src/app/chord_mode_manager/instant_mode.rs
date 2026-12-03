@@ -85,7 +85,9 @@ fn is_global_prefix(input: &[Key]) -> bool {
     input
         .first()
         .and_then(Key::to_sequence_char)
-        .is_some_and(|character| !character.is_alphanumeric() && !matches!(character, '\'' | '`'))
+        .is_some_and(|character| {
+            crate::models::is_global_first_char(character) && !matches!(character, '\'' | '`')
+        })
 }
 
 fn lock_prefix(state: &mut ChordInputState) {
@@ -192,6 +194,17 @@ mod tests {
     }
 
     #[test]
+    fn digits_other_than_zero_lock_like_symbols() {
+        let mut input = Input::new("");
+        input.press(ShiftLeft);
+        assert_eq!(input.press(Digit1), InstantInput::Changed);
+        input.locked("1", true);
+        let mut input = Input::new("12");
+        assert_eq!(input.press(ShiftLeft), InstantInput::Changed);
+        input.locked("12", true);
+    }
+
+    #[test]
     fn held_keys_execute_once_per_fresh_press_without_buffer_growth() {
         let mut input = Input::new("-w");
         input.press(ShiftLeft);
@@ -275,7 +288,7 @@ mod tests {
 
     #[test]
     fn control_keys_and_non_global_inputs_keep_existing_behavior() {
-        for prefix in ["", "g", "gd", "0", "12", "'", "`"] {
+        for prefix in ["", "g", "gd", "0", "02", "'", "`"] {
             let mut input = Input::new(prefix);
             assert_eq!(input.press(ShiftLeft), InstantInput::Pass);
             assert_eq!(input.state.instant_mode, None);

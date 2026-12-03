@@ -62,9 +62,11 @@ their `argument`.
 Only the protected core file has permission to use them. Installed builds bundle
 the file so the controls remain available without external package sources.
 
-Leading decimal digits set a chord's repeat count: `12ab` executes `ab` twelve times.
-Without a prefix the chord executes once; the prefix `1` starts an indefinite loop.
-For example, `1ab` keeps executing `ab` after the keys are released, chord mode ends,
+`0` followed by decimal digits sets a chord's repeat count: `02ab` executes `ab` twice
+and `012ab` twelve times. Without a count the chord executes once; the count `01` starts
+an indefinite loop. Chords that start with 1–9 are ordinary chords that work in every
+app, like chords that start with a symbol, so packages and users can bind them.
+For example, `01ab` keeps executing `ab` after the keys are released, chord mode ends,
 or another chord runs. Each loop receives a distinct ID displayed in the Hint Panel
 alongside its `0h<ID>` command. Halting a loop stops further iterations. An in-flight
 JavaScript callback finishes before its values are released, preserving other handlers
@@ -74,7 +76,7 @@ all loops. IDs are not reused during an app session.
 
 Repeat counts apply to completed input actions; init and keyboard callbacks still run
 once per matching interval or keyboard event. Regex capture arguments exclude the
-repeat prefix: `12hsr34` runs `hsr34` twelve times with `$1` equal to `34`. Handlers
+repeat prefix: `012hsr34` runs `hsr34` twelve times with `$1` equal to `34`. Handlers
 receive the underlying command as `this.input`, excluding the repeat prefix. Loop
 iterations share their initialization values until halted. Iterations are sequential,
 with a 10 ms pause between them so immediate actions leave time for other input.
@@ -83,7 +85,7 @@ A repeated or looped chord calls its built handler once per iteration; the build
 (the module's default export) still runs only when the configuration loads. Chord
 selects the focused window once, when the completed input starts running, and passes it
 to every iteration and every chord of the run as `this.focusedWindowId`. Use it, rather
-than reading focus inside the handler, for actions that target a window: `3;ws]` then
+than reading focus inside the handler, for actions that target a window: `03;ws]` then
 moves one window three Spaces even though focus moves to another window after the first
 move. Handlers that should follow focus, such as window cycling, can ignore it.
 
@@ -93,24 +95,24 @@ own. It holds comma-separated options whose digits count hundreds of millisecond
 - `d` (delay) takes one digit and waits that long once, before the first run. Loops and
   repeats never wait for it again. `` `d5`ab `` executes `ab` after 500 ms, whatever
   chord `ab` is.
-- `i` (interval) takes one digit per pause between consecutive runs: `` 3`i5`ab ``
+- `i` (interval) takes one digit per pause between consecutive runs: `` 03`i5`ab ``
   executes `ab` three times, 500 ms apart. Several digits are used in order and repeat,
   and `0` executes the next chord immediately.
 
-`` 3`d2,i130`;ws] `` waits 200 ms, executes `;ws]`, waits 100 ms, executes it again,
+`` 03`d2,i130`;ws] `` waits 200 ms, executes `;ws]`, waits 100 ms, executes it again,
 waits 300 ms, and executes it a third time. The final `0` only matters in a loop. Each
 option appears at most once, in either order. Only a leading block is config; a
 backtick later in the input is an ordinary key. Unclosed, unknown, or repeated
 options stay pending.
 
 After a repeat count or config block, Enter separates consecutive chords.
-`` 3`i13`;w]⏎;w] `` (⏎ is the Enter key, `\n` in text) executes `;w]`, waits 100 ms,
-executes `;w]` again, waits 300 ms, and repeats that sequence three times; `1ab⏎cd`
+`` 03`i13`;w]⏎;w] `` (⏎ is the Enter key, `\n` in text) executes `;w]`, waits 100 ms,
+executes `;w]` again, waits 300 ms, and repeats that sequence three times; `01ab⏎cd`
 loops `ab` then `cd`. Everywhere else Enter is an ordinary key: it enters the chord
 buffer and triggers can contain it. Every chord in a sequence
 must resolve before anything runs, and each one keeps its own initialization values.
 Loops, configured delays or intervals, and multi-chord sequences run in the background
-with a halt ID, like loops; a plain repeat count such as `12ab` still runs in one
+with a halt ID, like loops; a plain repeat count such as `012ab` still runs in one
 action. Halting during the delay cancels the run before anything executes. Handlers
 target the window that was focused when the input completed, even after a delay.
 
@@ -125,8 +127,8 @@ cancel Chord and discard the whole input. After closing, continue the input as
 usual: release Push to run it, or add a config block such as `` `i1` `` to type
 one character every 100 ms (the same digits as above; without a block the text
 is typed immediately). A quote's block takes only `i`; delay the whole input instead,
-as in `` `d5`'hi' ``. A quote can stand alone, follow a repeat count (`3'hi'`),
-or be one step of an Enter-separated sequence (`` 2`i5`'hi'⏎;w] ``). Backspace
+as in `` `d5`'hi' ``. A quote can stand alone, follow a repeat count (`03'hi'`),
+or be one step of an Enter-separated sequence (`` 02`i5`'hi'⏎;w] ``). Backspace
 over a closing quote reopens it in insert mode with its text. Elsewhere `'` is an
 ordinary key. Text is typed with a US keyboard layout. In TOML and CLI text
 notation, `'hello'` writes the keys between the quotes, unshifted.
@@ -247,7 +249,7 @@ Other `default` values are literal key sequences, such as `/` for launchers. A b
 
 To update an existing file, quote each declaration with its full token. For example, change `mode = ...` to `"<mode>" = ...`. To adopt the package prefix convention, change `p = ...` to `"<>" = ...` and use `<>` throughout the file's chord and hint keys.
 
-A value is a plain key sequence: no spaces, `?`, parentheses, quotes, angle brackets or `\` escapes. The expanded key follows every other rule: a global chord still needs a symbol first, and a value that starts a chord with `0`, Chord's reserved prefix, fails the whole file with an error in Settings. Settings saves each value by package, file and placeholder token, so it carries over when the package loads from another source. Chord expands only declared tokens. Since `<` isn't a key, Chord versions without placeholders skip these chords as invalid key sequences.
+A value is a plain key sequence: no spaces, `?`, parentheses, quotes, angle brackets or `\` escapes. The expanded key follows every other rule: a global chord still needs a symbol or a digit from 1 to 9 first, and a value that starts a chord with `0`, Chord's reserved prefix, fails the whole file with an error in Settings. Settings saves each value by package, file and placeholder token, so it carries over when the package loads from another source. Chord expands only declared tokens. Since `<` isn't a key, Chord versions without placeholders skip these chords as invalid key sequences.
 
 ### Requiring a Chord version
 
@@ -707,6 +709,5 @@ create executable chord bindings. Parenthesized hints such as `?-(a-z)` remain
 supported and use the same compact keycap display.
 
 The core `@keychord/chords-chord` package defines repeat-count help with
-`'?"1-9"' = { name = "Repeat count" }`. The panel extends this range to `0-9`
-after a numeric prefix. At the start of a sequence, `0` (Chord settings) keeps
-its dedicated row.
+`'?0"1-9"' = { name = "Repeat count" }`. The panel extends this range to `0-9`
+once a count has started.

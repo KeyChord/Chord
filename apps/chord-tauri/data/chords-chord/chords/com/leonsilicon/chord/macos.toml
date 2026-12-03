@@ -2,11 +2,12 @@ name = 'Chords'
 
 # This core file is always loaded globally and cannot be removed or disabled.
 # Other packages cannot define chords or hints in the reserved 0 namespace.
+# Chords that start with 1-9 belong to users, like chords that start with a symbol.
 
 [chords]
-'?"1-9"' = { name = 'Repeat count' }
-
 '?0' = { name = 'Chord' }
+# 0 and then a count repeats a chord: 02ab runs ab twice, 012ab twelve times, 01ab loops.
+'?0"1-9"' = { name = 'Repeat count' }
 
 '0,' = { name = 'Chord: Settings', builtin = { command = 'settings' } }
 '0,r' = { name = 'Chord: Settings > Reload', builtin = { command = 'reload' } }

@@ -1,6 +1,6 @@
 import { desktopPlatform } from "@chord/dev.improve.chord.lib.state/desktop-platform";
 
-/** Chords in this file work in every app (when they start with a symbol). */
+/** Chords in this file work in every app (when they start with a symbol or 1-9). */
 const filename = `${desktopPlatform}.toml`;
 export const ALL_APPS_PATHSLUG = `chords/${filename}`;
 
@@ -50,7 +50,7 @@ export function newChordsFileContents(appId: string): string {
   if (trimmed === "") {
     return `name = "Personal"
 
-# Chords that start with a symbol work in every app, for example:
+# Chords that start with a symbol or a digit from 1 to 9 work in every app, for example:
 #   "/n" = { name = "Open", shell = "${launch}" }
 [chords]
 `;

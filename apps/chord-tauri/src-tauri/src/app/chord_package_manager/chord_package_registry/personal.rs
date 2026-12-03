@@ -29,7 +29,7 @@ fn starter_contents(dirname: &str) -> String {
         r#"# Your personal chords. When a chord here uses the same keys as a chord from
 # another package, this one runs.
 #
-# Chords that start with a symbol work in every app, for example:
+# Chords that start with a symbol or a digit from 1 to 9 work in every app, for example:
 #   "/n" = {{ name = "Notes", shell = "open -a Notes" }}
 #   "/t" = {{ name = "Terminal", shell = "open -a Terminal" }}
 #

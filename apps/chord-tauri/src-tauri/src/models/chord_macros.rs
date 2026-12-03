@@ -471,7 +471,7 @@ mod tests {
     #[test]
     fn expansion_precedes_repetition_and_can_select_core_commands() {
         let mut macros = ChordMacros::default();
-        macros.set(named("repeat"), "12".into());
+        macros.set(named("repeat"), "012".into());
         macros.set(named("settings"), "0,".into());
         macros.set(ChordMacroName::Buffer(1), r"a\up".into());
         let typed = |input: &str| -> Vec<Key> {
@@ -535,8 +535,8 @@ mod tests {
             config: ChordRunConfig::default(),
         };
         for input in [
-            typed(r"3\1"),
-            select_escape(&typed(r"3\=st"), &macros).unwrap().unwrap(),
+            typed(r"03\1"),
+            select_escape(&typed(r"03\=st"), &macros).unwrap().unwrap(),
         ] {
             assert_eq!(
                 ChordCommand::parse(&input, &[], &macros).unwrap(),

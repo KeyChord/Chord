@@ -54,7 +54,7 @@ export function isDeletionOf(next: string[], previous: string[]) {
 }
 
 export interface CommandPrefix {
-	/** Leading repeat-count digits. */
+	/** Digits of a leading repeat count, after its `0` (`012ab` has `1`, `2`). */
 	count: string[];
 	/** Options inside a closed `config` block, or null when there is none. */
 	config: string[] | null;
@@ -66,14 +66,15 @@ export interface CommandPrefix {
 
 /** Mirrors the native command parser: Enter separates steps after a count or config block. */
 export function getCommandPrefix(tokens: string[]): CommandPrefix {
-	if (tokens[0] === '0') return { count: [], config: null, tokens: [], chordIndex: 0 };
-	const countEnd = tokens.findIndex(token => !/^\d$/.test(token));
-	const count = tokens.slice(0, countEnd === -1 ? tokens.length : countEnd);
-	let start = count.length;
+	// `0` starts a repeat count when a digit from 1 to 9 follows, else a Chord command.
+	const countLength = getCountLength(tokens);
+	if (tokens[0] === '0' && countLength === 0) return { count: [], config: null, tokens: [], chordIndex: 0 };
+	const count = tokens.slice(1, countLength);
+	let start = countLength;
 	let config: string[] | null = null;
 	if (tokens[start] === '`') {
 		const end = tokens.indexOf('`', start + 1);
-		if (end === -1) return { count, config, tokens: count, chordIndex: 0 };
+		if (end === -1) return { count, config, tokens: tokens.slice(0, countLength), chordIndex: 0 };
 		config = tokens.slice(start + 1, end);
 		start = end + 1;
 	}
@@ -101,6 +102,13 @@ export function getCommandPrefix(tokens: string[]): CommandPrefix {
 	return { count, config, tokens: tokens.slice(0, start), chordIndex };
 }
 
+/** Keys of a leading `0<count>`, or 0 when the input has no repeat count. */
+export function getCountLength(tokens: string[]) {
+	if (tokens[0] !== '0' || !/^[1-9]$/.test(tokens[1] ?? '')) return 0;
+	const end = tokens.findIndex((token, index) => index > 1 && !/^\d$/.test(token));
+	return end === -1 ? tokens.length : end;
+}
+
 export function getCommandLabel(prefix: CommandPrefix) {
 	const parts: string[] = [];
 	if (prefix.count.length > 0) {
@@ -114,13 +122,16 @@ export function getCommandLabel(prefix: CommandPrefix) {
 
 export function getRangeHint(hint: { prefix: string[], keys: string[], description: string, isRepeatCount: boolean }, commandPrefix: CommandPrefix) {
 	const prefixTokens = commandPrefix.tokens;
+	const countLength = commandPrefix.count.length > 0 ? commandPrefix.count.length + 1 : 0;
 	// Digits after a config block or separator start a chord, not a count.
-	if (hint.isRepeatCount && prefixTokens.length > commandPrefix.count.length) return null;
-	const keys = hint.isRepeatCount && prefixTokens.length > 0
+	if (hint.isRepeatCount && prefixTokens.length > countLength) return null;
+	// A started count continues with any digit; its `0` is already typed.
+	const continuesCount = hint.isRepeatCount && countLength > 0;
+	const keys = continuesCount
 		? ['0', ...hint.keys.filter(key => key !== '0')]
 		: hint.keys;
 	return {
-		prefix: [...prefixTokens, ...hint.prefix],
+		prefix: continuesCount ? prefixTokens : [...prefixTokens, ...hint.prefix],
 		keys,
 		label: keys.length === 1 ? keys[0]! : `${keys[0]}-${keys.at(-1)}`,
 		description: hint.description,

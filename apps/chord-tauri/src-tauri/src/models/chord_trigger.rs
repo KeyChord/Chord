@@ -14,7 +14,7 @@ impl ChordTrigger {
     }
 
     pub(crate) fn matches_in_namespace(&self, keys: &[Key], core: bool) -> bool {
-        // Even broad user regexes cannot claim the meta namespace.
+        // Even broad user regexes cannot claim the meta namespace or a repeat count.
         if !core
             && keys
                 .first()

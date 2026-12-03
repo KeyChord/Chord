@@ -331,7 +331,8 @@ export function ChordsPageContent({
 			for (const hint of file.chordHints) {
 				if (chordPackage.name === '@keychord/chords-chord'
 					&& 'range' in hint.pattern
-					&& hint.pattern.range.prefix.length === 0
+					&& hint.pattern.range.prefix.length === 1
+					&& normalizeToken(hint.pattern.range.prefix[0]!) === '0'
 					&& hint.pattern.range.keys.every(key => /^\d$/.test(normalizeToken(key)))) {
 					repeatCountHints.add(hint);
 				}
