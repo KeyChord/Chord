@@ -109,6 +109,11 @@ enum InputMessage {
 
 type InputQueue = SyncSender<(u64, InputMessage)>;
 
+enum ActivationPress {
+    Caps { lock_was_on: bool },
+    ControlSpace,
+}
+
 /// The listener threads currently owned by the supervisor.
 #[derive(Default)]
 pub(super) struct Listeners {
@@ -154,6 +159,10 @@ pub struct AppKeyboard {
     #[inject(AtomicBool::new(false))]
     catching_keys: AtomicBool,
 
+    /// Cached for the event tap so reading the preference never locks the settings store.
+    #[inject(AtomicBool::new(false))]
+    control_space_enabled: AtomicBool,
+
     /// How soon Space follows Caps on this person's keyboard (see `caps_space_gap`).
     #[inject(CapsSpaceGaps::default())]
     caps_space_gaps: CapsSpaceGaps,
@@ -170,6 +179,10 @@ pub struct AppKeyboard {
 }
 
 impl AppKeyboard {
+    pub fn set_control_space_enabled(&self, enabled: bool) {
+        self.control_space_enabled.store(enabled, Ordering::Relaxed);
+    }
+
     pub fn state(&self) -> &AppKeyboardState {
         &self.keyboard_state
     }
@@ -568,7 +581,7 @@ impl AppKeyboard {
 
     /// Takes one key event from any listener: updates the tracked keyboard state,
     /// decides whether the event reaches other applications, and queues it for the
-    /// controller. `caps_lock_on` comes with a Caps press: the lock state before it.
+    /// controller. A Caps press carries the lock state from before it.
     /// `event_ns` is the event's own timestamp, from the listeners that have one.
     /// Runs on the listener threads, so it must stay cheap.
     fn ingest(
@@ -576,7 +589,7 @@ impl AppKeyboard {
         queue: &InputQueue,
         generation: u64,
         event: KeyEvent,
-        caps_lock_on: Option<bool>,
+        activation: Option<ActivationPress>,
         event_ns: Option<u64>,
     ) -> KeyEventAction {
         let time = KeyTime {
@@ -584,20 +597,23 @@ impl AppKeyboard {
             arrived: Instant::now(),
         };
         let caps_released = event == KeyEvent::Release(Key(KeyMappingCode::CapsLock));
+        let caps_armed = self.keyboard_state.is_caps_armed();
         let input = CapturedKeyEvent {
             event,
-            caps_armed: self.keyboard_state.is_caps_armed(),
+            activation_held: caps_armed
+                || (matches!(activation, Some(ActivationPress::ControlSpace))
+                    && self.control_space_enabled.load(Ordering::Relaxed)),
         };
         let action = self.handle_key_event(&input);
-        if let Some(caps_lock_on) = caps_lock_on {
-            self.keyboard_state.arm_caps(caps_lock_on);
-            if caps_lock_on {
+        if let Some(ActivationPress::Caps { lock_was_on }) = activation {
+            self.keyboard_state.arm_caps(lock_was_on);
+            if lock_was_on {
                 self.caps_space_gaps.caps_cleared();
             } else {
                 self.caps_space_gaps.caps_pressed(time);
             }
         }
-        if input.activates_chord_mode() {
+        if caps_armed && input.activates_chord_mode() {
             self.note_caps_space_gap(time);
         }
         self.enqueue(queue, generation, InputMessage::Key(input));
@@ -633,7 +649,7 @@ impl AppKeyboard {
 
     /// Like `ingest`, for the listeners that are not under the event tap's deadline.
     /// Returns `None` when this instance does not own input.
-    fn ingest_as_owner(&self, event: KeyEvent, caps_lock_on: Option<bool>) -> Option<()> {
+    fn ingest_as_owner(&self, event: KeyEvent, activation: Option<ActivationPress>) -> Option<()> {
         let queue = self
             .input_queue()
             .inspect_err(|error| log::error!("Failed to start the key event queue: {error:#}"))
@@ -642,7 +658,7 @@ impl AppKeyboard {
             .app_state()
             .dev_lockfile_detector()
             .with_input_owner(|generation| {
-                self.ingest(&queue, generation, event, caps_lock_on, None);
+                self.ingest(&queue, generation, event, activation, None);
             })
     }
 
@@ -676,7 +692,7 @@ impl AppKeyboard {
         let sink = move |event: TapEvent, event_ns: u64| -> TapAction {
             detector
                 .with_input_owner(|generation| {
-                    let (event, caps_lock_on) = match event {
+                    let (event, activation) = match event {
                         // A key that went down as a hotkey must come up as one: macOS
                         // keeps a hotkey pressed until it sees the release, and reports
                         // no further press of it. This happens when Secure Input ends
@@ -693,11 +709,17 @@ impl AppKeyboard {
                             return TapAction::Forward;
                         }
                         TapEvent::Key(event) => (event, None),
+                        TapEvent::ControlSpacePressed => (
+                            KeyEvent::Press(Key(KeyMappingCode::Space)),
+                            Some(ActivationPress::ControlSpace),
+                        ),
                         TapEvent::CapsPressed { caps_lock_on } => {
                             keyboard.tap_has_caps_press.store(true, Ordering::SeqCst);
                             (
                                 KeyEvent::Press(Key(KeyMappingCode::CapsLock)),
-                                Some(caps_lock_on),
+                                Some(ActivationPress::Caps {
+                                    lock_was_on: caps_lock_on,
+                                }),
                             )
                         }
                         TapEvent::RemappedCapsRepeat => return TapAction::Consume,
@@ -710,7 +732,7 @@ impl AppKeyboard {
                         TapEvent::CapsLockRepeated => return TapAction::Consume,
                     };
                     keyboard
-                        .ingest(&queue, generation, event, caps_lock_on, Some(event_ns))
+                        .ingest(&queue, generation, event, activation, Some(event_ns))
                         .into()
                 })
                 .unwrap_or(TapAction::Forward)
@@ -745,8 +767,7 @@ impl AppKeyboard {
 
         let app_mode = input_singletons(&self.handle).controller.app_mode();
 
-        // Space while Caps is held enters Chord mode and is never typed. The Caps
-        // key itself is Chord's alone: it arrives remapped and never reaches apps.
+        // Consume the Space that starts Chord and the remapped Caps key.
         if input.activates_chord_mode()
             || matches!(
                 event,
@@ -812,7 +833,10 @@ impl AppKeyboard {
         }
         // The lock state before the press, as on the event the tap would have seen.
         let caps_lock_on = pressed.then(Self::caps_lock_flag);
-        self.ingest_as_owner(event, caps_lock_on);
+        self.ingest_as_owner(
+            event,
+            caps_lock_on.map(|lock_was_on| ActivationPress::Caps { lock_was_on }),
+        );
         // Under Secure Input macOS hides every key from the tap, and the hotkey
         // fallback takes over; that is no fault of the tap.
         if tap_received || SecureInputState::current() != SecureInputState::Disabled {
@@ -933,10 +957,18 @@ impl AppKeyboard {
             TapEvent::Key(event) => {
                 self.ingest_as_owner(event, None);
             }
+            TapEvent::ControlSpacePressed => {
+                self.ingest_as_owner(
+                    KeyEvent::Press(Key(KeyMappingCode::Space)),
+                    Some(ActivationPress::ControlSpace),
+                );
+            }
             TapEvent::CapsPressed { caps_lock_on } => {
                 self.ingest_as_owner(
                     KeyEvent::Press(Key(KeyMappingCode::CapsLock)),
-                    Some(caps_lock_on),
+                    Some(ActivationPress::Caps {
+                        lock_was_on: caps_lock_on,
+                    }),
                 );
             }
             // Lock-state reports and repeats of the Caps key mean nothing to a chord.

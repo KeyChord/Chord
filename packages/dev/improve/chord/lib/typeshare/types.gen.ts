@@ -37,6 +37,7 @@ export interface AppSettingsState {
 	showDockIcon: boolean;
 	isChordPanelHiddenByDefault: boolean;
 	typingSoundsEnabled: boolean;
+	controlSpaceEnabled: boolean;
 	/** The guided first-run setup has been finished or skipped. */
 	isOnboardingComplete: boolean;
 	isSettingsSidebarCollapsed: boolean;

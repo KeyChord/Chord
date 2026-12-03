@@ -64,6 +64,9 @@ const NX_COMMANDMASK: u64 = 0x0010_0000;
 const NX_SECONDARYFNMASK: u64 = 0x0080_0000;
 const NX_ALPHASHIFTMASK: u64 = 0x0001_0000;
 
+const SPACE_SHORTCUT_MODIFIERS: u64 =
+    NX_SHIFTMASK | NX_CONTROLMASK | NX_ALTERNATEMASK | NX_COMMANDMASK | NX_SECONDARYFNMASK;
+
 /// Flags that change only when a modifier goes down or up, or Caps Lock toggles.
 /// Other bits ride along on ordinary keys: arrow keys carry the numeric-pad and Fn
 /// bits, for example.
@@ -84,6 +87,7 @@ const HELD_STATE_MASK: u64 = NX_DEVICELCTLKEYMASK
 #[derive(Debug, PartialEq)]
 pub enum TapEvent {
     Key(KeyEvent),
+    ControlSpacePressed,
     /// The remapped Caps key (F20) went down. `caps_lock_on` is the lock state before
     /// the press: with the key remapped, macOS never changes it on its own.
     CapsPressed {
@@ -313,6 +317,13 @@ pub(super) fn decode_tap_event(
                 (false, _) => TapEvent::Key(KeyEvent::Release(caps)),
             })
         }
+        CGEventType::KeyDown
+            if keycode == SPACE_KEYCODE
+                && !autorepeat
+                && flags & SPACE_SHORTCUT_MODIFIERS == NX_CONTROLMASK =>
+        {
+            Some(TapEvent::ControlSpacePressed)
+        }
         CGEventType::KeyDown => key_from_keycode(keycode)
             .map(KeyEvent::Press)
             .map(TapEvent::Key),
@@ -518,7 +529,8 @@ fn run_tap(
     // pointer stays valid until the tap is invalidated below.
     let tap = unsafe {
         CGEvent::tap_create(
-            CGEventTapLocation::HIDEventTap,
+            // Remote desktop apps can post to the session after the HID tap.
+            CGEventTapLocation::SessionEventTap,
             CGEventTapPlacement::HeadInsertEventTap,
             CGEventTapOptions::Default,
             events_of_interest,
@@ -607,6 +619,48 @@ mod tests {
 
     fn key(code: KeyMappingCode) -> Key {
         Key(code)
+    }
+
+    #[test]
+    fn recognizes_control_space_from_session_event_flags() {
+        for flags in [
+            NX_CONTROLMASK,
+            NX_CONTROLMASK | NX_DEVICELCTLKEYMASK | 0x2000_0000,
+            NX_CONTROLMASK | NX_ALPHASHIFTMASK,
+        ] {
+            assert_eq!(
+                decode_tap_event(CGEventType::KeyDown, SPACE_KEYCODE, flags, false, None),
+                Some(TapEvent::ControlSpacePressed)
+            );
+        }
+
+        let space = Some(TapEvent::Key(KeyEvent::Press(key(KeyMappingCode::Space))));
+        for flags in [
+            0,
+            NX_ALPHASHIFTMASK,
+            NX_COMMANDMASK | NX_DEVICELCMDKEYMASK | 0x2000_0000,
+            NX_CONTROLMASK | NX_SHIFTMASK,
+            NX_CONTROLMASK | NX_ALTERNATEMASK,
+        ] {
+            assert_eq!(
+                decode_tap_event(CGEventType::KeyDown, SPACE_KEYCODE, flags, false, None),
+                space
+            );
+        }
+        assert_eq!(
+            decode_tap_event(
+                CGEventType::KeyDown,
+                SPACE_KEYCODE,
+                NX_CONTROLMASK,
+                true,
+                None,
+            ),
+            space
+        );
+        assert_eq!(
+            decode_tap_event(CGEventType::KeyUp, SPACE_KEYCODE, 0, false, None),
+            Some(TapEvent::Key(KeyEvent::Release(key(KeyMappingCode::Space))))
+        );
     }
 
     #[test]

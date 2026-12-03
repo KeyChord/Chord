@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+use crate::app::AppHandleExt;
 use crate::app::settings::settings_ui::SettingsUi;
 use crate::models::{
     DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantModeModifier, parse_global_placeholder_prefix,
@@ -102,6 +104,29 @@ impl AppSettings {
                 return Err(error).context("failed to save the typing sounds preference");
             }
             state.typing_sounds_enabled = enabled;
+            Ok(state)
+        })
+    }
+
+    pub fn set_control_space_enabled(&self, enabled: bool) -> anyhow::Result<()> {
+        self.observable.try_set_state(|mut state| {
+            let store = self.handle.store(APP_STATE_STORE_PATH)?;
+            let previous = store.get(CONTROL_SPACE_ENABLED_KEY);
+            store.set(CONTROL_SPACE_ENABLED_KEY, enabled);
+            if let Err(error) = store.save() {
+                if let Some(previous) = previous {
+                    store.set(CONTROL_SPACE_ENABLED_KEY, previous);
+                } else {
+                    store.delete(CONTROL_SPACE_ENABLED_KEY);
+                }
+                return Err(error).context("failed to save the Control+Space preference");
+            }
+            #[cfg(target_os = "macos")]
+            self.handle
+                .app_state()
+                .keyboard()
+                .set_control_space_enabled(enabled);
+            state.control_space_enabled = enabled;
             Ok(state)
         })
     }
@@ -282,6 +307,15 @@ impl AppSettings {
             .get(TYPING_SOUNDS_ENABLED_KEY)
             .and_then(|value| value.as_bool())
             .unwrap_or(defaults.typing_sounds_enabled);
+        let control_space_enabled = store
+            .get(CONTROL_SPACE_ENABLED_KEY)
+            .and_then(|value| value.as_bool())
+            .unwrap_or(defaults.control_space_enabled);
+        #[cfg(target_os = "macos")]
+        self.handle
+            .app_state()
+            .keyboard()
+            .set_control_space_enabled(control_space_enabled);
         let default_global_prefix_for_placeholders = store
             .get(DEFAULT_GLOBAL_PREFIX_FOR_PLACEHOLDERS_KEY)
             .and_then(|value| {
@@ -300,6 +334,7 @@ impl AppSettings {
             show_dock_icon,
             is_chord_panel_hidden_by_default,
             typing_sounds_enabled,
+            control_space_enabled,
             default_global_prefix_for_placeholders,
             instant_mode_modifier,
             ..state
@@ -353,6 +388,7 @@ const SHOW_DOCK_ICON_KEY: &str = "showDockIcon";
 // Keeps the Hint Panel's former name: this key is already saved on existing installs.
 const HIDE_HINT_PANEL_BY_DEFAULT_KEY: &str = "hideGuideByDefault";
 const TYPING_SOUNDS_ENABLED_KEY: &str = "typingSoundsEnabled";
+const CONTROL_SPACE_ENABLED_KEY: &str = "controlSpaceEnabled";
 const ONBOARDING_COMPLETE_KEY: &str = "onboardingComplete";
 const SETTINGS_SIDEBAR_COLLAPSED_KEY: &str = "settingsSidebarCollapsed";
 const DEFAULT_GLOBAL_PREFIX_FOR_PLACEHOLDERS_KEY: &str = "defaultGlobalPrefixForPlaceholders";

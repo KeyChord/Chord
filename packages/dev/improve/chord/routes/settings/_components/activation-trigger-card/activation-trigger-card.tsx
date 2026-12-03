@@ -11,7 +11,7 @@ import {
 import { Label } from "@chord/dev.improve.chord.components.ui.label";
 import { Select } from "@chord/dev.improve.chord.components.ui.select";
 import { Switch } from "@chord/dev.improve.chord.components.ui.switch";
-import { useSettingsState } from "@chord/dev.improve.chord.lib.state";
+import { desktopPlatform, useSettingsState } from "@chord/dev.improve.chord.lib.state";
 import {
   INSTANT_MODE_MODIFIERS,
   instantModeModifierLabel,
@@ -39,6 +39,7 @@ export function ActivationTriggerCard() {
             <ShortcutKeys shortcut="capsLock+space" />
           </div>
         </div>
+        <ControlSpaceRow />
         <InstantModeKeyRow />
         <TypingSoundsRow />
         <VoiceOverWarning />
@@ -81,6 +82,39 @@ function InstantModeKeyRow() {
         onValueChange={(value) => {
           save.mutate(value as InstantModeModifier);
         }}
+      />
+    </div>
+  );
+}
+
+function ControlSpaceRow() {
+  const settings = useSettingsState().data;
+  const save = useMutation({ mutationFn: taurpc.setControlSpaceEnabled });
+  if (!settings || desktopPlatform !== "macos") return null;
+  const enabled = settings.controlSpaceEnabled;
+  return (
+    <div className="preference-row">
+      <div className="min-w-0">
+        <Label htmlFor="control-space" className="preference-label">
+          Control + Space activation
+        </Label>
+        <p id="control-space-description" className="preference-description">
+          Also start a chord with Control + Space. To use the Caps key in Jump Desktop,
+          map Caps Lock to Control in the iPad’s Hardware Keyboard settings.
+        </p>
+        {save.isError && (
+          <p role="alert" className="text-xs text-destructive">
+            Couldn’t save the Control + Space setting.
+          </p>
+        )}
+      </div>
+      <Switch
+        id="control-space"
+        aria-label="Control + Space activation"
+        aria-describedby="control-space-description"
+        checked={save.isPending ? save.variables ?? enabled : enabled}
+        disabled={save.isPending}
+        onCheckedChange={(checked) => save.mutate(checked)}
       />
     </div>
   );

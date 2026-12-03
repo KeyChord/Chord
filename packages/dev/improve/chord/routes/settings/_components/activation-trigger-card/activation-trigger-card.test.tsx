@@ -15,10 +15,14 @@ afterAll(() => {
   globalThis.window = previousWindow;
 });
 
-function render(instantModeModifier: InstantModeModifier, typingSoundsEnabled = false) {
+function render(
+  instantModeModifier: InstantModeModifier,
+  typingSoundsEnabled = false,
+  controlSpaceEnabled = false,
+) {
   const client = new QueryClient();
   client.setQueryData(["tauri-observable-states"], {
-    settings: { instantModeModifier, typingSoundsEnabled },
+    settings: { instantModeModifier, typingSoundsEnabled, controlSpaceEnabled },
   });
   return renderToString(
     <QueryClientProvider client={client}>
@@ -39,7 +43,7 @@ test("the Instant Mode key can be any modifier and shows the saved one", () => {
 
 test("the typing sounds switch reflects the saved preference", () => {
   const switchMarkup = (enabled: boolean) =>
-    render(InstantModeModifier.Shift, enabled).match(/<input[^>]+role="switch"[^>]+>/)?.[0];
+    render(InstantModeModifier.Shift, enabled).match(/<input[^>]+aria-label="Typing sounds"[^>]+>/)?.[0];
   const off = switchMarkup(false);
   expect(off).toContain('aria-label="Typing sounds"');
   expect(off).not.toContain(' checked=""');
@@ -56,4 +60,15 @@ test("Caps Lock and Space share one keycap at the start of a shortcut", () => {
   expect(shortcut.match(/<kbd/g)).toHaveLength(3);
   expect(shortcut.match(/>then<\/span>/g)).toHaveLength(2);
   expect(renderToString(<ShortcutKeys shortcut="cmd+space" />)).not.toContain("caps-space-glyph");
+});
+
+test("Control + Space activation is off until enabled", () => {
+  const switchMarkup = (enabled: boolean) =>
+    render(InstantModeModifier.Shift, false, enabled).match(
+      /<input[^>]+aria-label="Control \+ Space activation"[^>]+>/,
+    )?.[0];
+  const off = switchMarkup(false);
+  expect(off).toContain('role="switch"');
+  expect(off).not.toContain(' checked=""');
+  expect(switchMarkup(true)).toContain(' checked=""');
 });

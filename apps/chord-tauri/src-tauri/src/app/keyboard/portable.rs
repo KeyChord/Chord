@@ -164,7 +164,7 @@ impl AppKeyboard {
             .with_input_owner(|generation| {
                 let input = CapturedKeyEvent {
                     event,
-                    caps_armed: self.keyboard_state.is_caps_armed(),
+                    activation_held: self.keyboard_state.is_caps_armed(),
                 };
                 let capture = self.capture.load(Ordering::Acquire);
                 let mut consumed = self.consumed.lock();
