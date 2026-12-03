@@ -2,7 +2,11 @@ import { useMutation, useQuery } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc, type InstalledApp } from "@chord/dev.improve.chord.api.taurpc";
 import { Button } from "@chord/dev.improve.chord.components.ui.button";
 import { Input } from "@chord/dev.improve.chord.components.ui.input";
-import { useChordPackageManagerState } from "@chord/dev.improve.chord.lib.state";
+import { useActivationKeys, useChordPackageManagerState } from "@chord/dev.improve.chord.lib.state";
+import {
+  DEFAULT_ACTIVATION_KEYS,
+  type ActivationKeys,
+} from "@chord/dev.improve.chord.lib.state/activation-keys";
 import type { ChordReference, ThirdPartyPackage } from "@chord/dev.improve.chord.lib.typeshare";
 import { cn } from "@chord/com.npmjs.utils-cn";
 import { Loader2, Search } from "lucide-react";
@@ -11,7 +15,8 @@ import {
   chordSequence,
   findBlockedChordsFolder,
   findChordConflict,
-  GLOBAL_PREFIX,
+  firstChordPrefix,
+  usesActivationKey,
   sanitizeChordKeys,
   suggestChordKeys,
 } from "#first-chord";
@@ -69,6 +74,7 @@ export function ChordKeysPanel({
   keys,
   conflict,
   blockedFolder,
+  activation = DEFAULT_ACTIVATION_KEYS,
   isAllowing,
   error,
   onKeysChange,
@@ -78,6 +84,7 @@ export function ChordKeysPanel({
   keys: string;
   conflict?: ChordReference;
   blockedFolder?: ThirdPartyPackage;
+  activation?: ActivationKeys;
   isAllowing: boolean;
   error?: string;
   onKeysChange: (keys: string) => void;
@@ -89,7 +96,7 @@ export function ChordKeysPanel({
         <span>
           To open <Click>{appName}</Click>, you'll type
         </span>
-        <Key>{GLOBAL_PREFIX}</Key>
+        <Key>{firstChordPrefix(activation)}</Key>
         <Input
           aria-label="Letters for this chord"
           value={keys}
@@ -97,19 +104,23 @@ export function ChordKeysPanel({
           className="w-16 text-center font-medium"
         />
       </label>
-      {conflict ? (
+      {usesActivationKey(keys, activation) ? (
+        <p role="alert" className="text-[12.5px] font-medium text-amber-800 dark:text-amber-300">
+          Choose letters you don't use to start a chord.
+        </p>
+      ) : conflict ? (
         <p
           role="alert"
           className="text-[12.5px] font-medium leading-[19px] text-amber-800 dark:text-amber-300"
         >
-          <span className="font-semibold">{chordSequence(keys)}</span> is already used by{" "}
-          <span className="font-semibold">{conflict.chord.name}</span>. Choose a different letter to
-          continue.
+          <span className="font-semibold">{chordSequence(keys, activation)}</span> is already used
+          by <span className="font-semibold">{conflict.chord.name}</span>. Choose a different letter
+          to continue.
         </p>
       ) : (
         <p className="text-[12.5px] leading-[19px] text-muted-foreground">
-          Change the letter to anything easy to remember. Starting with <Key>{GLOBAL_PREFIX}</Key>{" "}
-          is what makes it work in every app.
+          Change the letter to anything easy to remember. Starting with{" "}
+          <Key>{firstChordPrefix(activation)}</Key> is what makes it work in every app.
         </p>
       )}
       {blockedFolder ? (
@@ -154,6 +165,7 @@ export function FirstChordStep({
   onCreated: (chord: CreatedChord) => void;
   onSkip: () => void;
 }) {
+  const activation = useActivationKeys();
   const apps = useQuery({
     queryKey: ["installed-apps"],
     queryFn: () => taurpc.listInstalledApps(),
@@ -179,7 +191,7 @@ export function FirstChordStep({
   // A chord shows up in this list as soon as it's saved, and doesn't conflict with itself.
   const conflict =
     keys && !add.isPending && !add.isSuccess
-      ? findChordConflict(chordSequence(keys), existingChords)
+      ? findChordConflict(chordSequence(keys, activation), existingChords)
       : undefined;
 
   const normalizedSearch = search.trim().toLowerCase();
@@ -189,7 +201,7 @@ export function FirstChordStep({
 
   function select(app: InstalledApp) {
     setSelected(app);
-    setKeys(suggestChordKeys(app.name, existingChords));
+    setKeys(suggestChordKeys(app.name, existingChords, activation));
     add.reset();
   }
 
@@ -206,13 +218,14 @@ export function FirstChordStep({
           disabled={
             !selected ||
             !keys ||
+            usesActivationKey(keys, activation) ||
             !packageManager ||
             conflict !== undefined ||
             blockedFolder !== undefined ||
             add.isPending
           }
           onClick={() => {
-            if (selected) add.mutate({ app: selected, sequence: chordSequence(keys) });
+            if (selected) add.mutate({ app: selected, sequence: chordSequence(keys, activation) });
           }}
         >
           {add.isPending ? "Creating…" : "Create Chord"}
@@ -261,6 +274,7 @@ export function FirstChordStep({
         <ChordKeysPanel
           appName={selected.name}
           keys={keys}
+          activation={activation}
           conflict={conflict}
           blockedFolder={blockedFolder}
           isAllowing={allowFolder.isPending}

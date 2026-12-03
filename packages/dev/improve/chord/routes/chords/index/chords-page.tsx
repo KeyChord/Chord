@@ -1,9 +1,10 @@
-import type { Chord, ChordExecutionState, ChordHint, ChordInputState, ChordMacrosState, ChordPanelState, ChordReference, FrontmostState, HintPanelState, InstantModeModifier } from '@chord/dev.improve.chord.lib.typeshare';
+import type { AppSettingsState, Chord, ChordExecutionState, ChordHint, ChordInputState, ChordMacrosState, ChordPanelState, ChordReference, FrontmostState, HintPanelState, InstantModeModifier } from '@chord/dev.improve.chord.lib.typeshare';
 import { cn } from '@chord/com.npmjs.utils-cn';
-import { CapsSpaceGlyph, hasKeySymbol, Kbd, KeyLabel } from '@chord/dev.improve.chord.components.ui.kbd';
+import { ActivationKeyLabel, hasKeySymbol, Kbd, KeyLabel } from '@chord/dev.improve.chord.components.ui.kbd';
+import { activationKeysLabel, availableInstantModeKey, DEFAULT_ACTIVATION_KEYS, type ActivationKeys } from '@chord/dev.improve.chord.lib.state/activation-keys';
 import { useHintPanelState } from '@chord/dev.improve.chord.lib.state/hint-panel';
 import { getCollapseEarlierKeys } from '@chord/dev.improve.chord.lib.state/panel-preferences';
-import { defaultInstantModeModifier, instantModeModifierName } from '@chord/dev.improve.chord.lib.state/instant-mode-modifier';
+import { defaultInstantModeModifier } from '@chord/dev.improve.chord.lib.state/instant-mode-modifier';
 import { emit, listen } from '@tauri-apps/api/event';
 import { blockDisplayEnds, getCommandPrefix, getRangeHint, isDeletionOf, normalizeChordTokens, normalizeToken, quoteTextPositions, withQuoteTexts } from '#chord-tokens';
 import { getEscapeSuggestions } from '#chord-suggestions';
@@ -27,14 +28,17 @@ const MAX_TRAIL_KEYS = 3;
 const SINGLE_LETTER_TOKEN_REGEX = /^[A-Z]$/;
 const MAX_ESCAPE_SUGGESTIONS = 10;
 
-function ChordEscapeSuggestions({ result }: { result: NonNullable<ReturnType<typeof getEscapeSuggestions>> }) {
+function ChordEscapeSuggestions({ result, canExpand }: {
+	result: NonNullable<ReturnType<typeof getEscapeSuggestions>>
+	canExpand: boolean
+}) {
 	const visible = result.suggestions.slice(0, MAX_ESCAPE_SUGGESTIONS);
 	return (
 		<div className="w-full min-w-72 max-w-lg border-t border-foreground/10 pt-3 text-left" aria-live="polite">
-			<p className="mb-2 text-xs font-medium text-foreground/60">Suggestions{result.active && ' · Tab inserts the highlighted one'}</p>
+			<p className="mb-2 text-xs font-medium text-foreground/60">Suggestions{canExpand && result.active && ' · Tab inserts the highlighted one'}</p>
 			{visible.length > 0 ? <ul aria-label="Escape suggestions" className="space-y-2">
 				{visible.map(suggestion => {
-					const isActive = suggestion.reference === result.active;
+					const isActive = canExpand && suggestion.reference === result.active;
 					return <li key={suggestion.reference} aria-current={isActive || undefined} className="flex min-w-0 items-baseline gap-3 text-sm">
 						<code className={cn('max-w-64 shrink-0 truncate rounded-md border px-2 py-0.5', isActive ? 'border-foreground/60 bg-background font-semibold' : 'border-border/70 bg-background/80')} title={suggestion.reference}>{suggestion.reference}</code>
 						<span className={cn('min-w-0 truncate text-foreground/75', suggestion.kind === 'macro' && 'font-mono')} title={suggestion.description}>{suggestion.description}</span>
@@ -147,8 +151,8 @@ function ChordKeyRow({
 export function ChordsPage() {
 	return (
 		<HintPanelStates>
-			{(chordInputData, chordPanelData, frontmostData, hintPanelData, chordExecutionData, chordMacrosData, defaultGlobalPrefixForPlaceholders, instantModeModifier) => (
-				<ChordsPageContent chordInputData={chordInputData} chordPanelData={chordPanelData} frontmostData={frontmostData} hintPanelData={hintPanelData} chordExecutionData={chordExecutionData} chordMacrosData={chordMacrosData} defaultGlobalPrefixForPlaceholders={defaultGlobalPrefixForPlaceholders} instantModeModifier={instantModeModifier} />
+			{(chordInputData, chordPanelData, frontmostData, hintPanelData, chordExecutionData, chordMacrosData, settings) => (
+				<ChordsPageContent chordInputData={chordInputData} chordPanelData={chordPanelData} frontmostData={frontmostData} hintPanelData={hintPanelData} chordExecutionData={chordExecutionData} chordMacrosData={chordMacrosData} defaultGlobalPrefixForPlaceholders={settings.defaultGlobalPrefixForPlaceholders} instantModeModifier={settings.instantModeModifier} activationKeys={settings.activationKeys} />
 			)}
 		</HintPanelStates>
 	);
@@ -167,8 +171,7 @@ function HintPanelStates({ children }: {
 		hintPanel: HintPanelState,
 		chordExecution: ChordExecutionState,
 		chordMacros: ChordMacrosState,
-		defaultGlobalPrefixForPlaceholders: string,
-		instantModeModifier: InstantModeModifier,
+		settings: AppSettingsState,
 	) => ReactNode
 }) {
 	const queries = [
@@ -187,7 +190,7 @@ function HintPanelStates({ children }: {
 	if (!chordInput.data || !chordPanel.data || !frontmost.data || !hintPanel.data || !chordExecution.data || !chordMacros.data || !settings.data) {
 		return null;
 	}
-	return children(chordInput.data, chordPanel.data, frontmost.data, hintPanel.data, chordExecution.data, chordMacros.data, settings.data.defaultGlobalPrefixForPlaceholders, settings.data.instantModeModifier);
+	return children(chordInput.data, chordPanel.data, frontmost.data, hintPanel.data, chordExecution.data, chordMacros.data, settings.data);
 }
 
 export function ChordsPageContent({
@@ -199,6 +202,7 @@ export function ChordsPageContent({
 	chordMacrosData,
 	defaultGlobalPrefixForPlaceholders,
 	instantModeModifier,
+	activationKeys = DEFAULT_ACTIVATION_KEYS,
 }: {
 	chordInputData: ChordInputState
 	chordPanelData: ChordPanelState
@@ -207,6 +211,7 @@ export function ChordsPageContent({
 	chordExecutionData: ChordExecutionState
 	chordMacrosData: ChordMacrosState
 	defaultGlobalPrefixForPlaceholders?: string
+	activationKeys?: ActivationKeys
 	/** The key held for Instant Mode, as chosen in Settings. */
 	instantModeModifier?: InstantModeModifier
 }) {
@@ -218,7 +223,7 @@ export function ChordsPageContent({
 	const { packages } = hintPanelData;
 	const { loops, metaCommands, haltLoopTemplate } = chordExecutionData;
 	const isFloating = chordPanelState.layout === 'floating-bottom';
-	const instantKeyName = instantModeModifierName(instantModeModifier ?? defaultInstantModeModifier());
+	const instantKeyName = availableInstantModeKey(instantModeModifier ?? defaultInstantModeModifier(), activationKeys);
 
 	const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
 	const [surfaceVersion, setSurfaceVersion] = useState(0);
@@ -422,7 +427,10 @@ export function ChordsPageContent({
 				? 'open'
 				: undefined;
 	const insertText = chordInputState.inserting ? chordInputState.quotes.at(-1) ?? '' : undefined;
-	const insertShortcuts = <><CapsSpaceGlyph /> closes the quote · Esc cancels</>;
+	const escapeClosesQuote = !activationKeys.leader && activationKeys.push === 'Escape';
+	const insertShortcuts = <>
+		<ActivationKeyLabel label={activationKeysLabel(activationKeys)} /> closes the quote{!escapeClosesQuote && ' · Esc cancels'}
+	</>;
 	const currentPrefixLength = selectedTokens.length;
 	const commandPrefix = getCommandPrefix(selectedTokens);
 	const commandPrefixTokens = commandPrefix.tokens;
@@ -619,7 +627,7 @@ export function ChordsPageContent({
 						<div
 							role="status"
 							className="mb-1.5 text-center text-xs font-medium text-sky-800 dark:text-sky-200"
-							title={chordInputState.instantMode ? `Release ${instantKeyName} to type a multikey chord` : `Press ${instantKeyName} to run buffered keys`}
+							title={!instantKeyName ? undefined : chordInputState.instantMode ? `Release ${instantKeyName} to type a multikey chord` : `Press ${instantKeyName} to run buffered keys`}
 						>
 							{chordInputState.instantMode ? 'Instant Mode' : 'Buffering'}
 						</div>
@@ -662,7 +670,7 @@ export function ChordsPageContent({
 						: <div className="line-clamp-2 w-full text-center text-xs leading-4 text-foreground/90">
 							{chordInputState.inserting ? <>Insert mode · {insertShortcuts}</> : floatingDescription}
 						</div>}
-							{escapeSuggestions && <ChordEscapeSuggestions result={escapeSuggestions} />}
+							{escapeSuggestions && <ChordEscapeSuggestions result={escapeSuggestions} canExpand={activationKeys.leader !== 'Tab' && activationKeys.push !== 'Tab'} />}
 						</div>
 					) : <>
 						{loops.length > 0 && (

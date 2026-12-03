@@ -462,3 +462,12 @@ test("Packages keeps the original sources: local folders, GitHub repositories an
   expect(html).toContain("Other sources");
   expect(html).toContain("Local folders and GitHub repositories");
 });
+
+test("library keycaps name the configured activation before the chord sequence", () => {
+  const keys = { leader: "ShiftLeft", push: "Digit7" };
+  const pair = renderToString(<ChordKeys sequence="ab" activationKeys={keys} />);
+  expect(pair).toContain('aria-label="Left Shift + 7, then ab"');
+  expect(pair).not.toContain("caps-space-glyph");
+  const single = renderToString(<ChordKeys sequence="ab" activationKeys={{ push: "Numpad4" }} />);
+  expect(single).toContain('aria-label="Numpad 4, then ab"');
+});

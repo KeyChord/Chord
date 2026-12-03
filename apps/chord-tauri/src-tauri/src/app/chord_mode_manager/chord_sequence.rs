@@ -1,10 +1,11 @@
 use super::chord_loops::ChordPlan;
+use super::session_keys::SessionKeys;
 use crate::app::chord_package_manager::{ChordPackage, ChordReference};
 use crate::app::chord_runner::ChordActionTask;
 use crate::models::{
-    BuiltinChordKind, CORE_CHORD_FILE, CORE_CHORD_PACKAGE, ChordAction, ChordCommand,
-    ChordEventTrigger, ChordInputEvent, ChordKeyboardEvent, ChordMacroName, ChordMacros,
-    ChordRepeat, ChordRunConfig, ChordStep, ChordTaskAction, Key, MetaChordCommand,
+    ActivationKeys, BuiltinChordKind, CORE_CHORD_FILE, CORE_CHORD_PACKAGE, ChordAction,
+    ChordCommand, ChordEventTrigger, ChordInputEvent, ChordKeyboardEvent, ChordMacroName,
+    ChordMacros, ChordRepeat, ChordRunConfig, ChordStep, ChordTaskAction, Key, MetaChordCommand,
     TypeChordAction, has_pending_escape, is_core_chords_file, serialize_with_quotes,
     undefined_reference,
 };
@@ -40,6 +41,7 @@ impl ChordIdentity {
 
 #[derive(Default)]
 pub(super) struct ChordSequence {
+    pub(super) keys: SessionKeys,
     active: HashMap<ChordIdentity, String>,
     pub(super) macros: ChordMacros,
 }
@@ -145,9 +147,7 @@ impl ChordSequence {
             ChordCommand::Insert { .. } => {
                 return Ok(ChordSequenceDispatch {
                     expired: self.reset(),
-                    description: Some(
-                        "Insert mode · Caps+Space closes the quote · Esc cancels".into(),
-                    ),
+                    description: Some(insert_mode_help(self.keys.activation)),
                     ..Default::default()
                 });
             }
@@ -156,7 +156,11 @@ impl ChordSequence {
                     if let Some(reference) = undefined_reference(&raw_event.input, &self.macros) {
                         format!("`{reference}` references an undefined macro")
                     } else if has_pending_escape(&raw_event.input) {
-                        "Press Tab to expand the escape".into()
+                        if self.keys.is_activation_key(&Key(keycode::KeyMappingCode::Tab)) {
+                            "Tab is assigned to activation. Choose another activation key in Settings to expand escapes.".into()
+                        } else {
+                            "Press Tab to expand the escape".into()
+                        }
                     } else {
                         "Incomplete or invalid chord".into()
                     }
@@ -512,6 +516,14 @@ fn describe_run(repeat: ChordRepeat, config: &ChordRunConfig, steps: &[String]) 
     }
     parts.push(steps.join(" → "));
     parts.join(" · ")
+}
+
+fn insert_mode_help(keys: ActivationKeys) -> String {
+    let mut help = format!("Insert mode · {} closes the quote", keys.label());
+    if keys.leader.is_some() || keys.push != Key(keycode::KeyMappingCode::Escape) {
+        help.push_str(" · Esc cancels");
+    }
+    help
 }
 
 fn describe_quote(text: &str, intervals: &[Duration]) -> String {
@@ -1201,6 +1213,24 @@ name = "fixture"
             escape.error.as_deref(),
             Some("Press Tab to expand the escape")
         );
+        for binding in [
+            ActivationKeys::parse(Some("Tab"), "F6").unwrap(),
+            ActivationKeys::parse(None, "Tab").unwrap(),
+        ] {
+            sequence.keys.activation = binding;
+            let escape = sequence
+                .dispatch_command(typed(r"/w\"), &[ChordEventTrigger::Input], None, |e| {
+                    contexts(&package, e)
+                })
+                .unwrap();
+            assert!(
+                escape
+                    .error
+                    .as_deref()
+                    .unwrap()
+                    .contains("Tab is assigned to activation")
+            );
+        }
         // Typing expands every defined macro reference, so one that stays is undefined.
         for (input, error) in [
             (r"/w\=nope=", r"`\=nope=` references an undefined macro"),
@@ -1351,6 +1381,10 @@ name = "fixture"
             quotes: quotes.iter().map(|q| (*q).into()).collect(),
             ..event(input)
         };
+        sequence.keys.activation = ActivationKeys {
+            leader: None,
+            push: Key(keycode::KeyMappingCode::F6),
+        };
         let typing = sequence
             .dispatch_command(
                 raw("3'", &[""]),
@@ -1360,7 +1394,10 @@ name = "fixture"
             )
             .unwrap();
         assert!(typing.tasks.is_empty() && typing.input_event.is_none() && typing.error.is_none());
-        assert!(typing.description.unwrap().starts_with("Insert mode"));
+        assert_eq!(
+            typing.description.as_deref(),
+            Some("Insert mode · F6 closes the quote · Esc cancels")
+        );
 
         let input = raw(r"2`i5`''\n/w]", &["Hello, 'World'!"]);
         let dispatch = sequence

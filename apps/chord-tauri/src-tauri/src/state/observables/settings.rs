@@ -1,5 +1,5 @@
 use crate::define_observable;
-use crate::models::{DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantModeModifier};
+use crate::models::{ActivationKeys, DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantModeModifier};
 use serde::Serialize;
 use typeshare::typeshare;
 
@@ -19,6 +19,7 @@ pub struct AppSettingsState {
     pub is_onboarding_complete: bool,
     pub is_settings_sidebar_collapsed: bool,
     pub default_global_prefix_for_placeholders: char,
+    pub activation_keys: ActivationKeys,
     /// Held after a global prefix to run each key pressed with it at once.
     pub instant_mode_modifier: InstantModeModifier,
 }
@@ -42,6 +43,7 @@ impl Default for AppSettingsState {
             is_onboarding_complete: false,
             is_settings_sidebar_collapsed: false,
             default_global_prefix_for_placeholders: DEFAULT_GLOBAL_PLACEHOLDER_PREFIX,
+            activation_keys: ActivationKeys::default(),
             instant_mode_modifier: InstantModeModifier::default(),
         }
     }
@@ -50,4 +52,78 @@ impl Default for AppSettingsState {
 define_observable! {
     pub struct AppSettingsObservable(AppSettingsState);
     id: "settings";
+}
+
+impl AppSettingsObservable {
+    /// Ordinary observable updates hold a shared lock while copying, editing and publishing
+    /// the state. An activation change must exclude them throughout its disk and input updates
+    /// so another settings writer cannot publish a snapshot with the old keys afterward.
+    pub fn update_activation_keys(
+        &self,
+        apply: impl FnOnce() -> anyhow::Result<ActivationKeys>,
+    ) -> anyhow::Result<()> {
+        let _guard = self
+            .mutex
+            .write()
+            .map_err(|_| anyhow::anyhow!("settings lock poisoned"))?;
+        let mut settings = self.state.get()?;
+        settings.activation_keys = apply()?;
+        Ok(self.state.set(settings)?)
+    }
+}
+
+#[cfg(test)]
+mod activation_keys_tests {
+    use super::*;
+    use crate::state::Observable;
+    use std::sync::Barrier;
+
+    fn observable() -> AppSettingsObservable {
+        AppSettingsObservable {
+            state: observable_property::ObservableProperty::new(AppSettingsState::default()),
+            mutex: Default::default(),
+        }
+    }
+
+    #[test]
+    fn failed_activation_save_keeps_the_published_binding() {
+        let settings = observable();
+        let previous = ActivationKeys::parse(None, "Tab").unwrap();
+        settings.update_activation_keys(|| Ok(previous)).unwrap();
+        assert!(
+            settings
+                .update_activation_keys(|| anyhow::bail!("disk is full"))
+                .is_err()
+        );
+        assert_eq!(settings.get_state().unwrap().activation_keys, previous);
+    }
+
+    #[test]
+    fn another_settings_write_cannot_publish_stale_activation_keys() {
+        let settings = observable();
+        let keys = ActivationKeys::parse(Some("KeyJ"), "Space").unwrap();
+        let saving = Barrier::new(2);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                saving.wait();
+                settings
+                    .set_state(|mut state| {
+                        state.typing_sounds_enabled = true;
+                        state
+                    })
+                    .unwrap();
+            });
+            settings
+                .update_activation_keys(|| {
+                    saving.wait();
+                    // All ordinary settings writes need a read guard before taking their snapshot.
+                    assert!(settings.mutex.try_read().is_err());
+                    Ok(keys)
+                })
+                .unwrap();
+        });
+        let state = settings.get_state().unwrap();
+        assert!(state.typing_sounds_enabled);
+        assert_eq!(state.activation_keys, keys);
+    }
 }

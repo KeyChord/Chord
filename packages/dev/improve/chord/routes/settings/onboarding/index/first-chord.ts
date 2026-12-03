@@ -2,10 +2,20 @@ import type {
   ChordPackageManagerState,
   ChordReference,
 } from "@chord/dev.improve.chord.lib.typeshare";
-import { keysToText } from "#practice";
+import {
+  DEFAULT_ACTIVATION_KEYS,
+  type ActivationKeys,
+} from "@chord/dev.improve.chord.lib.state/activation-keys";
+import { practiceKeyCodes, keysToText } from "#practice";
 
 /** Chords that start with this work in every app, which is what a first chord should do. */
-export const GLOBAL_PREFIX = "/";
+export function firstChordPrefix(activation: ActivationKeys) {
+  return ["/", ";", "-"].find((prefix) => !usesActivationKey(prefix, activation))!;
+}
+
+export function usesActivationKey(sequence: string, { leader, push }: ActivationKeys) {
+  return practiceKeyCodes(sequence).some((code) => code === leader || code === push);
+}
 
 /** The personal package new chords are saved to; `DEFAULT_PERSONAL_PACKAGE` in the backend. */
 const CHORDS_FOLDER = "default";
@@ -20,8 +30,8 @@ export function sanitizeChordKeys(text: string) {
     .slice(0, MAX_KEYS);
 }
 
-export function chordSequence(keys: string) {
-  return GLOBAL_PREFIX + keys;
+export function chordSequence(keys: string, activation: ActivationKeys = DEFAULT_ACTIVATION_KEYS) {
+  return firstChordPrefix(activation) + keys;
 }
 
 /**
@@ -42,10 +52,18 @@ export function findChordConflict(sequence: string, chords: readonly ChordRefere
  * The first letter of the app's name that no other chord uses. Falling back to the plain first
  * letter leaves the conflict for the person to see and resolve.
  */
-export function suggestChordKeys(appName: string, chords: readonly ChordReference[] = []) {
-  const letters = [...appName.toLowerCase().replaceAll(/[^a-z0-9]/g, "")];
+export function suggestChordKeys(
+  appName: string,
+  chords: readonly ChordReference[] = [],
+  activation: ActivationKeys = DEFAULT_ACTIVATION_KEYS,
+) {
+  const letters = [...appName.toLowerCase().replaceAll(/[^a-z0-9]/g, "")].filter(
+    (key) => !usesActivationKey(key, activation),
+  );
   return (
-    letters.find((letter) => !findChordConflict(chordSequence(letter), chords)) ?? letters[0] ?? ""
+    letters.find((letter) => !findChordConflict(chordSequence(letter, activation), chords)) ??
+    letters[0] ??
+    ""
   );
 }
 

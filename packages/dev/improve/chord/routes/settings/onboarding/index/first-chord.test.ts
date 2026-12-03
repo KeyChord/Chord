@@ -99,3 +99,10 @@ test("other blocked packages do not hold up the first chord", () => {
     }),
   ).toBeUndefined();
 });
+
+test("the first chord remains playable with a letter or punctuation as an activation key", () => {
+  const activation = { leader: "Slash", push: "KeyS" };
+  expect(suggestChordKeys("Safari", [], activation)).toBe("a");
+  expect(chordSequence("a", activation)).toBe(";a");
+  expect(chordSequence("a", { leader: "Semicolon", push: "Slash" })).toBe("-a");
+});

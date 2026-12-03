@@ -9,8 +9,8 @@
 use super::caps_remap::REMAPPED_KEYCODE;
 use super::caps_space_gap::event_time_ns;
 use super::health::{InputHealth, STALL_THRESHOLD};
-use crate::scheduling::{ThreadPriority, current_thread_priority, raise_current_thread_and_report};
 use crate::models::{Key, KeyEvent, KeyEventAction};
+use crate::scheduling::{ThreadPriority, current_thread_priority, raise_current_thread_and_report};
 use anyhow::{Context, Result, anyhow};
 use keycode::KeyMappingCode;
 use objc2_core_foundation::{
@@ -37,9 +37,6 @@ const CAPS_LOCK_KEYCODE: i64 = 0x39;
 
 /// macOS virtual keycode of Space.
 pub(super) const SPACE_KEYCODE: i64 = 0x31;
-
-/// Jump sends the Caps Lock toggle without a release. Allow one following Space.
-const JUMP_CAPS_SPACE_WINDOW: Duration = Duration::from_secs(1);
 
 /// Marker rdev puts on the events Chord itself posts; those must pass through untouched.
 pub(super) const SYNTHETIC_EVENT_USER_DATA: [i64; 2] = [0xDEAD_BEEF, 0xDEAD_DEAD];
@@ -91,8 +88,7 @@ const HELD_STATE_MASK: u64 = NX_DEVICELCTLKEYMASK
 pub enum TapEvent {
     Key(KeyEvent),
     ControlSpacePressed,
-    JumpCapsToggle,
-    JumpCapsSpacePressed,
+    Repeat(Key),
     /// The remapped Caps key (F20) went down. `caps_lock_on` is the lock state before
     /// the press: with the key remapped, macOS never changes it on its own.
     CapsPressed {
@@ -139,57 +135,6 @@ impl From<KeyEventAction> for TapAction {
 /// nanoseconds (see `caps_space_gap::event_time_ns`).
 pub type TapSink = Box<dyn FnMut(TapEvent, u64) -> TapAction + Send>;
 
-#[derive(Clone, Copy)]
-struct KeyboardEventFields {
-    kind: CGEventType,
-    keycode: i64,
-    flags: u64,
-    autorepeat: bool,
-}
-
-#[derive(Default)]
-struct JumpCapsSequence {
-    pending: Option<(i64, u64)>,
-}
-
-impl JumpCapsSequence {
-    fn observe(
-        &mut self,
-        event: KeyboardEventFields,
-        decoded: Option<&TapEvent>,
-        event_ns: u64,
-        source_pid: impl FnOnce() -> i64,
-        is_jump_connect: impl FnOnce(i64) -> bool,
-    ) -> Option<TapEvent> {
-        if event.kind == CGEventType::FlagsChanged && event.keycode == CAPS_LOCK_KEYCODE {
-            let pid = source_pid();
-            if pid > 0 && is_jump_connect(pid) {
-                self.pending = Some((pid, event_ns));
-                return Some(TapEvent::JumpCapsToggle);
-            }
-            return None;
-        }
-        if event.kind == CGEventType::KeyDown {
-            let (caps_pid, caps_ns) = self.pending.take()?;
-            let fresh = event_ns
-                .checked_sub(caps_ns)
-                .is_some_and(|gap| Duration::from_nanos(gap) <= JUMP_CAPS_SPACE_WINDOW);
-            let modifiers = (HELD_STATE_MASK & !NX_ALPHASHIFTMASK) | NX_SECONDARYFNMASK;
-            if event.keycode == SPACE_KEYCODE
-                && !event.autorepeat
-                && event.flags & modifiers == 0
-                && fresh
-                && source_pid() == caps_pid
-            {
-                return Some(TapEvent::JumpCapsSpacePressed);
-            }
-        } else if matches!(decoded, Some(TapEvent::Key(KeyEvent::Press(_)))) {
-            self.pending = None;
-        }
-        None
-    }
-}
-
 fn is_jump_connect(pid: i64) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else {
         return false;
@@ -203,11 +148,25 @@ fn is_jump_connect(pid: i64) -> bool {
         })
 }
 
+/// Jump sends a native Caps Lock toggle without a physical release. Pass it on
+/// without restoring the Caps remap or remembering it as a held Leader.
+fn physical_tap_event(
+    decoded: Option<TapEvent>,
+    from_jump: impl FnOnce() -> bool,
+) -> Option<TapEvent> {
+    if matches!(decoded, Some(TapEvent::NativeCapsToggle)) && from_jump() {
+        None
+    } else {
+        decoded
+    }
+}
+
 /// State handed to the C callback. Lives on the tap thread for as long as the
 /// tap exists; the callback only runs on that thread.
 struct TapContext {
     tap: Option<CFRetained<CFMachPort>>,
     sink: TapSink,
+    caps_remapped: &'static AtomicBool,
     health: Arc<InputHealth>,
     /// Set when the tap is being stopped: from then on it passes everything through,
     /// so a replacement tap never handles the same event a second time.
@@ -216,7 +175,6 @@ struct TapContext {
     /// Flags of the last keyboard event from a device, to tell what a flagsChanged
     /// event changed.
     previous_flags: Option<u64>,
-    jump_caps: JumpCapsSequence,
     /// Nanoseconds per Mach tick, as numerator and denominator.
     timebase: (u32, u32),
 }
@@ -228,7 +186,6 @@ impl TapContext {
         }
         if kind == CGEventType::TapDisabledByTimeout || kind == CGEventType::TapDisabledByUserInput
         {
-            self.jump_caps.pending = None;
             self.disabled_notifications += 1;
             if let Some(tap) = &self.tap {
                 CGEvent::tap_enable(tap, true);
@@ -258,8 +215,23 @@ impl TapContext {
         let autorepeat =
             CGEvent::integer_value_field(Some(event), CGEventField::KeyboardEventAutorepeat) != 0;
         let flags = CGEvent::flags(Some(event)).bits();
-        let decoded = decode_tap_event(kind, keycode, flags, autorepeat, self.previous_flags);
+        let decoded = decode_tap_event(
+            self.caps_remapped.load(Ordering::Acquire),
+            kind,
+            keycode,
+            flags,
+            autorepeat,
+            self.previous_flags,
+        );
         self.previous_flags = Some(flags);
+        let decoded = physical_tap_event(decoded, || {
+            let pid =
+                CGEvent::integer_value_field(Some(event), CGEventField::EventSourceUnixProcessID);
+            pid > 0 && is_jump_connect(pid)
+        });
+        let Some(decoded) = decoded else {
+            return KeyEventAction::Forward;
+        };
         // SAFETY: reads the clock.
         #[allow(deprecated)]
         let now_ticks = unsafe { libc::mach_absolute_time() };
@@ -269,21 +241,6 @@ impl TapContext {
             self.timebase.0,
             self.timebase.1,
         );
-        let jump_event = self.jump_caps.observe(
-            KeyboardEventFields {
-                kind,
-                keycode,
-                flags,
-                autorepeat,
-            },
-            decoded.as_ref(),
-            event_ns,
-            || CGEvent::integer_value_field(Some(event), CGEventField::EventSourceUnixProcessID),
-            is_jump_connect,
-        );
-        let Some(decoded) = jump_event.or(decoded) else {
-            return KeyEventAction::Forward;
-        };
         let action = (self.sink)(decoded, event_ns);
         self.note_if_stalled(event_ns, now_ticks);
         // The hotkey fallback fires for every Caps event that is not swallowed here,
@@ -316,10 +273,8 @@ impl TapContext {
 
 impl TapContext {
     fn ticks_to_ns(&self, ticks: u64) -> u64 {
-        u64::try_from(
-            u128::from(ticks) * u128::from(self.timebase.0) / u128::from(self.timebase.1),
-        )
-        .unwrap_or(u64::MAX)
+        u64::try_from(u128::from(ticks) * u128::from(self.timebase.0) / u128::from(self.timebase.1))
+            .unwrap_or(u64::MAX)
     }
 
     /// macOS holds every key until this callback answers, and disables the tap when
@@ -381,6 +336,7 @@ fn key_from_keycode(keycode: i64) -> Option<Key> {
 }
 
 pub(super) fn decode_tap_event(
+    caps_remapped: bool,
     kind: CGEventType,
     keycode: i64,
     flags: u64,
@@ -391,7 +347,9 @@ pub(super) fn decode_tap_event(
     // arrives here in order with every other key; see `caps_remap`.
     let caps = Key(KeyMappingCode::CapsLock);
     match kind {
-        CGEventType::KeyDown | CGEventType::KeyUp if keycode == REMAPPED_KEYCODE => {
+        CGEventType::KeyDown | CGEventType::KeyUp
+            if caps_remapped && keycode == REMAPPED_KEYCODE =>
+        {
             Some(match (kind == CGEventType::KeyDown, autorepeat) {
                 (true, true) => TapEvent::RemappedCapsRepeat,
                 (true, false) => TapEvent::CapsPressed {
@@ -407,12 +365,16 @@ pub(super) fn decode_tap_event(
         {
             Some(TapEvent::ControlSpacePressed)
         }
+        CGEventType::KeyDown if autorepeat => key_from_keycode(keycode).map(TapEvent::Repeat),
         CGEventType::KeyDown => key_from_keycode(keycode)
             .map(KeyEvent::Press)
             .map(TapEvent::Key),
         CGEventType::KeyUp => key_from_keycode(keycode)
             .map(KeyEvent::Release)
             .map(TapEvent::Key),
+        CGEventType::FlagsChanged if !caps_remapped => {
+            decode_flags_changed(keycode, flags).map(TapEvent::Key)
+        }
         CGEventType::FlagsChanged if keycode == CAPS_LOCK_KEYCODE => {
             Some(TapEvent::NativeCapsToggle)
         }
@@ -537,14 +499,18 @@ unsafe impl Send for TapRunLoop {}
 
 impl TapHandle {
     /// Creates the tap on a dedicated thread and returns once it is enabled.
-    pub fn spawn(health: Arc<InputHealth>, sink: TapSink) -> Result<Self> {
+    pub fn spawn(
+        health: Arc<InputHealth>,
+        caps_remapped: &'static AtomicBool,
+        sink: TapSink,
+    ) -> Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let (ready_tx, ready_rx) = sync_channel::<Result<TapRunLoop>>(1);
         let thread = std::thread::Builder::new()
             .name("chord-key-tap".into())
             .spawn({
                 let stop = stop.clone();
-                move || run_tap(health, sink, stop, ready_tx)
+                move || run_tap(health, caps_remapped, sink, stop, ready_tx)
             })
             .context("spawn keyboard event tap thread")?;
         match ready_rx.recv_timeout(START_TIMEOUT) {
@@ -582,6 +548,7 @@ impl TapHandle {
 
 fn run_tap(
     health: Arc<InputHealth>,
+    caps_remapped: &'static AtomicBool,
     sink: TapSink,
     stop: Arc<AtomicBool>,
     ready_tx: std::sync::mpsc::SyncSender<Result<TapRunLoop>>,
@@ -599,11 +566,11 @@ fn run_tap(
     let mut context = Box::new(TapContext {
         tap: None,
         sink,
+        caps_remapped,
         health: health.clone(),
         stop: stop.clone(),
         disabled_notifications: 0,
         previous_flags: None,
-        jump_caps: JumpCapsSequence::default(),
         timebase: (timebase.numer.max(1), timebase.denom.max(1)),
     });
     let events_of_interest = (1u64 << CGEventType::KeyDown.0)
@@ -705,115 +672,35 @@ mod tests {
         Key(code)
     }
 
-    const JUMP_HOST_PID: i64 = 123;
-    const JUMP_CAPS_TOGGLE: KeyboardEventFields = KeyboardEventFields {
-        kind: CGEventType::FlagsChanged,
-        keycode: CAPS_LOCK,
-        flags: 0x2000_0000,
-        autorepeat: false,
-    };
-    const JUMP_SPACE_DOWN: KeyboardEventFields = KeyboardEventFields {
-        kind: CGEventType::KeyDown,
-        keycode: SPACE_KEYCODE,
-        flags: 0x2000_0000 | NX_ALPHASHIFTMASK,
-        autorepeat: false,
-    };
-
-    fn observe_jump(
-        sequence: &mut JumpCapsSequence,
-        event: KeyboardEventFields,
-        pid: i64,
-        ms: u64,
-    ) -> Option<TapEvent> {
-        let decoded = decode_tap_event(
-            event.kind,
-            event.keycode,
-            event.flags,
-            event.autorepeat,
-            Some(0),
+    #[test]
+    fn a_remote_caps_toggle_does_not_arm_a_subsequent_space() {
+        let toggle = || {
+            decode_tap_event(
+                true,
+                CGEventType::FlagsChanged,
+                CAPS_LOCK,
+                ON,
+                false,
+                Some(OFF),
+            )
+        };
+        assert_eq!(
+            physical_tap_event(toggle(), || false),
+            Some(TapEvent::NativeCapsToggle)
         );
-        sequence.observe(
-            event,
-            decoded.as_ref(),
-            ms * 1_000_000,
-            || pid,
-            |pid| pid == JUMP_HOST_PID,
-        )
-    }
-
-    #[test]
-    fn jump_toggle_arms_one_space_across_the_host_lock_state_report() {
-        for initial_lock in [0, NX_ALPHASHIFTMASK] {
-            let mut sequence = JumpCapsSequence::default();
-            let toggle = KeyboardEventFields {
-                flags: JUMP_CAPS_TOGGLE.flags | initial_lock,
-                ..JUMP_CAPS_TOGGLE
-            };
-            let space = KeyboardEventFields {
-                flags: JUMP_SPACE_DOWN.flags ^ initial_lock,
-                ..JUMP_SPACE_DOWN
-            };
-            assert_eq!(
-                observe_jump(&mut sequence, toggle, JUMP_HOST_PID, 10),
-                Some(TapEvent::JumpCapsToggle)
-            );
-            let report = KeyboardEventFields {
-                keycode: 0xff,
-                flags: space.flags,
-                ..toggle
-            };
-            assert_eq!(observe_jump(&mut sequence, report, 0, 11), None);
-            assert_eq!(
-                observe_jump(&mut sequence, space, JUMP_HOST_PID, 800),
-                Some(TapEvent::JumpCapsSpacePressed)
-            );
-            assert_eq!(observe_jump(&mut sequence, space, JUMP_HOST_PID, 900), None);
-        }
-    }
-
-    #[test]
-    fn local_and_other_apps_caps_toggles_cannot_arm_jump_space() {
-        for pid in [0, JUMP_HOST_PID + 1] {
-            let mut sequence = JumpCapsSequence::default();
-            assert_eq!(observe_jump(&mut sequence, JUMP_CAPS_TOGGLE, pid, 10), None);
-            assert_eq!(
-                observe_jump(&mut sequence, JUMP_SPACE_DOWN, JUMP_HOST_PID, 100),
-                None
-            );
-        }
-    }
-
-    #[test]
-    fn jump_space_must_be_the_next_fresh_unmodified_press_from_the_same_process() {
-        let other_key = KeyboardEventFields {
-            keycode: 0x00,
-            ..JUMP_SPACE_DOWN
-        };
-        let repeat = KeyboardEventFields {
-            autorepeat: true,
-            ..JUMP_SPACE_DOWN
-        };
-        let modified_space = KeyboardEventFields {
-            flags: JUMP_SPACE_DOWN.flags | NX_SHIFTMASK,
-            ..JUMP_SPACE_DOWN
-        };
-        for (event, pid, ms) in [
-            (JUMP_SPACE_DOWN, 0, 100),
-            (JUMP_SPACE_DOWN, JUMP_HOST_PID + 1, 100),
-            (JUMP_SPACE_DOWN, JUMP_HOST_PID, 1_011),
-            (JUMP_SPACE_DOWN, JUMP_HOST_PID, 1),
-            (other_key, JUMP_HOST_PID, 100),
-            (repeat, JUMP_HOST_PID, 100),
-            (modified_space, JUMP_HOST_PID, 100),
-        ] {
-            let mut sequence = JumpCapsSequence::default();
-            observe_jump(&mut sequence, JUMP_CAPS_TOGGLE, JUMP_HOST_PID, 10);
-            assert_eq!(observe_jump(&mut sequence, event, pid, ms), None);
-            assert_eq!(
-                observe_jump(&mut sequence, JUMP_SPACE_DOWN, JUMP_HOST_PID, ms + 1),
-                None
-            );
-        }
+        assert_eq!(physical_tap_event(toggle(), || true), None);
+        let space = decode_tap_event(
+            true,
+            CGEventType::KeyDown,
+            SPACE_KEYCODE,
+            ON,
+            false,
+            Some(ON),
+        );
+        assert_eq!(
+            physical_tap_event(space, || true),
+            Some(TapEvent::Key(KeyEvent::Press(key(KeyMappingCode::Space))))
+        );
     }
 
     #[test]
@@ -824,7 +711,14 @@ mod tests {
             NX_CONTROLMASK | NX_ALPHASHIFTMASK,
         ] {
             assert_eq!(
-                decode_tap_event(CGEventType::KeyDown, SPACE_KEYCODE, flags, false, None),
+                decode_tap_event(
+                    true,
+                    CGEventType::KeyDown,
+                    SPACE_KEYCODE,
+                    flags,
+                    false,
+                    None
+                ),
                 Some(TapEvent::ControlSpacePressed)
             );
         }
@@ -838,22 +732,30 @@ mod tests {
             NX_CONTROLMASK | NX_ALTERNATEMASK,
         ] {
             assert_eq!(
-                decode_tap_event(CGEventType::KeyDown, SPACE_KEYCODE, flags, false, None),
+                decode_tap_event(
+                    true,
+                    CGEventType::KeyDown,
+                    SPACE_KEYCODE,
+                    flags,
+                    false,
+                    None
+                ),
                 space
             );
         }
         assert_eq!(
             decode_tap_event(
+                true,
                 CGEventType::KeyDown,
                 SPACE_KEYCODE,
                 NX_CONTROLMASK,
                 true,
                 None,
             ),
-            space
+            Some(TapEvent::Repeat(key(KeyMappingCode::Space)))
         );
         assert_eq!(
-            decode_tap_event(CGEventType::KeyUp, SPACE_KEYCODE, 0, false, None),
+            decode_tap_event(true, CGEventType::KeyUp, SPACE_KEYCODE, 0, false, None),
             Some(TapEvent::Key(KeyEvent::Release(key(KeyMappingCode::Space))))
         );
     }
@@ -927,6 +829,7 @@ mod tests {
             .into_iter()
             .map(|(keycode, flags)| {
                 let event = decode_tap_event(
+                    true,
                     CGEventType::FlagsChanged,
                     keycode,
                     flags,
@@ -947,11 +850,11 @@ mod tests {
         );
         // The key itself follows as usual, and turning Caps Lock off works the same.
         assert_eq!(
-            decode_tap_event(CGEventType::KeyUp, 0x31, ON, false, Some(ON)),
+            decode_tap_event(true, CGEventType::KeyUp, 0x31, ON, false, Some(ON)),
             Some(TapEvent::Key(KeyEvent::Release(key(KeyMappingCode::Space))))
         );
         assert_eq!(
-            decode_tap_event(CGEventType::FlagsChanged, 0x31, OFF, false, Some(ON)),
+            decode_tap_event(true, CGEventType::FlagsChanged, 0x31, OFF, false, Some(ON)),
             Some(TapEvent::CapsLockChanged)
         );
     }
@@ -960,18 +863,25 @@ mod tests {
     fn a_lock_report_is_recognized_by_its_flags_not_its_keycode() {
         // An idle keyboard whose last key was Shift reports with Shift's code.
         assert_eq!(
-            decode_tap_event(CGEventType::FlagsChanged, SHIFT, ON, false, Some(OFF)),
+            decode_tap_event(true, CGEventType::FlagsChanged, SHIFT, ON, false, Some(OFF)),
             Some(TapEvent::CapsLockChanged)
         );
         // Bits that ride along on ordinary keys, like an arrow key's, don't count.
         let arrow = OFF | 0x0020_0000 | NX_SECONDARYFNMASK;
         assert_eq!(
-            decode_tap_event(CGEventType::FlagsChanged, 0xFF, ON, false, Some(arrow)),
+            decode_tap_event(
+                true,
+                CGEventType::FlagsChanged,
+                0xFF,
+                ON,
+                false,
+                Some(arrow)
+            ),
             Some(TapEvent::CapsLockChanged)
         );
         // Without a previous event there is nothing to compare: no report.
         assert_eq!(
-            decode_tap_event(CGEventType::FlagsChanged, 0xFF, ON, false, None),
+            decode_tap_event(true, CGEventType::FlagsChanged, 0xFF, ON, false, None),
             Some(TapEvent::CapsLockRepeated)
         );
     }
@@ -982,6 +892,7 @@ mod tests {
         for caps_lock in [OFF, ON] {
             assert_eq!(
                 decode_tap_event(
+                    true,
                     CGEventType::FlagsChanged,
                     SHIFT,
                     caps_lock | shift,
@@ -994,6 +905,7 @@ mod tests {
             );
             assert_eq!(
                 decode_tap_event(
+                    true,
                     CGEventType::FlagsChanged,
                     SHIFT,
                     caps_lock,
@@ -1008,6 +920,7 @@ mod tests {
         // A modifier that changes together with Caps Lock is still the modifier.
         assert_eq!(
             decode_tap_event(
+                true,
                 CGEventType::FlagsChanged,
                 SHIFT,
                 ON | shift,
@@ -1025,6 +938,7 @@ mod tests {
         let caps = key(KeyMappingCode::CapsLock);
         assert_eq!(
             decode_tap_event(
+                true,
                 CGEventType::KeyDown,
                 REMAPPED_KEYCODE,
                 OFF,
@@ -1038,21 +952,84 @@ mod tests {
         // The press carries the lock state from before it, which decides whether
         // Space can follow it into Chord.
         assert_eq!(
-            decode_tap_event(CGEventType::KeyDown, REMAPPED_KEYCODE, ON, false, Some(ON)),
+            decode_tap_event(
+                true,
+                CGEventType::KeyDown,
+                REMAPPED_KEYCODE,
+                ON,
+                false,
+                Some(ON)
+            ),
             Some(TapEvent::CapsPressed { caps_lock_on: true })
         );
         assert_eq!(
-            decode_tap_event(CGEventType::KeyDown, REMAPPED_KEYCODE, OFF, true, Some(OFF)),
+            decode_tap_event(
+                true,
+                CGEventType::KeyDown,
+                REMAPPED_KEYCODE,
+                OFF,
+                true,
+                Some(OFF)
+            ),
             Some(TapEvent::RemappedCapsRepeat)
         );
         assert_eq!(
-            decode_tap_event(CGEventType::KeyUp, REMAPPED_KEYCODE, OFF, false, Some(OFF)),
+            decode_tap_event(
+                true,
+                CGEventType::KeyUp,
+                REMAPPED_KEYCODE,
+                OFF,
+                false,
+                Some(OFF)
+            ),
             Some(TapEvent::Key(KeyEvent::Release(caps)))
         );
         // Other keys still repeat as before.
         assert_eq!(
-            decode_tap_event(CGEventType::KeyDown, 0x00, OFF, true, Some(OFF)),
-            Some(TapEvent::Key(KeyEvent::Press(key(KeyMappingCode::KeyA))))
+            decode_tap_event(true, CGEventType::KeyDown, 0x00, OFF, true, Some(OFF)),
+            Some(TapEvent::Repeat(key(KeyMappingCode::KeyA)))
+        );
+    }
+
+    #[test]
+    fn unowned_caps_and_f20_keep_their_native_meaning() {
+        // An external UserKeyMapping can already turn physical Caps into F13.
+        assert_eq!(
+            decode_tap_event(false, CGEventType::KeyDown, 0x69, OFF, false, None),
+            Some(TapEvent::Key(KeyEvent::Press(key(KeyMappingCode::F13))))
+        );
+        assert_eq!(
+            decode_tap_event(
+                false,
+                CGEventType::FlagsChanged,
+                CAPS_LOCK_KEYCODE,
+                ON,
+                false,
+                Some(OFF)
+            ),
+            None
+        );
+        assert_eq!(
+            decode_tap_event(
+                false,
+                CGEventType::KeyDown,
+                REMAPPED_KEYCODE,
+                OFF,
+                false,
+                None
+            ),
+            Some(TapEvent::Key(KeyEvent::Press(key(KeyMappingCode::F20))))
+        );
+        assert_eq!(
+            decode_tap_event(
+                false,
+                CGEventType::KeyUp,
+                REMAPPED_KEYCODE,
+                OFF,
+                false,
+                None
+            ),
+            Some(TapEvent::Key(KeyEvent::Release(key(KeyMappingCode::F20))))
         );
     }
 
@@ -1099,6 +1076,7 @@ mod tests {
         for (flags, previous) in [(ON, OFF), (OFF, ON)] {
             assert_eq!(
                 decode_tap_event(
+                    true,
                     CGEventType::FlagsChanged,
                     CAPS_LOCK,
                     flags,

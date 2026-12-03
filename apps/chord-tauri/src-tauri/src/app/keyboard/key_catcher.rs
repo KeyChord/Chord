@@ -235,8 +235,19 @@ fn take_event(handle: &AppHandle, event: &NSEvent) -> bool {
     // Asking a flagsChanged event whether it repeats raises an exception.
     let autorepeat = kind == CGEventType::KeyDown && event.isARepeat();
     let previous = PREVIOUS_FLAGS.replace(Some(flags));
-    if let Some(decoded) = decode_tap_event(kind, keycode, flags, autorepeat, previous) {
-        keyboard.handle_caught_event(decoded);
+    if let Some(decoded) = decode_tap_event(
+        keyboard.owns_caps_remap(),
+        kind,
+        keycode,
+        flags,
+        autorepeat,
+        previous,
+    ) {
+        if keyboard.handle_caught_event(decoded) == crate::models::KeyEventAction::Forward {
+            if let Some(event) = event.CGEvent() {
+                pass_on_to_front_app(&event);
+            }
+        }
     }
     true
 }

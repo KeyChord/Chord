@@ -1,8 +1,9 @@
 #![allow(unused)]
 mod app;
 pub use app::*;
-mod instant_mode;
 mod chord_input_manager;
+mod instant_mode;
+mod session_keys;
 pub use chord_input_manager::*;
 mod chord_loops;
 #[cfg_attr(not(target_os = "macos"), path = "portable_panel.rs")]

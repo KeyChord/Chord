@@ -17,6 +17,7 @@ import type {
 import { useQuery, useQueryClient } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
 import { listen } from "@tauri-apps/api/event";
+import { DEFAULT_ACTIVATION_KEYS } from "#activation-keys";
 import { createStateQuery } from "#state-query";
 
 export interface TauriStates {
@@ -80,3 +81,7 @@ export const useFrontmostState = createUseTauriState("frontmost");
 export const useChordPackageManagerState = createUseTauriState("chord-package-manager");
 export const useDesktopAppManagerState = createUseTauriState("desktop-app-manager");
 export const useChordPackageStoreState = createUseTauriState("chord-package-store");
+
+export function useActivationKeys() {
+  return useSettingsState().data?.activationKeys ?? DEFAULT_ACTIVATION_KEYS;
+}

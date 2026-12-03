@@ -1,13 +1,18 @@
-import { desktopPlatform } from "@chord/dev.improve.chord.lib.state";
+import { desktopPlatform, useActivationKeys } from "@chord/dev.improve.chord.lib.state";
 import { useMutation } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
 import { Button } from "@chord/dev.improve.chord.components.ui.button";
-import { CapsSpaceGlyph } from "@chord/dev.improve.chord.components.ui.kbd";
+import { ActivationKeyLabel } from "@chord/dev.improve.chord.components.ui.kbd";
 import { Switch } from "@chord/dev.improve.chord.components.ui.switch";
 import { usePermissionsState } from "@chord/dev.improve.chord.lib.state";
 import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { Key } from "#keyboard-map";
+import {
+  activationKeyName,
+  activationKeysLabel,
+} from "@chord/dev.improve.chord.lib.state/activation-keys";
+import { usesActivationKey } from "#first-chord";
+import { Key, StartChordInstruction } from "#keyboard-map";
 import { StepLayout } from "#step-layout";
 
 function Tip({ title, children }: { title: string; children: React.ReactNode }) {
@@ -26,6 +31,8 @@ export function DoneStep({
   isPermissionGranted: boolean;
   onFinish: (startAtLogin: boolean) => void;
 }) {
+  const activation = useActivationKeys();
+  const push = activationKeyName(activation.push);
   const [startAtLogin, setStartAtLogin] = useState(true);
   return (
     <StepLayout
@@ -49,16 +56,29 @@ export function DoneStep({
       )}
       <div className="divide-y divide-black/[0.06] rounded-[12px] border border-black/[0.08] dark:divide-white/10 dark:border-white/10">
         <Tip title="Use any chord">
-          Press <Key>caps lock</Key> and <Key>space</Key> together. Let go of caps lock but keep
-          holding space, type its letters, then let go of space.
+          <StartChordInstruction keys={activation} />
+          {activation.leader && (
+            <> You can now release {activationKeyName(activation.leader)}.</>
+          )}{" "}
+          Keep holding {push} while you type the letters, then release it to run the chord.
         </Tip>
         <Tip title="Forgot a chord?">
-          Press <Key>caps lock</Key> and <Key>space</Key> together, keep holding space, and look at
-          the list on your screen. It shows the chords for whichever app you're using.
+          <StartChordInstruction keys={activation} /> While you hold {push}, the list on your screen
+          shows the chords for whichever app you're using.
         </Tip>
         <Tip title="Open Chord's settings">
-          Use the chord <Key><CapsSpaceGlyph /></Key> <Key>0</Key> <Key>,</Key> or click the Chord icon in{" "}
-          {desktopPlatform === "macos" ? "the menu bar" : "your system tray"}.
+          {usesActivationKey("0,", activation) ? (
+            "Click"
+          ) : (
+            <>
+              Use the chord{" "}
+              <Key>
+                <ActivationKeyLabel label={activationKeysLabel(activation)} />
+              </Key>{" "}
+              <Key>0</Key> <Key>,</Key> or click
+            </>
+          )}{" "}
+          the Chord icon in {desktopPlatform === "macos" ? "the menu bar" : "your system tray"}.
         </Tip>
       </div>
       <label className="flex items-center justify-between gap-4 rounded-[12px] border border-black/[0.08] px-4 py-3 dark:border-white/10">

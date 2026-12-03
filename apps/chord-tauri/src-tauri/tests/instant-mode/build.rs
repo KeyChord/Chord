@@ -42,6 +42,10 @@ fn main() {
     for signature in [
         "pub fn reset(",
         "pub fn begin(",
+        "pub fn activation_keys(",
+        "pub fn is_inserting(",
+        "pub fn finish_insert(",
+        "pub fn handle_insert_key_event(",
         "pub fn handle_key_event(",
         "fn should_execute_key_buffer_on_release(",
         "fn next_key_buffer_for_key_press(",
@@ -62,8 +66,6 @@ fn main() {
     for signature in [
         "\nfn close_block(",
         "\nfn rebase_blocks(",
-        "fn track_key_event(",
-        "fn should_handle_held_key_event(",
         "fn tab_toggles_hint_panel(",
         "fn format_keys(",
     ] {
@@ -77,4 +79,16 @@ fn main() {
     source.push_str(&function(&sequence, "pub fn edit_quotes("));
     source.push_str("\n}\n");
     fs::write(output.join("manager.rs"), source).unwrap();
+
+    let controller_path = PathBuf::from("../../src/app/controller/app_mode.rs");
+    println!("cargo:rerun-if-changed={}", controller_path.display());
+    let controller = fs::read_to_string(controller_path).unwrap();
+    fs::write(
+        output.join("controller.rs"),
+        format!(
+            "impl Controller {{ {} }}",
+            function(&controller, "pub fn handle_key_event(")
+        ),
+    )
+    .unwrap();
 }

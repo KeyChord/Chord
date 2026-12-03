@@ -16,11 +16,10 @@ use crate::app::{AppHandleExt, AppSingleton};
 use crate::lock_file::AppLockFile;
 use crate::state::{
     AppModeObservable, AppPermissionsObservable, AppSettingsObservable, AppUpdateObservable,
-    ChordExecutionObservable,
-    ChordInputObservable, ChordMacrosObservable, ChordPackageManagerObservable,
-    ChordPackageStoreObservable, ChordPanelObservable, DesktopAppManagerObservable,
-    FrontmostObservable, GitRepo, GitReposObservable, HintPanelObservable, KeyboardObservable,
-    Observable,
+    ChordExecutionObservable, ChordInputObservable, ChordMacrosObservable,
+    ChordPackageManagerObservable, ChordPackageStoreObservable, ChordPanelObservable,
+    DesktopAppManagerObservable, FrontmostObservable, GitRepo, GitReposObservable,
+    HintPanelObservable, KeyboardObservable, Observable,
 };
 use crate::tauri_app;
 use anyhow::Result;
@@ -126,13 +125,6 @@ pub fn setup(app: &mut tauri::App) -> Result<()> {
             .provide::<GlobalHotkeyStore>(),
         )
         .add(
-            AppKeyboardProvider {
-                handle: handle.clone(),
-                keyboard_observable,
-            }
-            .provide::<AppKeyboard>(),
-        )
-        .add(
             AppControllerProvider {
                 handle: handle.clone(),
                 app_mode_observable,
@@ -158,6 +150,14 @@ pub fn setup(app: &mut tauri::App) -> Result<()> {
                 app_settings_observable,
             }
             .provide::<AppSettings>(),
+        )
+        // Restore the activation keys before the supervisor can register an input handler.
+        .add(
+            AppKeyboardProvider {
+                handle: handle.clone(),
+                keyboard_observable,
+            }
+            .provide::<AppKeyboard>(),
         )
         .init()?;
 

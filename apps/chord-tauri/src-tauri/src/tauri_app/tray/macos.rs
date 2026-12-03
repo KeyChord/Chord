@@ -1,6 +1,8 @@
 use crate::app::AppHandleExt;
 use crate::constants::{QUIT_MENU_ID, RELOAD_CONFIGS_MENU_ID, SETTINGS_MENU_ID};
-use crate::models::{BuiltinChordKind, CORE_CHORD_PACKAGE, ChordAction, ChordTrigger, Key};
+use crate::models::{
+    ActivationKeys, BuiltinChordKind, CORE_CHORD_PACKAGE, ChordAction, ChordTrigger, Key,
+};
 use anyhow::{Context, Result};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol};
@@ -57,16 +59,21 @@ pub(super) fn add_chord_shortcuts(handle: &AppHandle, menu: &Menu<Wry>) -> Resul
         })
         .collect();
 
+    let activation = handle.app_state().settings().activation_keys();
     let menu = menu.clone();
     handle.run_on_main_thread(move || {
-        if let Err(error) = label_menu(&menu, shortcuts) {
+        if let Err(error) = label_menu(&menu, shortcuts, activation) {
             log::warn!("Failed to label Chord's menu bar shortcuts: {error:#}");
         }
     })?;
     Ok(())
 }
 
-fn label_menu(menu: &impl ContextMenu, shortcuts: Vec<Option<String>>) -> Result<()> {
+fn label_menu(
+    menu: &impl ContextMenu,
+    shortcuts: Vec<Option<String>>,
+    activation: ActivationKeys,
+) -> Result<()> {
     let pointer = menu.inner_context().ns_menu().cast::<NSMenu>();
     // The Tauri menu owns its AppKit menu. We only access it on the main thread.
     let native = unsafe { pointer.as_ref() }.context("Tauri returned no AppKit tray menu")?;
@@ -89,6 +96,22 @@ fn label_menu(menu: &impl ContextMenu, shortcuts: Vec<Option<String>>) -> Result
     let glyph_font = unsafe { &*((&*glyph_font as *const CTFont).cast::<AnyObject>()) };
     let title_attributes: Retained<NSDictionary<_, AnyObject>> =
         NSDictionary::from_slices(&[unsafe { NSFontAttributeName }], &[&font]);
+    let activation_label = activation.label();
+    let default_keys = activation == ActivationKeys::default();
+    let prefix = if default_keys {
+        CAPS_SPACE_GLYPH
+    } else {
+        &activation_label
+    };
+    let prefix_width = if default_keys {
+        size // The glyph's advance is one em.
+    } else {
+        unsafe {
+            NSString::from_str(prefix)
+                .sizeWithAttributes(Some(&title_attributes))
+                .width
+        }
+    };
     let widest_title = items
         .iter()
         .map(|item| unsafe {
@@ -104,7 +127,7 @@ fn label_menu(menu: &impl ContextMenu, shortcuts: Vec<Option<String>>) -> Result
             NSString::from_str(&format!(" {sequence}"))
                 .sizeWithAttributes(Some(&title_attributes))
                 .width
-                + size // The glyph's advance is one em.
+                + prefix_width
         })
         .fold(0.0, f64::max);
     let style = NSMutableParagraphStyle::new();
@@ -131,7 +154,7 @@ fn label_menu(menu: &impl ContextMenu, shortcuts: Vec<Option<String>>) -> Result
             continue;
         };
         let title = item.title().to_string();
-        let label = NSString::from_str(&format!("{title}\t{CAPS_SPACE_GLYPH} {sequence}"));
+        let label = NSString::from_str(&format!("{title}\t{prefix} {sequence}"));
         let attributed = unsafe {
             NSMutableAttributedString::initWithString_attributes(
                 NSMutableAttributedString::alloc(),
@@ -143,12 +166,14 @@ fn label_menu(menu: &impl ContextMenu, shortcuts: Vec<Option<String>>) -> Result
         let glyph_range = NSRange::new(glyph_index, 1);
         let suffix_range = NSRange::new(glyph_index, attributed.length() - glyph_index);
         unsafe {
-            attributed.addAttribute_value_range(NSFontAttributeName, glyph_font, glyph_range);
-            attributed.addAttribute_value_range(
-                NSBaselineOffsetAttributeName,
-                &baseline,
-                glyph_range,
-            );
+            if default_keys {
+                attributed.addAttribute_value_range(NSFontAttributeName, glyph_font, glyph_range);
+                attributed.addAttribute_value_range(
+                    NSBaselineOffsetAttributeName,
+                    &baseline,
+                    glyph_range,
+                );
+            }
             attributed.addAttribute_value_range(
                 NSForegroundColorAttributeName,
                 &color,
@@ -157,7 +182,7 @@ fn label_menu(menu: &impl ContextMenu, shortcuts: Vec<Option<String>>) -> Result
         }
         item.setAttributedTitle(Some(&attributed));
 
-        let spoken = NSString::from_str(&format!("{title}, Caps Lock plus Space, then {sequence}"));
+        let spoken = NSString::from_str(&format!("{title}, {activation_label}, then {sequence}"));
         if item.respondsToSelector(sel!(setAccessibilityLabel:)) {
             let _: () = unsafe { msg_send![&*item, setAccessibilityLabel: &*spoken] };
         }

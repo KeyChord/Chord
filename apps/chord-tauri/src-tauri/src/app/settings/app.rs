@@ -17,6 +17,9 @@ pub struct AppSettingsProvider {
 
 impl AppSingleton for AppSettings {
     fn init(&self) -> Result<()> {
+        if let Err(error) = self.load_activation_keys() {
+            log::warn!("Using the default activation keys: {error:#}");
+        }
         if let Err(error) = self.refresh_cli_installation() {
             log::warn!("Could not refresh command line installation: {error:#}");
         }

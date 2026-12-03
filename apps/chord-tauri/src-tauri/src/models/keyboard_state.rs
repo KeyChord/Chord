@@ -1,66 +1,693 @@
-use std::sync::atomic::{AtomicBool, Ordering};
-use keycode::KeyMappingCode;
-use nject::injectable;
-use crate::models::{Key, KeyEvent};
+use crate::models::{ActivationKeys, CapturedKeyEvent, Key, KeyEvent, KeyEventAction};
 use crate::state::KeyboardObservable;
+use keycode::KeyMappingCode::{Backspace, CapsLock, Equal, Quote, ShiftLeft, ShiftRight, Tab};
+use nject::injectable;
+use parking_lot::{Mutex, MutexGuard};
+use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, SyncSender};
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PhysicalPress {
+    /// Forwarded presses have no owner. A swallowed press belongs to one gesture.
+    owner: Option<u64>,
+    /// This down participated in a pinned activation. A delayed shortcut may run
+    /// after Push is up while the original Leader is still physically down.
+    pub(crate) activation_role: bool,
+}
+
+impl PhysicalPress {
+    pub(crate) fn forwarded(self) -> bool {
+        self.owner.is_none()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LeaderEvidence {
+    PhysicalKeys,
+    /// A remote macOS keyboard may report Control only in the Space event's flags.
+    ControlSpace,
+    /// A Carbon hotkey sees Caps while the tap cannot observe other keys' releases.
+    BlindCaps,
+}
+
+/// State shared by native listeners. Hold this lock through the nonblocking enqueue so
+/// that the controller receives events in exactly the order capture observed them.
+#[derive(Default)]
+pub(crate) struct PhysicalKeyboard {
+    configured: ActivationKeys,
+    active: Option<ActivationKeys>,
+    gesture: u64,
+    held: HashMap<Key, PhysicalPress>,
+    caps_armed: bool,
+    /// Buffer edits that can open or reopen a quote but have not reached the controller.
+    pending_quote_edits: usize,
+    inserting: bool,
+    overflowed: bool,
+}
+
+impl PhysicalKeyboard {
+    pub(crate) fn set_activation_keys(&mut self, keys: ActivationKeys) {
+        self.configured = keys;
+    }
+
+    fn keys(&self) -> ActivationKeys {
+        self.active.unwrap_or(self.configured)
+    }
+
+    pub(crate) fn wants_fallback_space(&self) -> bool {
+        self.keys() == ActivationKeys::default() && self.caps_armed
+    }
+
+    pub(crate) fn active(&self) -> bool {
+        self.active.is_some()
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.held.clear();
+        self.active = None;
+        self.caps_armed = false;
+        self.inserting = false;
+        self.pending_quote_edits = 0;
+    }
+
+    /// A listener lost visibility. Ordinary releases can go unseen until it recovers.
+    /// A blind Caps press is still paired by its separately registered Carbon hotkey.
+    pub(crate) fn interrupt(&mut self, keep_caps: bool) {
+        let caps = keep_caps && self.held.contains_key(&Key(CapsLock));
+        self.active = None;
+        self.held.retain(|key, _| caps && *key == Key(CapsLock));
+        self.caps_armed &= caps;
+        self.inserting = false;
+        self.pending_quote_edits = 0;
+    }
+
+    pub(crate) fn seed_modifiers(&mut self, modifiers: Vec<Key>) {
+        for key in modifiers {
+            self.held.entry(key).or_default();
+        }
+    }
+
+    pub(crate) fn press(&self, key: Key) -> Option<PhysicalPress> {
+        self.held.get(&key).copied()
+    }
+
+    pub(crate) fn needs_caps_remap(&self) -> bool {
+        uses_caps(self.keys())
+            || self
+                .held
+                .get(&Key(CapsLock))
+                .is_some_and(|press| press.owner.is_some())
+    }
+
+    pub(crate) fn caps_change_deferred(&self) -> bool {
+        self.needs_caps_remap() != uses_caps(self.configured)
+    }
+
+    /// Called in capture order, under the same lock as the sender. Only the consumer
+    /// drains a saturated queue; it also cancels the partial gesture on its thread.
+    pub(crate) fn enqueue<T>(&mut self, tx: &SyncSender<T>, event: T) -> bool {
+        if !self.overflowed && tx.try_send(event).is_err() {
+            log::error!("Keyboard event queue unavailable; cancelling the incomplete gesture");
+            self.overflowed = true;
+            self.active = None;
+            self.caps_armed = false;
+            self.inserting = false;
+            self.pending_quote_edits = 0;
+        }
+        !self.overflowed
+    }
+
+    pub(crate) fn recover_queue<T>(&mut self, rx: &Receiver<T>) -> bool {
+        if !std::mem::take(&mut self.overflowed) {
+            return false;
+        }
+        rx.try_iter().for_each(drop);
+        true
+    }
+
+    /// An earlier queued edit/exit may finish after the next gesture has started.
+    pub(crate) fn processed(&mut self, input: &CapturedKeyEvent, chord: bool, inserting: bool) {
+        if self.gesture != input.gesture {
+            return;
+        }
+        if input.may_edit_quote {
+            self.pending_quote_edits = self.pending_quote_edits.saturating_sub(1);
+            self.inserting = inserting;
+        }
+        if !chord
+            || self
+                .active
+                .is_some_and(|keys| !self.held.contains_key(&keys.push))
+                && self.pending_quote_edits == 0
+                && !self.inserting
+        {
+            self.active = None;
+        }
+    }
+
+    pub(crate) fn capture(
+        &mut self,
+        event: KeyEvent,
+        native_repeat: bool,
+        caps_lock_on: Option<bool>,
+    ) -> (KeyEventAction, Option<CapturedKeyEvent>) {
+        self.capture_with_leader(
+            event,
+            native_repeat,
+            caps_lock_on,
+            LeaderEvidence::PhysicalKeys,
+        )
+    }
+
+    pub(crate) fn capture_with_leader(
+        &mut self,
+        event: KeyEvent,
+        native_repeat: bool,
+        caps_lock_on: Option<bool>,
+        evidence: LeaderEvidence,
+    ) -> (KeyEventAction, Option<CapturedKeyEvent>) {
+        let keys = self.keys();
+        let (KeyEvent::Press(key) | KeyEvent::Release(key)) = event;
+        let was_active = self.active();
+        let mut activates = false;
+        let mut held_modifiers = Vec::new();
+        let (consume, deliver) = match event {
+            KeyEvent::Press(_) => {
+                if let Some(&press) = self.held.get(&key) {
+                    let owner = press.owner;
+                    // Only a repeat of a sequence key already taken by Chord goes
+                    // to the controller. A repeat can never start a new gesture.
+                    let deliver = owner == Some(self.gesture)
+                        && was_active
+                        && (self.inserting
+                            || self.pending_quote_edits != 0
+                            || (key != keys.push && Some(key) != keys.leader))
+                        && key != Key(CapsLock);
+                    (owner.is_some(), deliver)
+                } else if native_repeat {
+                    // Capture started midway through this press.
+                    (false, false)
+                } else {
+                    if key == Key(CapsLock) {
+                        self.caps_armed = caps_lock_on == Some(false);
+                    }
+                    activates = !self.overflowed
+                        && (key != Key(CapsLock) || caps_lock_on.is_some())
+                        && key == keys.push
+                        && match keys.leader {
+                            None => true,
+                            Some(_)
+                                if evidence == LeaderEvidence::ControlSpace
+                                    && keys == ActivationKeys::default() =>
+                            {
+                                true
+                            }
+                            Some(_) if evidence == LeaderEvidence::BlindCaps => false,
+                            Some(leader) => {
+                                self.held.contains_key(&leader)
+                                    && (leader != Key(CapsLock) || self.caps_armed)
+                            }
+                        };
+                    let consume = if key == Key(CapsLock) {
+                        caps_lock_on.is_some()
+                    } else {
+                        activates || was_active
+                    };
+                    if activates {
+                        self.active = Some(keys);
+                        self.gesture = self.gesture.wrapping_add(1);
+                        self.inserting = false;
+                        self.pending_quote_edits = 0;
+                    }
+                    let activation_role =
+                        activates || (was_active && !self.inserting && keys.leader == Some(key));
+                    self.held.insert(
+                        key,
+                        PhysicalPress {
+                            owner: consume.then_some(self.gesture),
+                            activation_role,
+                        },
+                    );
+                    if activates {
+                        if let Some(leader) =
+                            keys.leader.and_then(|leader| self.held.get_mut(&leader))
+                        {
+                            leader.activation_role = true;
+                        }
+                        // A remote Control+Space activation can also have a physical
+                        // Control down that reached the focused application.
+                        if evidence == LeaderEvidence::ControlSpace
+                            && keys == ActivationKeys::default()
+                        {
+                            use keycode::KeyMappingCode::{ControlLeft, ControlRight};
+                            for key in [Key(ControlLeft), Key(ControlRight)] {
+                                if let Some(control) = self.held.get_mut(&key) {
+                                    control.activation_role = true;
+                                }
+                            }
+                        }
+                        held_modifiers = Key::modifiers()
+                            .into_iter()
+                            .filter(|key| self.held.contains_key(key))
+                            .collect();
+                    }
+                    (consume, consume)
+                }
+            }
+            KeyEvent::Release(_) => {
+                let down = self.held.remove(&key);
+                if key == Key(CapsLock) {
+                    self.caps_armed = false;
+                }
+                if was_active
+                    && key == keys.push
+                    && self.pending_quote_edits == 0
+                    && !self.inserting
+                {
+                    self.active = None;
+                }
+                let owner = down.and_then(|press| press.owner);
+                let consumed = owner.is_some();
+                // Forward the OS release of a leader/modifier held before activation,
+                // and tell the controller it is up as well.
+                (
+                    consumed,
+                    owner == Some(self.gesture)
+                        || (consumed && key == Key(CapsLock))
+                        || (was_active && down.is_some_and(|press| press.owner.is_none())),
+                )
+            }
+        };
+        // Typing a quote, removing its closing quote, or expanding a macro can
+        // enter insert mode. Keep the gesture until the queued edit settles.
+        let may_edit_quote = deliver
+            && was_active
+            && !activates
+            && matches!(event, KeyEvent::Press(_))
+            && key != keys.push
+            && Some(key) != keys.leader
+            && (matches!(key.0, Quote | Backspace | Equal | Tab) || key.is_digit());
+        if may_edit_quote {
+            self.pending_quote_edits += 1;
+        }
+        let action = if consume {
+            KeyEventAction::Consume
+        } else {
+            KeyEventAction::Forward
+        };
+        let input = deliver.then_some(CapturedKeyEvent {
+            event,
+            activation_keys: keys,
+            held_modifiers,
+            activates,
+            gesture: self.gesture,
+            may_edit_quote,
+        });
+        (action, input)
+    }
+}
+
+pub(crate) fn uses_caps(keys: ActivationKeys) -> bool {
+    keys.push == Key(CapsLock) || keys.leader == Some(Key(CapsLock))
+}
 
 #[injectable]
 pub struct AppKeyboardState {
-    #[inject(AtomicBool::new(false))]
-    is_caps_pressed: AtomicBool,
-    /// Whether the held Caps press starts Chord when Space follows; see `arm_caps`.
-    #[inject(AtomicBool::new(false))]
-    is_caps_armed: AtomicBool,
-    #[inject(AtomicBool::new(false))]
-    is_shift_pressed: AtomicBool,
-
-    observable: KeyboardObservable
+    #[inject(Mutex::new(PhysicalKeyboard::default()))]
+    physical: Mutex<PhysicalKeyboard>,
+    observable: KeyboardObservable,
 }
 
 impl AppKeyboardState {
+    pub(crate) fn physical(&self) -> MutexGuard<'_, PhysicalKeyboard> {
+        self.physical.lock()
+    }
+
     pub fn reset(&self) {
-        self.is_caps_pressed.store(false, Ordering::SeqCst);
-        self.is_caps_armed.store(false, Ordering::SeqCst);
-        self.is_shift_pressed.store(false, Ordering::SeqCst);
+        self.physical().reset();
     }
 
     pub fn is_caps_pressed(&self) -> bool {
-        self.is_caps_pressed.load(Ordering::SeqCst)
-    }
-
-    /// Caps is held and Space would start Chord.
-    pub fn is_caps_armed(&self) -> bool {
-        self.is_caps_armed.load(Ordering::SeqCst)
-    }
-
-    /// Records the Caps Lock state from just before the Caps press in progress. With
-    /// Caps Lock on, the press turns it off and nothing else: someone typing in
-    /// capitals who follows that with a space gets the space, not Chord.
-    pub fn arm_caps(&self, caps_lock_was_on: bool) {
-        self.is_caps_armed.store(!caps_lock_was_on, Ordering::SeqCst);
+        self.physical().held.contains_key(&Key(CapsLock))
     }
 
     pub fn is_shift_pressed(&self) -> bool {
-        self.is_shift_pressed.load(Ordering::SeqCst)
+        let state = self.physical();
+        state.held.contains_key(&Key(ShiftLeft)) || state.held.contains_key(&Key(ShiftRight))
+    }
+}
+
+#[cfg(test)]
+mod binding_matrix {
+    use crate::models::{ActivationKeys, Key};
+    use keycode::KeyMappingCode::{CapsLock, Fn};
+
+    fn assert_native_key_round_trip(key: Key) {
+        #[cfg(target_os = "macos")]
+        {
+            let native = mac_keycode::Key::try_from(key).unwrap();
+            assert_eq!(Key::try_from(native).unwrap(), key);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            use keycode::{KeyMap, KeyMapping};
+            let native = KeyMap::from(key.0);
+            assert_ne!(native.evdev, 0, "{key}");
+            assert_ne!(native.win, 0, "{key}");
+            for mapping in [KeyMapping::Evdev(native.evdev), KeyMapping::Win(native.win)] {
+                assert_eq!(
+                    KeyMap::from_key_mapping(mapping).unwrap().code,
+                    Some(key.0),
+                    "{key}"
+                );
+            }
+        }
     }
 
-    pub fn handle_key_event(&self, key_event: &KeyEvent) {
-        match key_event {
-            KeyEvent::Press(Key(KeyMappingCode::CapsLock)) => {
-                self.is_caps_pressed.store(true, Ordering::SeqCst);
-            }
-            KeyEvent::Release(Key(KeyMappingCode::CapsLock)) => {
-                self.is_caps_pressed.store(false, Ordering::SeqCst);
-                self.is_caps_armed.store(false, Ordering::SeqCst);
-            },
+    #[test]
+    fn every_bindable_keyboard_pair_requires_a_fresh_push_while_leader_is_held() {
+        use crate::models::{KeyEvent, KeyEventAction, PhysicalKeyboard};
+        use keycode::KeyMap;
 
-            KeyEvent::Press(Key(KeyMappingCode::ShiftLeft | KeyMappingCode::ShiftRight)) => {
-                self.is_shift_pressed.store(true, Ordering::SeqCst);
+        // Exercise the physical keyboard page and the separate Apple Fn/Globe key.
+        let keys: Vec<Key> = (0..=255)
+            .filter_map(|usage| KeyMap::from_usb_code(0x07, usage).ok()?.code)
+            .chain([Fn])
+            .filter_map(|code| {
+                ActivationKeys::parse(None, &code.to_string())
+                    .ok()
+                    .map(|keys| keys.push)
+            })
+            .collect();
+        assert!(keys.len() > 90);
+        for &push in &keys {
+            assert_native_key_round_trip(push);
+            for leader in std::iter::once(None)
+                .chain(keys.iter().copied().filter(|&key| key != push).map(Some))
+            {
+                let binding = ActivationKeys { leader, push };
+                let mut input = PhysicalKeyboard::default();
+                input.set_activation_keys(binding);
+                let mut send = |event, repeat| {
+                    let caps = (event == KeyEvent::Press(Key(CapsLock))).then_some(false);
+                    let (action, event) = input.capture(event, repeat, caps);
+                    let activated = event.is_some_and(|event| event.activates_chord_mode());
+                    (action, activated)
+                };
+                if let Some(leader) = leader {
+                    assert!(!send(KeyEvent::Press(push), false).1, "{binding:?}");
+                    assert!(!send(KeyEvent::Press(leader), false).1, "{binding:?}");
+                    assert!(!send(KeyEvent::Press(push), true).1, "{binding:?}");
+                    assert!(!send(KeyEvent::Release(push), false).1, "{binding:?}");
+                    assert!(!send(KeyEvent::Release(leader), false).1, "{binding:?}");
+                    assert!(!send(KeyEvent::Press(push), false).1, "{binding:?}");
+                    send(KeyEvent::Release(push), false);
+                    send(KeyEvent::Press(leader), false);
+                }
+                assert_eq!(
+                    send(KeyEvent::Press(push), false),
+                    (KeyEventAction::Consume, true),
+                    "{binding:?}"
+                );
+                if let Some(leader) = leader {
+                    assert!(!send(KeyEvent::Release(leader), false).1, "{binding:?}");
+                }
+                assert_eq!(
+                    send(KeyEvent::Press(push), true),
+                    (KeyEventAction::Consume, false),
+                    "{binding:?}"
+                );
+                assert_eq!(
+                    send(KeyEvent::Release(push), false),
+                    (KeyEventAction::Consume, false),
+                    "{binding:?}"
+                );
+                assert!(!input.active(), "{binding:?}");
             }
-            KeyEvent::Release(Key(KeyMappingCode::ShiftLeft | KeyMappingCode::ShiftRight)) => {
-                self.is_shift_pressed.store(false, Ordering::SeqCst);
-            },
-            _ => ()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use KeyEventAction::{Consume, Forward};
+    use keycode::KeyMappingCode::{self, *};
+
+    fn keys(leader: Option<KeyMappingCode>, push: KeyMappingCode) -> ActivationKeys {
+        ActivationKeys {
+            leader: leader.map(Key),
+            push: Key(push),
+        }
+    }
+
+    impl PhysicalKeyboard {
+        fn down(&mut self, code: KeyMappingCode) -> (KeyEventAction, Option<CapturedKeyEvent>) {
+            let lock = (code == CapsLock && self.needs_caps_remap()).then_some(false);
+            self.capture(KeyEvent::Press(Key(code)), false, lock)
+        }
+        fn up(&mut self, code: KeyMappingCode) -> (KeyEventAction, Option<CapturedKeyEvent>) {
+            self.capture(KeyEvent::Release(Key(code)), false, None)
+        }
+        fn repeat(&mut self, code: KeyMappingCode) -> (KeyEventAction, Option<CapturedKeyEvent>) {
+            self.capture(KeyEvent::Press(Key(code)), true, None)
+        }
+    }
+
+    #[test]
+    fn remote_control_space_only_activates_the_default_binding_on_a_fresh_press() {
+        let mut state = PhysicalKeyboard::default();
+        let space = || KeyEvent::Press(Key(Space));
+        assert_eq!(state.capture(space(), false, None).0, Forward);
+        assert_eq!(
+            state
+                .capture_with_leader(space(), false, None, LeaderEvidence::ControlSpace)
+                .0,
+            Forward
+        );
+        state.up(Space);
+        assert_eq!(
+            state
+                .capture_with_leader(space(), true, None, LeaderEvidence::ControlSpace)
+                .0,
+            Forward
+        );
+        assert!(
+            state
+                .capture_with_leader(space(), false, None, LeaderEvidence::ControlSpace)
+                .1
+                .unwrap()
+                .activates_chord_mode()
+        );
+        assert!(state.up(Space).1.is_some());
+
+        for binding in [
+            keys(Some(ShiftLeft), Space),
+            keys(None, F13),
+            keys(Some(CapsLock), KeyZ),
+        ] {
+            state.set_activation_keys(binding);
+            assert_eq!(
+                state
+                    .capture_with_leader(space(), false, None, LeaderEvidence::ControlSpace)
+                    .0,
+                Forward
+            );
+            state.up(Space);
+        }
+        state.set_activation_keys(keys(Some(ControlRight), Space));
+        state.down(ControlRight);
+        assert!(
+            state
+                .capture_with_leader(space(), false, None, LeaderEvidence::ControlSpace)
+                .1
+                .unwrap()
+                .activates_chord_mode()
+        );
+    }
+
+    #[test]
+    fn a_blind_caps_push_cannot_rely_on_a_leader_whose_release_may_have_been_missed() {
+        let mut state = PhysicalKeyboard::default();
+        let caps = || KeyEvent::Press(Key(CapsLock));
+        state.set_activation_keys(keys(Some(KeyJ), CapsLock));
+        state.down(KeyJ);
+        let blind =
+            state.capture_with_leader(caps(), false, Some(false), LeaderEvidence::BlindCaps);
+        assert!(!blind.1.unwrap().activates_chord_mode());
+        state.up(CapsLock);
+        state.set_activation_keys(keys(None, CapsLock));
+        let blind =
+            state.capture_with_leader(caps(), false, Some(false), LeaderEvidence::BlindCaps);
+        assert!(blind.1.unwrap().activates_chord_mode());
+    }
+
+    #[test]
+    fn default_activation_is_frozen_on_down_and_caps_on_only_turns_off() {
+        let mut state = PhysicalKeyboard::default();
+        state.capture(KeyEvent::Press(Key(CapsLock)), false, Some(true));
+        assert!(!state.wants_fallback_space());
+        assert_eq!(state.down(Space).0, Forward);
+        state.up(Space);
+        state.up(CapsLock);
+
+        assert_eq!(state.down(CapsLock).0, Consume);
+        assert!(state.wants_fallback_space());
+        let captured = state.down(Space).1.unwrap();
+        assert_eq!(state.up(CapsLock).0, Consume);
+        assert!(captured.activates_chord_mode());
+        assert_eq!(captured.activation_keys, ActivationKeys::default());
+        assert!(!state.wants_fallback_space());
+        assert_eq!(state.down(KeyC).0, Consume);
+        assert_eq!(state.up(Space).0, Consume);
+        assert_eq!(state.up(KeyC).0, Consume);
+        assert_eq!(state.down(KeyD).0, Forward);
+    }
+
+    #[test]
+    fn push_before_leader_and_repeats_never_reinterpret_the_original_down() {
+        for (leader, push) in [(CapsLock, Space), (ShiftRight, KeyJ), (KeyK, AltRight)] {
+            let mut state = PhysicalKeyboard::default();
+            state.set_activation_keys(keys(Some(leader), push));
+            assert_eq!(state.down(push).0, Forward);
+            state.down(leader);
+            for press in [state.repeat(push), state.down(push)] {
+                assert_eq!(press.0, Forward);
+                assert!(press.1.is_none());
+            }
+            assert_eq!(state.up(push).0, Forward);
+            assert!(state.down(push).1.unwrap().activates_chord_mode());
+            let repeated = state.repeat(push);
+            assert_eq!(repeated.0, Consume);
+            assert!(repeated.1.is_none());
+        }
+    }
+
+    #[test]
+    fn side_specific_modifiers_and_forwarded_releases_follow_the_physical_down() {
+        let mut state = PhysicalKeyboard::default();
+        let binding = keys(Some(ControlRight), ShiftLeft);
+        state.set_activation_keys(binding);
+        state.down(ControlLeft);
+        assert_eq!(state.down(ShiftLeft).0, Forward);
+        state.up(ShiftLeft);
+        state.down(ControlRight);
+        assert_eq!(state.down(ShiftRight).0, Forward);
+        let activation = state.down(ShiftLeft).1.unwrap();
+        assert!(activation.activates_chord_mode());
+        for key in [ControlLeft, ControlRight, ShiftLeft, ShiftRight] {
+            assert!(activation.held_modifiers.contains(&Key(key)));
+        }
+        for key in [ShiftRight, ControlRight, ControlLeft] {
+            let release = state.up(key);
+            assert_eq!(release.0, Forward);
+            assert_eq!(release.1.unwrap().activation_keys, binding);
+        }
+        assert_eq!(state.up(ShiftLeft).0, Consume);
+    }
+
+    #[test]
+    fn rebind_during_hold_keeps_the_original_push_and_next_gesture_uses_new_keys() {
+        let mut state = PhysicalKeyboard::default();
+        let first = keys(Some(KeyD), KeyF);
+        let next = keys(None, F13);
+        state.set_activation_keys(first);
+        assert_eq!(state.down(KeyD).0, Forward);
+        let activation = state.down(KeyF).1.unwrap();
+        state.set_activation_keys(next);
+        let ordinary = state.down(F13).1.unwrap();
+        assert_eq!(ordinary.activation_keys, first);
+        assert!(!ordinary.activates_chord_mode());
+        state.up(F13);
+        assert_eq!(state.up(KeyD).0, Forward);
+        let first_release = state.up(KeyF).1.unwrap();
+        assert_eq!(first_release.activation_keys, first);
+        let second = state.down(F13).1.unwrap();
+        assert_eq!(second.activation_keys, next);
+        assert!(second.activates_chord_mode());
+        state.processed(&first_release, false, false);
+        assert!(state.active());
+        assert_ne!(activation.gesture, second.gesture);
+    }
+
+    #[test]
+    fn leaderless_push_requires_a_fresh_down_after_ownership_reset() {
+        for push in [F13, KeyZ, ControlLeft, Space, CapsLock] {
+            let mut state = PhysicalKeyboard::default();
+            state.set_activation_keys(keys(None, push));
+            for _ in 0..2 {
+                state.reset();
+                assert_eq!(state.repeat(push).0, Forward);
+                assert_eq!(state.up(push).0, Forward);
+                assert!(state.down(push).1.unwrap().activates_chord_mode());
+                assert!(state.repeat(push).1.is_none());
+                assert_eq!(state.up(push).0, Consume);
+            }
+        }
+    }
+
+    #[test]
+    fn caps_mapping_and_fallback_follow_current_gesture_until_release() {
+        let mut state = PhysicalKeyboard::default();
+        let f13 = keys(None, F13);
+        assert!(state.needs_caps_remap());
+        state.down(CapsLock);
+        state.down(Space);
+        state.set_activation_keys(f13);
+        assert!(state.needs_caps_remap());
+        assert!(state.caps_change_deferred());
+        state.up(Space);
+        assert!(!state.wants_fallback_space());
+        assert!(state.needs_caps_remap(), "wait for the remapped Caps up");
+        state.up(CapsLock);
+        assert!(!state.needs_caps_remap());
+        assert!(!state.caps_change_deferred());
+        assert_eq!(state.down(CapsLock).0, Forward);
+        assert_eq!(state.down(Space).0, Forward);
+        state.up(CapsLock);
+        state.up(Space);
+
+        state.down(F13);
+        state.set_activation_keys(keys(Some(KeyJ), CapsLock));
+        assert!(!state.needs_caps_remap());
+        state.up(F13);
+        assert!(state.needs_caps_remap());
+    }
+
+    #[test]
+    fn quote_edits_pin_the_binding_across_push_up_until_controller_decides() {
+        for edit in [Quote, Backspace, Equal, Tab, Digit2] {
+            let mut state = PhysicalKeyboard::default();
+            let original = keys(None, F13);
+            state.set_activation_keys(original);
+            state.down(F13);
+            let opening = state.down(edit).1.unwrap();
+            state.up(F13);
+            state.set_activation_keys(keys(None, F14));
+            state.processed(&opening, true, true);
+            assert!(state.active());
+            assert!(!state.down(F14).1.unwrap().activates_chord_mode());
+            assert_eq!(state.down(F13).1.unwrap().activation_keys, original);
+            state.up(F13);
+            assert!(!state.active());
+        }
+    }
+
+    #[test]
+    fn queue_overflow_cancels_the_partial_gesture_without_losing_key_up_pairing() {
+        let mut state = PhysicalKeyboard::default();
+        state.set_activation_keys(keys(None, F13));
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let pending = state.down(F13).1.unwrap();
+        state.enqueue(&tx, pending);
+        let extra = state.down(KeyJ).1.unwrap();
+        state.enqueue(&tx, extra);
+        assert!(!state.active());
+        assert!(state.recover_queue(&rx));
+        assert!(rx.try_recv().is_err());
+        assert_eq!(state.repeat(F13).0, Consume);
+        assert_eq!(state.up(F13).0, Consume);
+        assert_eq!(state.up(KeyJ).0, Consume);
+        assert!(state.down(F13).1.unwrap().activates_chord_mode());
     }
 }

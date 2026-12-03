@@ -2,7 +2,7 @@
 use super::{NativeSurfaceRect, PanelExtent};
 use crate::app::AppHandleExt;
 use crate::app::chord_mode_manager::{ChordInputManager, ChordModePanel};
-use crate::models::{Key, KeyEvent};
+use crate::models::{ActivationKeys, Key, KeyEvent};
 use crate::state::{
     ChordInputObservable, ChordInputState, ChordPanelObservable, ChordPanelState, Observable,
 };
@@ -71,16 +71,25 @@ impl ChordModeManager {
         self.input_manager.handle_key_event(key_event)
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn instant_mode_modifier(&self) -> crate::models::InstantModeModifier {
+        self.input_manager.instant_mode_modifier()
+    }
+
+    pub fn activation_keys(&self) -> ActivationKeys {
+        self.input_manager.activation_keys()
+    }
+
     pub fn is_inserting(&self) -> bool {
         self.input_manager.is_inserting()
     }
 
-    pub fn handle_insert_key_event(&self, key_event: &KeyEvent) -> Result<()> {
+    pub fn handle_insert_key_event(&self, key_event: &KeyEvent) -> Result<bool> {
         self.input_manager.handle_insert_key_event(key_event)
     }
 
-    pub fn finish_insert(&self) -> Result<()> {
-        self.input_manager.finish_insert()
+    pub fn finish_insert(&self, held_modifiers: &[Key]) -> Result<()> {
+        self.input_manager.finish_insert(held_modifiers)
     }
 
     pub fn execute_sequence(&self, sequence: &str) -> Result<()> {
@@ -109,13 +118,11 @@ impl ChordModeManager {
             .configure_meta_commands(hints, halt_loop_template)
     }
 
-    pub fn ensure_active(&self) -> Result<()> {
+    pub fn ensure_active(&self, activation: ActivationKeys, held_modifiers: &[Key]) -> Result<()> {
         log::debug!("Activating Chord Mode");
         let settings = self.handle.app_state().settings();
-        self.input_manager.begin(
-            crate::app::keyboard::AppKeyboard::held_modifier_keys(),
-            settings.instant_mode_modifier(),
-        );
+        self.input_manager
+            .begin(activation, held_modifiers, settings.instant_mode_modifier());
         let is_hint_panel_hidden = settings.is_hint_panel_hidden_by_default();
         // The panel only shows the chord. Whatever goes wrong with it, and however long
         // it takes to draw, Chord Mode is active and takes the next key.
@@ -126,9 +133,9 @@ impl ChordModeManager {
     }
 
     pub fn ensure_inactive(&self) -> Result<()> {
-        self.panel.ensure_hidden()?;
-        self.input_manager.reset();
-        Ok(())
+        let hidden = self.panel.ensure_hidden();
+        self.input_manager.reset()?;
+        hidden.map(|_| ())
     }
 
     fn toggle_panel(&self) -> Result<()> {

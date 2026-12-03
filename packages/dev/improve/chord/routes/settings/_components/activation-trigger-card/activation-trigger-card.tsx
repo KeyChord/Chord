@@ -17,34 +17,138 @@ import {
   instantModeModifierLabel,
 } from "@chord/dev.improve.chord.lib.state/instant-mode-modifier";
 import type { InstantModeModifier } from "@chord/dev.improve.chord.lib.typeshare";
-import { ShortcutKeys } from "@chord/dev.improve.chord.routes.settings._components.shortcut-keys";
+import { ActivationShortcutKeys } from "@chord/dev.improve.chord.routes.settings._components.shortcut-keys";
+import {
+  ACTIVATION_KEY_GROUPS,
+  DEFAULT_ACTIVATION_KEYS,
+  activationKeyName,
+  activationKeysLabel,
+  availableInstantModeKey,
+  isPrintableActivationKey,
+  type ActivationKeys,
+} from "@chord/dev.improve.chord.lib.state/activation-keys";
 import { TriangleAlert } from "lucide-react";
 
 export function ActivationTriggerCard() {
+  const settings = useSettingsState().data;
+  const current = settings?.activationKeys ?? DEFAULT_ACTIVATION_KEYS;
+  const save = useMutation({
+    mutationFn: ({ leader, push }: ActivationKeys) =>
+      taurpc.setActivationKeys(leader ?? null, push),
+  });
+  const shown = save.isPending ? save.variables : current;
+  const leader = shown.leader && activationKeyName(shown.leader);
+  const push = activationKeyName(shown.push);
   return (
     <Card size="sm">
       <CardHeader>
         <CardTitle>Keyboard Shortcuts</CardTitle>
-        <CardDescription>Start a chord from anywhere on your Mac.</CardDescription>
+        <CardDescription>Start a chord from anywhere on your computer.</CardDescription>
       </CardHeader>
       <CardContent className="preference-group">
         <div className="preference-row">
           <div className="min-w-0">
             <p className="preference-label">Start a chord</p>
             <p className="preference-description">
-              Press caps lock and space together, and keep holding space while you type.
+              {leader ? (
+                <>
+                  Hold {leader}, then press {push}. You can now release {leader}.{" "}
+                </>
+              ) : (
+                <>Press {push}. </>
+              )}
+              Keep holding {push} while you type the chord, then release it to run.
             </p>
           </div>
           <div className="shrink-0">
-            <ShortcutKeys shortcut="capsLock+space" />
+            <ActivationShortcutKeys label={activationKeysLabel(shown)} />
           </div>
         </div>
-        <ControlSpaceRow />
-        <InstantModeKeyRow />
+        <ActivationKeyRow
+          roleName="leader"
+          keys={shown}
+          disabled={!settings || save.isPending}
+          onChange={(value) => save.mutate({ leader: value || null, push: shown.push })}
+        >
+          Hold before pressing Push. Choose None to use Push alone.
+          {shown.leader &&
+            shown.leader !== "CapsLock" &&
+            (isPrintableActivationKey(shown.leader) ? (
+              <> Pressing {leader} can type into the focused app as you start a chord.</>
+            ) : (
+              <> The focused app also receives {leader}.</>
+            ))}
+        </ActivationKeyRow>
+        <ActivationKeyRow
+          roleName="push"
+          keys={shown}
+          disabled={!settings || save.isPending}
+          onChange={(push) => save.mutate({ leader: shown.leader, push })}
+        >
+          Hold throughout the chord. Releasing this key runs it.
+          {!shown.leader && <> Chord reserves {push} while Leader is set to None.</>}
+        </ActivationKeyRow>
+        {save.isError && (
+          <p role="alert" className="preference-description">
+            Couldn’t save the activation keys.
+          </p>
+        )}
+        {shown.leader === DEFAULT_ACTIVATION_KEYS.leader &&
+          shown.push === DEFAULT_ACTIVATION_KEYS.push && <ControlSpaceRow />}
+        <InstantModeKeyRow activation={shown} />
         <TypingSoundsRow />
-        <VoiceOverWarning />
+        {desktopPlatform === "macos" &&
+          (current.leader === "CapsLock" || current.push === "CapsLock") && <VoiceOverWarning />}
       </CardContent>
     </Card>
+  );
+}
+
+function ActivationKeyRow({
+  roleName,
+  keys,
+  disabled,
+  onChange,
+  children,
+}: {
+  roleName: "leader" | "push";
+  keys: ActivationKeys;
+  disabled: boolean;
+  onChange: (value: string) => void;
+  children: React.ReactNode;
+}) {
+  const isLeader = roleName === "leader";
+  const other = isLeader ? keys.push : keys.leader;
+  return (
+    <div className="preference-row">
+      <div className="min-w-0 flex-1">
+        <Label htmlFor={roleName} className="preference-label">
+          {isLeader ? "Leader key" : "Push key"}
+        </Label>
+        <p id={roleName + "-description"} className="preference-description">
+          {children}
+        </p>
+      </div>
+      <select
+        id={roleName}
+        className="mac-popup"
+        aria-describedby={roleName + "-description"}
+        value={keys[roleName] ?? ""}
+        disabled={disabled}
+        onChange={(event) => onChange(event.currentTarget.value)}
+      >
+        {isLeader && <option value="">None</option>}
+        {ACTIVATION_KEY_GROUPS.map(({ label, codes }) => (
+          <optgroup key={label} label={label}>
+            {codes.map((code) => (
+              <option key={code} value={code} disabled={other === code}>
+                {activationKeyName(code)}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+    </div>
   );
 }
 
@@ -54,13 +158,14 @@ const instantModeKeyOptions = INSTANT_MODE_MODIFIERS.map((modifier) => ({
 }));
 
 /** Saves on change, like a native preference; it applies from the next chord. */
-function InstantModeKeyRow() {
+function InstantModeKeyRow({ activation }: { activation: ActivationKeys }) {
   const current = useSettingsState().data?.instantModeModifier;
   const save = useMutation({
     mutationFn: (modifier: InstantModeModifier) => taurpc.setInstantModeModifier(modifier),
   });
   if (current === undefined) return null;
   const shown = save.isPending && save.variables ? save.variables : current;
+  const key = availableInstantModeKey(shown, activation);
 
   return (
     <div className="preference-row">
@@ -69,8 +174,14 @@ function InstantModeKeyRow() {
           Instant Mode key
         </Label>
         <p id="instant-mode-key-description" className="preference-description">
-          After a global prefix such as <kbd className="font-mono">-</kbd>, hold this key and every key you press runs
-          at once. Release it to type several keys, then press it again to run them.
+          {key ? (
+            <>
+              After a global prefix, hold {key} and every key you press runs at once. Release it to
+              type several keys, then press it again to run them.
+            </>
+          ) : (
+            "Both sides of this modifier start chords. Choose another modifier to use Instant Mode."
+          )}
         </p>
       </div>
       <Select
@@ -99,8 +210,8 @@ function ControlSpaceRow() {
           Control + Space activation
         </Label>
         <p id="control-space-description" className="preference-description">
-          Also start a chord with Control + Space. To use the Caps key in Jump Desktop,
-          map Caps Lock to Control in the iPad’s Hardware Keyboard settings.
+          Also start a chord with Control + Space. To use the Caps key in Jump Desktop, map Caps
+          Lock to Control in the iPad’s Hardware Keyboard settings.
         </p>
         {save.isError && (
           <p role="alert" className="text-xs text-destructive">
@@ -112,7 +223,7 @@ function ControlSpaceRow() {
         id="control-space"
         aria-label="Control + Space activation"
         aria-describedby="control-space-description"
-        checked={save.isPending ? save.variables ?? enabled : enabled}
+        checked={save.isPending ? (save.variables ?? enabled) : enabled}
         disabled={save.isPending}
         onCheckedChange={(checked) => save.mutate(checked)}
       />
@@ -145,7 +256,7 @@ function TypingSoundsRow() {
         id="typing-sounds"
         aria-label="Typing sounds"
         aria-describedby="typing-sounds-description"
-        checked={save.isPending ? save.variables ?? enabled : enabled}
+        checked={save.isPending ? (save.variables ?? enabled) : enabled}
         disabled={save.isPending}
         onCheckedChange={(checked) => save.mutate(checked)}
       />

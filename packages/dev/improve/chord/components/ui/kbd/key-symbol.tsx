@@ -69,6 +69,11 @@ export function CapsSpaceGlyph() {
   );
 }
 
+/** The default activation pair has a dedicated symbol in the Chord Symbols font. */
+export function ActivationKeyLabel({ label }: { label: string }) {
+  return label === CAPS_SPACE_LABEL ? <CapsSpaceGlyph /> : label;
+}
+
 /** What a keycap shows for `label`: the key's icon if it has one, otherwise the label as text. */
 export function KeyLabel({ label }: { label: string }) {
   const symbol = KEY_SYMBOLS.get(label);

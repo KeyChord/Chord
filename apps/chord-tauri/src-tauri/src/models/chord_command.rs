@@ -247,7 +247,7 @@ pub fn typed_quote_count(input: &[Key]) -> usize {
 pub enum ChordCommand {
     Pending,
     /// The input ends with an open quote, so keys are typed into the text at index
-    /// `quote` of the insert-mode quotes until Caps+Space closes it.
+    /// `quote` of the insert-mode quotes until the activation gesture closes it.
     Insert {
         quote: usize,
     },

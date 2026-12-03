@@ -1,12 +1,12 @@
 use super::{DesktopProcess, KeyFilter, Ready, executable_name, installed_app, running};
-use crate::models::{Key, KeyEvent};
+use crate::models::{ActivationKeys, Key, KeyEvent};
 use anyhow::{Context, Result, ensure};
-use evdev::{Device, EventType, InputEvent, KeyCode, uinput::VirtualDevice};
+use evdev::{AttributeSetRef, Device, EventType, InputEvent, KeyCode, uinput::VirtualDevice};
 use keycode::{KeyMap, KeyMapping, KeyMappingCode};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::xkb::{ConnectionExt as _, Group};
 use x11rb::protocol::xproto::{self, AtomEnum, ConnectionExt as _, ModMask};
@@ -33,7 +33,239 @@ fn keyboard(device: &Device) -> bool {
     device.name() != Some(VIRTUAL_DEVICE)
         && device
             .supported_keys()
-            .is_some_and(|keys| keys.contains(KeyCode::KEY_A) && keys.contains(KeyCode::KEY_SPACE))
+            .is_some_and(|keys| keyboard_capabilities(keys, device.supported_events()))
+}
+
+fn keyboard_capabilities(
+    keys: &AttributeSetRef<KeyCode>,
+    events: &AttributeSetRef<EventType>,
+) -> bool {
+    // Preserve the full-keyboard detection used for existing composite keyboards.
+    if keys.contains(KeyCode::KEY_A) && keys.contains(KeyCode::KEY_SPACE) {
+        return true;
+    }
+    // Grabbing a pointer, touchscreen or switch would lose its non-key events on
+    // our key-only virtual device. BTN_* codes occupy three evdev ranges.
+    if [EventType::RELATIVE, EventType::ABSOLUTE, EventType::SWITCH]
+        .into_iter()
+        .any(|event| events.contains(event))
+        || keys
+            .iter()
+            .any(|key| matches!(key.0, 0x100..=0x15f | 0x220..=0x223 | 0x2c0..=0x2ff))
+    {
+        return false;
+    }
+    keys.iter()
+        .filter_map(|key| key_from_evdev(key.0))
+        .any(|key| ActivationKeys::parse(None, &key.to_string()).is_ok())
+}
+
+#[cfg(test)]
+mod keyboard_tests {
+    use super::*;
+    use evdev::AttributeSet;
+
+    fn accepts(codes: &[KeyCode], events: &[EventType]) -> bool {
+        let keys: AttributeSet<_> = codes.iter().collect();
+        let events: AttributeSet<_> = events.iter().collect();
+        keyboard_capabilities(&keys, &events)
+    }
+
+    #[test]
+    fn recognizes_full_keyboards_single_function_keys_and_keypads() {
+        for keys in [
+            &[KeyCode::KEY_A, KeyCode::KEY_SPACE][..],
+            &[KeyCode::KEY_F13],
+            &[KeyCode::KEY_KP1, KeyCode::KEY_KPENTER],
+        ] {
+            assert!(accepts(keys, &[EventType::KEY]));
+        }
+    }
+
+    #[test]
+    fn retains_full_keyboards_with_additional_capabilities() {
+        assert!(accepts(
+            &[KeyCode::KEY_A, KeyCode::KEY_SPACE, KeyCode::BTN_0],
+            &[EventType::KEY, EventType::SWITCH],
+        ));
+    }
+
+    #[test]
+    fn excludes_pointers_touchscreens_buttons_and_power_only_devices() {
+        for event in [EventType::RELATIVE, EventType::ABSOLUTE, EventType::SWITCH] {
+            assert!(!accepts(&[KeyCode::KEY_F13], &[EventType::KEY, event]));
+        }
+        for button in [
+            KeyCode::BTN_LEFT,
+            KeyCode::BTN_TOUCH,
+            KeyCode::BTN_DPAD_UP,
+            KeyCode::BTN_TRIGGER_HAPPY1,
+        ] {
+            assert!(!accepts(&[KeyCode::KEY_F13, button], &[EventType::KEY]));
+        }
+        assert!(!accepts(&[KeyCode::KEY_POWER], &[EventType::KEY]));
+    }
+
+    fn timed_key(micros: i64, key: KeyCode, value: i32) -> InputEvent {
+        let mut raw = *InputEvent::new(EventType::KEY.0, key.0, value).as_ref();
+        raw.time.tv_usec = micros as _;
+        raw.into()
+    }
+
+    #[derive(Default)]
+    struct TestDevice {
+        input: Vec<InputEvent>,
+        forwarded: Vec<InputEvent>,
+        disconnected: bool,
+    }
+
+    fn poll(
+        devices: &mut BTreeMap<PathBuf, KeyStream<TestDevice>>,
+        micros: u64,
+        filter: &mut dyn FnMut(KeyEvent, bool) -> bool,
+    ) -> Result<()> {
+        poll_keys(
+            devices,
+            SystemTime::UNIX_EPOCH + Duration::from_micros(micros),
+            |device, pending| {
+                ensure!(!device.disconnected, "device removed");
+                pending.extend(device.input.drain(..));
+                Ok(())
+            },
+            filter,
+            |device, event| {
+                device.forwarded.push(event);
+                Ok(())
+            },
+        )
+    }
+
+    #[test]
+    fn leader_state_at_each_push_is_independent_of_device_enumeration() {
+        for (leader, keypad) in [("a", "b"), ("b", "a")] {
+            let leader = PathBuf::from(leader);
+            let keypad = PathBuf::from(keypad);
+            let leader_input = vec![
+                timed_key(2, KeyCode::KEY_A, 1),
+                timed_key(5, KeyCode::KEY_A, 0),
+            ];
+            let keypad_input = vec![
+                timed_key(1, KeyCode::KEY_F13, 1),
+                timed_key(1, KeyCode::KEY_F13, 0),
+                timed_key(3, KeyCode::KEY_F13, 1),
+                timed_key(4, KeyCode::KEY_F13, 0),
+                timed_key(6, KeyCode::KEY_F13, 1),
+            ];
+            let mut devices = BTreeMap::from([
+                (
+                    leader.clone(),
+                    KeyStream::new(TestDevice {
+                        input: leader_input.clone(),
+                        ..Default::default()
+                    }),
+                ),
+                (
+                    keypad.clone(),
+                    KeyStream::new(TestDevice {
+                        input: keypad_input.clone(),
+                        ..Default::default()
+                    }),
+                ),
+            ]);
+            let mut held = false;
+            let mut taken = false;
+            let mut activations = Vec::new();
+            poll(&mut devices, 10, &mut |event, _| {
+                match event {
+                    KeyEvent::Press(Key(KeyMappingCode::KeyA)) => held = true,
+                    KeyEvent::Release(Key(KeyMappingCode::KeyA)) => held = false,
+                    KeyEvent::Press(Key(KeyMappingCode::F13)) => {
+                        activations.push(held);
+                        taken = held;
+                        return taken;
+                    }
+                    KeyEvent::Release(Key(KeyMappingCode::F13)) => return taken,
+                    _ => unreachable!(),
+                }
+                false
+            })
+            .unwrap();
+            assert_eq!(activations, [false, true, false]);
+            assert_eq!(devices[&leader].device.forwarded, leader_input);
+            assert_eq!(
+                devices[&keypad].device.forwarded,
+                [keypad_input[0], keypad_input[1], keypad_input[4]]
+            );
+        }
+    }
+
+    #[test]
+    fn keys_arriving_during_a_poll_wait_until_every_device_is_read_again() {
+        let a = PathBuf::from("a");
+        let b = PathBuf::from("b");
+        let mut devices = BTreeMap::from([
+            (a.clone(), KeyStream::new(TestDevice::default())),
+            (
+                b,
+                KeyStream::new(TestDevice {
+                    input: vec![timed_key(12, KeyCode::KEY_F13, 1)],
+                    ..Default::default()
+                }),
+            ),
+        ]);
+        poll(&mut devices, 10, &mut |_, _| {
+            panic!("event crossed the poll cutoff")
+        })
+        .unwrap();
+        devices
+            .get_mut(&a)
+            .unwrap()
+            .device
+            .input
+            .push(timed_key(11, KeyCode::KEY_A, 1));
+        let mut order = Vec::new();
+        poll(&mut devices, 20, &mut |event, _| {
+            order.push(event);
+            false
+        })
+        .unwrap();
+        assert_eq!(
+            order,
+            [
+                KeyEvent::Press(Key(KeyMappingCode::KeyA)),
+                KeyEvent::Press(Key(KeyMappingCode::F13))
+            ]
+        );
+    }
+
+    #[test]
+    fn disconnected_leader_aborts_the_batch_before_a_push_can_activate_or_submit() {
+        let mut devices = BTreeMap::from([
+            (
+                PathBuf::from("a-keypad"),
+                KeyStream::new(TestDevice {
+                    input: vec![
+                        timed_key(1, KeyCode::KEY_F13, 1),
+                        timed_key(2, KeyCode::KEY_F13, 0),
+                    ],
+                    ..Default::default()
+                }),
+            ),
+            (
+                PathBuf::from("z-leader"),
+                KeyStream::new(TestDevice {
+                    disconnected: true,
+                    ..Default::default()
+                }),
+            ),
+        ]);
+        assert!(
+            poll(&mut devices, 10, &mut |_, _| panic!(
+                "disconnected batch was dispatched"
+            ))
+            .is_err()
+        );
+    }
 }
 
 pub fn input_available() -> bool {
@@ -70,46 +302,105 @@ impl Keyboard {
         })
     }
 
-    fn sync(&mut self, active: bool, filter: &mut KeyFilter) -> Result<()> {
-        if !self.grabbed {
-            // Let an in-progress keypress finish on the physical device before
-            // redirecting its future events to the virtual keyboard.
-            if active && self.input.get_key_state()?.iter().next().is_none() {
-                self.input.grab()?;
-                self.grabbed = true;
-                while self.input.fetch_events().is_ok() {}
-            } else {
+    fn read_keys(
+        &mut self,
+        active: bool,
+        cutoff: SystemTime,
+        pending: &mut VecDeque<InputEvent>,
+    ) -> Result<()> {
+        // Wait for the physical keyboard to be idle. Discard its pre-grab
+        // history: those events already reached the foreground application.
+        let grabbed_at = if !self.grabbed {
+            if !active || self.input.get_key_state()?.iter().next().is_some() {
+                return Ok(());
+            }
+            let now = SystemTime::now();
+            self.input.grab()?;
+            self.grabbed = true;
+            Some(now)
+        } else {
+            None
+        };
+        loop {
+            match self.input.fetch_events() {
+                Ok(events) => pending.extend(events.filter(|event| {
+                    event.event_type() == EventType::KEY
+                        && grabbed_at.is_none_or(|time| event.timestamp() >= time)
+                })),
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
+                Err(error) => return Err(error.into()),
+            }
+            if pending
+                .back()
+                .is_some_and(|event| event.timestamp() > cutoff)
+            {
                 return Ok(());
             }
         }
-        let events = match self.input.fetch_events() {
-            Ok(events) => events,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
-            Err(error) => return Err(error.into()),
-        };
-        let mut forwarded = Vec::new();
-        for event in events {
-            if event.event_type() != EventType::KEY {
-                continue;
-            }
+    }
+}
+
+struct KeyStream<D> {
+    device: D,
+    pending: VecDeque<InputEvent>,
+    ready: usize,
+}
+
+impl<D> KeyStream<D> {
+    fn new(device: D) -> Self {
+        Self {
+            device,
+            pending: VecDeque::new(),
+            ready: 0,
+        }
+    }
+}
+
+/// Read every source before routing any key. A failed read invalidates the
+/// batch: a missing keyboard can no longer report the release of its Leader.
+fn poll_keys<D>(
+    devices: &mut BTreeMap<PathBuf, KeyStream<D>>,
+    cutoff: SystemTime,
+    mut read: impl FnMut(&mut D, &mut VecDeque<InputEvent>) -> Result<()>,
+    filter: &mut dyn FnMut(KeyEvent, bool) -> bool,
+    mut forward: impl FnMut(&mut D, InputEvent) -> Result<()>,
+) -> Result<()> {
+    for (path, stream) in devices.iter_mut() {
+        let previous = stream.pending.len();
+        read(&mut stream.device, &mut stream.pending)
+            .with_context(|| format!("reading {}", path.display()))?;
+        // Keys arriving during the reads may have an earlier counterpart on a
+        // keyboard already visited. Defer them until every source is read again.
+        // Already-buffered keys remain eligible even if the wall clock went back.
+        stream.ready = previous
+            + stream
+                .pending
+                .iter()
+                .skip(previous)
+                .take_while(|event| event.timestamp() <= cutoff)
+                .count();
+    }
+    // Merge stream heads instead of sorting all events: each keyboard's own
+    // order survives equal timestamps and clock adjustments. Paths break ties.
+    while let Some((_, stream)) = devices
+        .values_mut()
+        .filter(|stream| stream.ready != 0)
+        .filter_map(|stream| Some((stream.pending.front()?.timestamp(), stream)))
+        .min_by_key(|(time, _)| *time)
+    {
+        stream.ready -= 1;
+        if let Some(event) = stream.pending.pop_front() {
             let consumed = key_from_evdev(event.code()).is_some_and(|key| match event.value() {
-                0 => filter(KeyEvent::Release(key)),
-                1 | 2 => filter(KeyEvent::Press(key)),
+                0 => filter(KeyEvent::Release(key), false),
+                1 | 2 => filter(KeyEvent::Press(key), event.value() == 2),
                 _ => false,
             });
             if !consumed {
-                forwarded.push(InputEvent::new(
-                    EventType::KEY.0,
-                    event.code(),
-                    event.value(),
-                ));
+                forward(&mut stream.device, event)?;
             }
         }
-        if !forwarded.is_empty() {
-            self.output.emit(&forwarded)?;
-        }
-        Ok(())
     }
+    Ok(())
 }
 
 pub fn listen(
@@ -125,21 +416,21 @@ pub fn listen(
             .is_some(),
         "the X server does not support XTEST"
     );
-    let mut devices = HashMap::<PathBuf, Keyboard>::new();
+    let mut devices = BTreeMap::<PathBuf, KeyStream<Keyboard>>::new();
     let mut next_scan = Instant::now();
     let mut is_ready = false;
     while running(stop) {
         let active = owns_input();
         if !active {
             // Release physical devices while another Chord channel has the lease.
-            devices.retain(|_, device| !device.grabbed);
+            devices.retain(|_, stream| !stream.device.grabbed);
         }
         if Instant::now() >= next_scan {
             for (path, input) in evdev::enumerate() {
                 if keyboard(&input) && !devices.contains_key(&path) {
                     match Keyboard::new(input) {
                         Ok(device) => {
-                            devices.insert(path, device);
+                            devices.insert(path, KeyStream::new(device));
                         }
                         Err(error) => log::warn!("Could not monitor {}: {error:#}", path.display()),
                     }
@@ -152,13 +443,14 @@ pub fn listen(
             }
             next_scan = Instant::now() + Duration::from_secs(1);
         }
-        devices.retain(|path, device| match device.sync(active, filter.as_mut()) {
-            Ok(()) => true,
-            Err(error) => {
-                log::warn!("Stopped monitoring {}: {error:#}", path.display());
-                false
-            }
-        });
+        let cutoff = SystemTime::now();
+        poll_keys(
+            &mut devices,
+            cutoff,
+            |device, pending| device.read_keys(active, cutoff, pending),
+            filter.as_mut(),
+            |device, event| Ok(device.output.emit(&[event])?),
+        )?;
         std::thread::sleep(Duration::from_millis(2));
     }
     Ok(())

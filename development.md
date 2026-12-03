@@ -235,8 +235,14 @@ builds do not participate and must be quit or updated before running alongside d
 
 ### Caps key ownership
 
+The input listener samples the configured Leader on the initial Push down and queues
+that decision with the key event. A later Leader press or an auto-repeat cannot
+start a chord. With no Leader, the initial Push down starts it immediately. The
+chord keeps the bindings it started with until it ends, even if Settings changes
+in the meantime.
+
 macOS toggles Caps Lock in its HID filter, separately from the event stream that
-Chord's tap sees, so the two cannot be ordered. Instead, the input owner remaps
+Chord's tap sees, so the two cannot be ordered. When a binding uses Caps Lock, the input owner remaps
 the physical Caps key (usage `0x700000039`) to F20 (`0x70000006F`) in the
 system-wide `UserKeyMapping` (`app/keyboard/caps_remap.rs`). macOS then never
 toggles Caps Lock on its own. The key reaches the tap as F20, in order with Space,
@@ -273,7 +279,7 @@ it otherwise. That makes it a witness too: a Caps event that reaches the hotkey 
 Secure Input is off means the tap has stopped receiving events, and the tap is
 replaced.
 
-While such a blind Caps press is held, Space is registered as a hotkey as well, so
+With the default binding, while such a blind Caps press is held, Space is registered as a hotkey as well, so
 Caps+Space still starts Chord. macOS delivers hotkeys under Secure Input only for keys
 that type nothing, so the rest of the chord cannot arrive that way. For that chord, an
 invisible window of Chord's own takes the key focus without activating Chord
@@ -282,6 +288,10 @@ in front and gets the keyboard back when the chord ends. The keys Chord simulate
 meanwhile land in that window and are passed on to the app in front. The Hint Panel is
 a separate window and never takes the keyboard. A Space press the hotkey swallowed
 that turns out not to be Chord's is posted back to the app.
+
+Custom bindings normally require the event tap. A single Caps Lock Push can also
+arrive through its Carbon hotkey. With a custom Leader, the hotkey cannot confirm
+that Leader is still held, so Chord waits until the tap sees the keys again.
 
 Registering Space takes about half a millisecond after Caps goes down, so under Secure
 Input a Space that arrives sooner is typed. Fingers are never that fast one after the

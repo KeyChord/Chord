@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@chord/com.npmjs.tanstack__react-query";
+import type { ActivationKeys } from "@chord/dev.improve.chord.lib.state/activation-keys";
 import { InstantModeModifier } from "@chord/dev.improve.chord.lib.typeshare";
 import { ShortcutKeys } from "@chord/dev.improve.chord.routes.settings._components.shortcut-keys";
 
@@ -17,18 +18,26 @@ afterAll(() => {
 
 function render(
   instantModeModifier: InstantModeModifier,
-  typingSoundsEnabled = false,
-  controlSpaceEnabled = false,
+  {
+    typingSoundsEnabled = false,
+    activationKeys,
+    controlSpaceEnabled = false,
+  }: {
+    typingSoundsEnabled?: boolean;
+    activationKeys?: ActivationKeys;
+    controlSpaceEnabled?: boolean;
+  } = {},
 ) {
   const client = new QueryClient();
   client.setQueryData(["tauri-observable-states"], {
-    settings: { instantModeModifier, typingSoundsEnabled, controlSpaceEnabled },
+    settings: { instantModeModifier, typingSoundsEnabled, activationKeys, controlSpaceEnabled },
   });
+  client.setQueryData(["voice-over-uses-caps-lock"], true);
   return renderToString(
     <QueryClientProvider client={client}>
       <ActivationTriggerCard />
     </QueryClientProvider>,
-  );
+  ).replaceAll("<!-- -->", "");
 }
 
 test("the Instant Mode key can be any modifier and shows the saved one", () => {
@@ -43,7 +52,9 @@ test("the Instant Mode key can be any modifier and shows the saved one", () => {
 
 test("the typing sounds switch reflects the saved preference", () => {
   const switchMarkup = (enabled: boolean) =>
-    render(InstantModeModifier.Shift, enabled).match(/<input[^>]+aria-label="Typing sounds"[^>]+>/)?.[0];
+    render(InstantModeModifier.Shift, { typingSoundsEnabled: enabled }).match(
+      /<input[^>]+aria-label="Typing sounds"[^>]+>/,
+    )?.[0];
   const off = switchMarkup(false);
   expect(off).toContain('aria-label="Typing sounds"');
   expect(off).not.toContain(' checked=""');
@@ -53,7 +64,7 @@ test("the typing sounds switch reflects the saved preference", () => {
 test("Caps Lock and Space share one keycap at the start of a shortcut", () => {
   const activation = render(InstantModeModifier.Shift);
   expect(activation).toContain('class="caps-space-glyph"');
-  expect(activation.match(/<kbd/g)).toHaveLength(2); // Activation and the example prefix.
+  expect(activation.match(/<kbd/g)).toHaveLength(1);
 
   const shortcut = renderToString(<ShortcutKeys shortcut="caps_lock+spacebar 0 r" />);
   expect(shortcut).toContain('aria-label="Caps Lock + Space"');
@@ -64,11 +75,83 @@ test("Caps Lock and Space share one keycap at the start of a shortcut", () => {
 
 test("Control + Space activation is off until enabled", () => {
   const switchMarkup = (enabled: boolean) =>
-    render(InstantModeModifier.Shift, false, enabled).match(
+    render(InstantModeModifier.Shift, { controlSpaceEnabled: enabled }).match(
       /<input[^>]+aria-label="Control \+ Space activation"[^>]+>/,
     )?.[0];
   const off = switchMarkup(false);
   expect(off).toContain('role="switch"');
   expect(off).not.toContain(' checked=""');
   expect(switchMarkup(true)).toContain(' checked=""');
+});
+
+test("Control + Space is available only for the default Leader and Push pair", () => {
+  const switchFor = (activationKeys: ActivationKeys) =>
+    render(InstantModeModifier.Meta, { activationKeys, controlSpaceEnabled: true }).includes(
+      'aria-label="Control + Space activation"',
+    );
+
+  expect(switchFor({ leader: "CapsLock", push: "Space" })).toBe(true);
+  for (const keys of [
+    { leader: "CapsLock", push: "KeyJ" },
+    { leader: "ControlLeft", push: "Space" },
+    { leader: null, push: "Space" },
+  ]) {
+    expect(switchFor(keys)).toBe(false);
+  }
+});
+
+test("the labeled key selectors show saved physical codes and exclude the other role", () => {
+  const html = render(InstantModeModifier.Meta, {
+    activationKeys: { leader: "MetaRight", push: "KeyJ" },
+  });
+  const leader = html.match(/<select id="leader"[\s\S]*?<\/select>/)![0];
+  const push = html.match(/<select id="push"[\s\S]*?<\/select>/)![0];
+  expect(html).toMatch(/<label[^>]*for="leader"[^>]*>Leader key</);
+  expect(html).toMatch(/<label[^>]*for="push"[^>]*>Push key</);
+  expect(leader).toContain('value="MetaRight" selected="">Right Command');
+  expect(leader).toContain('value="KeyJ" disabled=""');
+  expect(push).toContain('value="KeyJ" selected="">J');
+  expect(push).toContain('value="MetaRight" disabled=""');
+  expect(push).not.toContain(">None<");
+  for (const code of ["Space", "CapsLock", "ShiftRight", "Digit0", "F19", "Fn", "NumpadEnter"]) {
+    expect(push).toContain('value="' + code + '"');
+  }
+  expect(push).not.toContain('value="F20"');
+  expect(html).toContain("Hold Right Command, then press J.");
+  expect(html).not.toContain("caps-space-glyph");
+  expect(html).not.toContain("Open VoiceOver Utility");
+});
+
+test("None is a persisted leader and keeps the Push badge and instructions singular", () => {
+  for (const keys of [{ leader: null, push: "F8" }, { push: "F8" }]) {
+    const html = render(InstantModeModifier.Meta, { activationKeys: keys });
+    expect(html).toContain('value="" selected="">None');
+    expect(html).toContain("Press F8. Keep holding F8 while you type");
+    expect(html).toMatch(/<kbd[^>]*title="F8"[^>]*>F8<\/kbd>/);
+    expect(html).not.toContain("caps-space-glyph");
+  }
+  expect(render(InstantModeModifier.Meta)).toContain("Open VoiceOver Utility");
+});
+
+test("settings explains which activation keys reach the focused app", () => {
+  const html = render(InstantModeModifier.Meta, {
+    activationKeys: { leader: "KeyJ", push: "Space" },
+  });
+  expect(html).toContain("Pressing J can type into the focused app as you start a chord.");
+  const single = render(InstantModeModifier.Meta, { activationKeys: { push: "Tab" } });
+  expect(single).toContain("Chord reserves Tab while Leader is set to None.");
+});
+
+test("Instant Mode names the available side when activation uses its modifier", () => {
+  const html = render(InstantModeModifier.Meta, {
+    activationKeys: { leader: "MetaRight", push: "KeyJ" },
+  });
+  expect(html).toContain("hold Left Command");
+  const both = render(InstantModeModifier.Shift, {
+    activationKeys: {
+      leader: "ShiftLeft",
+      push: "ShiftRight",
+    },
+  });
+  expect(both).toContain("Choose another modifier to use Instant Mode");
 });

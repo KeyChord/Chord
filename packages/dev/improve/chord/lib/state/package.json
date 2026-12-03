@@ -10,6 +10,7 @@
 		"#hint-panel": "./hint-panel.ts",
 		"#appearance": "./appearance.ts",
 		"#panel-preferences": "./panel-preferences.ts",
+		"#activation-keys": "./activation-keys.ts",
 		"#instant-mode-modifier": "./instant-mode-modifier.ts"
 	},
 	"exports": {
@@ -18,6 +19,7 @@
 		"./hint-panel": "./+hint-panel.ts",
 		"./appearance": "./+appearance.ts",
 		"./panel-preferences": "./+panel-preferences.ts",
+		"./activation-keys": "./+activation-keys.ts",
 		"./instant-mode-modifier": "./+instant-mode-modifier.ts"
 	},
 	"dependencies": {

@@ -306,7 +306,7 @@ impl AppUpdater {
         self.refresh_tray()
     }
 
-    fn refresh_tray(&self) -> Result<()> {
+    pub(crate) fn refresh_tray(&self) -> Result<()> {
         tray::refresh_menu(&self.handle, &self.state()?)?;
         Ok(())
     }

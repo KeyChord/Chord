@@ -3,15 +3,13 @@
 use crate::{
     instant_mode::{InstantInput, handle_instant_key_event},
     models::*,
+    session_keys::{QuoteChange, SessionKeys},
     state::ChordInputState,
 };
 use anyhow::Result;
 use keycode::KeyMappingCode;
 use parking_lot::Mutex;
-use std::{
-    collections::HashSet,
-    sync::atomic::{AtomicBool, AtomicU64, Ordering},
-};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum ChordEventTrigger {
@@ -35,6 +33,7 @@ impl Observable {
 }
 #[derive(Default)]
 struct Sequence {
+    keys: SessionKeys,
     macros: ChordMacros,
 }
 #[derive(Default)]
@@ -42,6 +41,12 @@ struct Handle {
     panel: Panel,
 }
 impl Handle {
+    fn settings(&self) -> &Self {
+        self
+    }
+    fn typing_sounds_enabled(&self) -> bool {
+        false
+    }
     fn app_state(&self) -> &Self {
         self
     }
@@ -58,10 +63,14 @@ impl Panel {
 }
 
 #[derive(Default)]
+struct SilentSound;
+impl SilentSound {
+    fn prepare(&self) {}
+}
+
+#[derive(Default)]
 struct ChordInputManager {
-    held_keys: Mutex<HashSet<Key>>,
-    carried_keys: Mutex<HashSet<Key>>,
-    instant_modifier: Mutex<InstantModeModifier>,
+    typing_sound: SilentSound,
     active_task_run: Mutex<Option<(ChordInputEvent, ())>>,
     observable: Observable,
     sequence: Mutex<Sequence>,
@@ -72,6 +81,7 @@ struct ChordInputManager {
 }
 
 impl ChordInputManager {
+    fn play_typing_sound(&self) {}
     fn end_active_task(&self) {
         self.active_task_run.lock().take();
     }
@@ -85,6 +95,18 @@ impl ChordInputManager {
     ) -> Result<()> {
         Ok(())
     }
+    fn resolve_dispatch(
+        &self,
+        _: &[Key],
+        _: &[String],
+        _: &[ChordEventTrigger],
+        _: Option<&ChordKeyboardEvent>,
+    ) -> Result<()> {
+        Ok(())
+    }
+    fn run_dispatch(&self, _: (), _: bool) -> Result<()> {
+        Ok(())
+    }
     fn execute_input(
         &self,
         keys: &[Key],
@@ -94,7 +116,10 @@ impl ChordInputManager {
         hold: bool,
     ) -> Result<()> {
         assert!(triggers.contains(&ChordEventTrigger::Input));
-        if matches!(event.code.as_str(), "ShiftLeft" | "ShiftRight") {
+        if !hold
+            && event.r#type == "keydown"
+            && matches!(event.code.as_str(), "ShiftLeft" | "ShiftRight")
+        {
             assert!(triggers.contains(&ChordEventTrigger::Keydown));
             assert!(triggers.contains(&ChordEventTrigger::Keypress));
         }
@@ -102,11 +127,15 @@ impl ChordInputManager {
         if self.fail_next.swap(false, Ordering::SeqCst) {
             return self.fail_input(keys, quotes, "No chord found".into());
         }
-        self.set_executed_event(ChordInputEvent {
+        let input = ChordInputEvent {
             input: keys.to_vec(),
             quotes: quotes.to_vec(),
             ..Default::default()
-        })
+        };
+        if hold {
+            *self.active_task_run.lock() = Some((input.clone(), ()));
+        }
+        self.set_executed_event(input)
     }
 }
 include!(concat!(env!("OUT_DIR"), "/manager.rs"));
@@ -118,7 +147,7 @@ fn shift_manager() -> ChordInputManager {
 }
 fn manager_with(modifier: InstantModeModifier) -> ChordInputManager {
     let manager = ChordInputManager::default();
-    manager.begin(vec![], modifier);
+    manager.begin(ActivationKeys::default(), &[], modifier);
     manager
 }
 fn keys(text: &str) -> Vec<Key> {
@@ -226,7 +255,11 @@ fn keyboard_entry_supports_shift_carried_in_and_both_near_simultaneous_orders() 
         assert_eq!(input(&manager).input, keys("-"));
     }
     let manager = shift_manager();
-    manager.begin(vec![Key(ShiftRight)], InstantModeModifier::Shift);
+    manager.begin(
+        ActivationKeys::default(),
+        &[Key(ShiftRight)],
+        InstantModeModifier::Shift,
+    );
     tap(&manager, Minus);
     tap(&manager, Semicolon);
     assert_eq!(ran(&manager), ["-;"]);
@@ -342,7 +375,7 @@ fn keyboard_entry_ignores_non_shift_modifiers_and_keeps_empty_suffix_inert() {
 fn keyboard_entry_defaults_to_the_platform_key_and_follows_the_chosen_one() {
     let unconfigured = ChordInputManager::default();
     assert_eq!(
-        *unconfigured.instant_modifier.lock(),
+        unconfigured.sequence.lock().keys.instant_modifier,
         InstantModeModifier::default()
     );
     use InstantModeModifier::*;
@@ -410,4 +443,285 @@ fn keyboard_entry_with_command_leaves_shift_to_its_blocks() {
     press(&manager, MetaLeft);
     tap(&manager, KeyC);
     assert_eq!(ran(&manager), ["-/", "-wb", "-c"]);
+}
+
+#[test]
+fn custom_push_release_submits_and_leader_presses_execute_and_repeat() {
+    // Both roles would otherwise change how the input is interpreted.
+    let manager = ChordInputManager::default();
+    let keys = ActivationKeys {
+        leader: Some(Key(Backspace)),
+        push: Key(ShiftRight),
+    };
+    manager.begin(keys, &[Key(ShiftRight)], InstantModeModifier::Shift);
+    release(&manager, Backspace);
+    text(&manager, "ab");
+    release(&manager, Space);
+    assert!(ran(&manager).is_empty());
+    press(&manager, Backspace);
+    press(&manager, Backspace);
+    assert_eq!(ran(&manager), ["ab"]);
+    assert!(manager.active_task_run.lock().is_some());
+    release(&manager, Backspace);
+    assert!(manager.active_task_run.lock().is_none());
+    tap(&manager, Backspace);
+    text(&manager, "cd");
+    release(&manager, ShiftRight);
+    assert_eq!(ran(&manager), ["ab", "ab", "cd"]);
+    let runs = manager.runs.lock();
+    assert!(runs[0].1 && !runs[0].2.shift_key);
+    assert!(!runs[2].1 && runs[2].2.code == "ShiftRight");
+}
+
+#[test]
+fn activation_modifiers_are_reserved_by_physical_side() {
+    let manager = ChordInputManager::default();
+    let keys = ActivationKeys {
+        leader: Some(Key(MetaRight)),
+        push: Key(ControlLeft),
+    };
+    manager.begin(
+        keys,
+        &[Key(MetaRight), Key(ControlLeft)],
+        InstantModeModifier::Meta,
+    );
+    text(&manager, "-w");
+    assert_eq!(input(&manager).instant_mode, None);
+    press(&manager, MetaLeft);
+    tap(&manager, KeyA);
+    assert_eq!(ran(&manager), ["-wa"]);
+    let runs = manager.runs.lock();
+    assert!(runs[0].2.meta_key && !runs[0].2.ctrl_key);
+}
+
+#[test]
+fn push_alone_can_start_successive_chords_with_an_ordinary_control_as_push() {
+    let manager = ChordInputManager::default();
+    for push in [Tab, Escape, Quote, KeyJ, ControlRight] {
+        let activation = ActivationKeys {
+            leader: None,
+            push: Key(push),
+        };
+        manager.begin(activation, &[], InstantModeModifier::Meta);
+        text(&manager, "a");
+        press(&manager, push); // OS repeat of the activation
+        press(&manager, CapsLock);
+        release(&manager, CapsLock);
+        release(&manager, Space);
+        assert_eq!(input(&manager).input, keys("a"));
+        assert!(!input(&manager).inserting);
+        release(&manager, push);
+        assert_eq!(
+            input(&manager).selected_input_event.unwrap().input,
+            keys("a")
+        );
+        manager.reset().unwrap();
+    }
+    assert_eq!(ran(&manager), ["a"; 5]);
+}
+
+#[derive(Clone, Copy, derive_more::Display, PartialEq, Debug, Default)]
+enum AppMode {
+    #[default]
+    Idle,
+    Chord,
+}
+
+#[derive(Default)]
+struct Controller {
+    mode: std::cell::Cell<AppMode>,
+    handle: ControllerHandle,
+}
+#[derive(Default)]
+struct ControllerHandle(ChordInputManager);
+impl ControllerHandle {
+    fn app_state(&self) -> &Self {
+        self
+    }
+    fn keyboard(&self) -> &Self {
+        self
+    }
+    fn on_normal_mode_started(&self, _: ActivationKeys) {}
+    fn chord_mode_manager(&self) -> &ChordInputManager {
+        &self.0
+    }
+}
+impl Controller {
+    fn app_mode(&self) -> AppMode {
+        self.mode.get()
+    }
+    fn set_chord_mode(&self, activation: ActivationKeys, held_modifiers: &[Key]) -> Result<()> {
+        self.mode.set(AppMode::Chord);
+        self.handle
+            .0
+            .begin(activation, held_modifiers, InstantModeModifier::Meta);
+        Ok(())
+    }
+    fn set_idle_mode(&self) -> Result<()> {
+        self.mode.set(AppMode::Idle);
+        self.handle.0.reset()
+    }
+    fn capture(
+        &self,
+        physical: &mut PhysicalKeyboard,
+        event: KeyEvent,
+        repeat: bool,
+    ) -> KeyEventAction {
+        let (action, input) = physical.capture(event, repeat, None);
+        if let Some(input) = input {
+            self.handle_key_event(&input).unwrap();
+            physical.processed(
+                &input,
+                self.app_mode() == AppMode::Chord,
+                self.handle.0.is_inserting(),
+            );
+        }
+        action
+    }
+
+    fn event(&self, event: KeyEvent, activation_keys: ActivationKeys, activates: bool) {
+        self.handle_key_event(&CapturedKeyEvent {
+            event,
+            activation_keys,
+            activates,
+            held_modifiers: vec![],
+            gesture: 1,
+            may_edit_quote: false,
+        })
+        .unwrap();
+    }
+}
+include!(concat!(env!("OUT_DIR"), "/controller.rs"));
+
+#[test]
+fn controller_pins_push_until_release_and_uses_the_next_activation_for_the_next_chord() {
+    use KeyEvent::{Press, Release};
+    let controller = Controller::default();
+    let first = ActivationKeys {
+        leader: None,
+        push: Key(F6),
+    };
+    let next = ActivationKeys {
+        leader: None,
+        push: Key(F7),
+    };
+
+    controller.event(Press(first.push), first, false);
+    assert_eq!(controller.app_mode(), AppMode::Idle);
+    controller.event(Press(first.push), first, true);
+    controller.event(Press(Key(KeyA)), next, false);
+    controller.event(Release(next.push), next, false);
+    assert_eq!(controller.app_mode(), AppMode::Chord);
+    controller.event(Release(first.push), next, false);
+    assert_eq!(controller.app_mode(), AppMode::Idle);
+
+    for key in [KeyB, KeyC] {
+        controller.event(Press(next.push), next, true);
+        controller.event(Press(Key(key)), next, false);
+        controller.event(Release(next.push), next, false);
+        assert_eq!(controller.app_mode(), AppMode::Idle);
+    }
+    assert_eq!(ran(&controller.handle.0), ["a", "b", "c"]);
+}
+
+#[test]
+fn controller_quotes_use_the_pinned_gesture_and_submit_on_its_push_release() {
+    use KeyEvent::{Press, Release};
+    for leader in [None, Some(Key(KeyL)), Some(Key(Escape))] {
+        let controller = Controller::default();
+        let bindings = ActivationKeys {
+            leader,
+            push: Key(Tab),
+        };
+        let changed = ActivationKeys {
+            leader: None,
+            push: Key(F6),
+        };
+        let manager = &controller.handle.0;
+        controller.event(Press(bindings.push), bindings, true);
+        controller.event(Press(Key(Quote)), bindings, false);
+        if let Some(leader) = leader {
+            controller.event(Release(leader), bindings, false);
+        }
+        controller.event(Release(bindings.push), bindings, false);
+        controller.event(Press(changed.push), changed, true);
+        assert!(manager.is_inserting());
+        controller.event(Press(Key(KeyA)), bindings, false);
+        if let Some(leader) = leader {
+            controller.event(Press(leader), bindings, false);
+            assert!(manager.is_inserting());
+        }
+        controller.event(Press(bindings.push), bindings, true);
+        assert!(!manager.is_inserting());
+        assert_eq!(input(manager).quotes, ["a"]);
+        controller.event(Release(bindings.push), bindings, false);
+        assert_eq!(controller.app_mode(), AppMode::Idle);
+        assert_eq!(ran(manager), ["''"]);
+    }
+}
+
+#[test]
+fn physical_gestures_keep_insert_capture_when_backspace_reopens_a_quote() {
+    use KeyEvent::{Press, Release};
+    let controller = Controller::default();
+    let manager = &controller.handle.0;
+    let mut physical = PhysicalKeyboard::default();
+    let activation = ActivationKeys {
+        leader: Some(Key(MetaRight)),
+        push: Key(F6),
+    };
+    physical.set_activation_keys(activation);
+    let mut send = |event| controller.capture(&mut physical, event, false);
+    send(Press(Key(MetaRight)));
+    send(Press(Key(F6)));
+    send(Release(Key(MetaRight)));
+    send(Press(Key(Quote)));
+    send(Release(Key(Quote)));
+    send(Release(Key(F6)));
+    send(Press(Key(KeyA)));
+    send(Release(Key(KeyA)));
+    send(Press(Key(MetaRight)));
+    send(Press(Key(F6)));
+    assert!(!manager.is_inserting());
+    send(Release(Key(MetaRight)));
+    send(Press(Key(Backspace)));
+    send(Release(Key(Backspace)));
+    assert!(manager.is_inserting());
+    send(Release(Key(F6)));
+    assert_eq!(send(Press(Key(KeyB))), KeyEventAction::Consume);
+    assert_eq!(input(manager).quotes, ["ab"]);
+    send(Release(Key(KeyB)));
+    send(Press(Key(MetaRight)));
+    send(Press(Key(F6)));
+    send(Release(Key(F6)));
+    assert_eq!(controller.app_mode(), AppMode::Idle);
+    assert_eq!(ran(manager), ["''"]);
+}
+
+#[test]
+fn ordinary_push_autorepeat_types_in_a_quote_after_the_activation_is_released() {
+    use KeyEvent::{Press, Release};
+    let controller = Controller::default();
+    let manager = &controller.handle.0;
+    let mut physical = PhysicalKeyboard::default();
+    let activation = ActivationKeys {
+        leader: Some(Key(F6)),
+        push: Key(Space),
+    };
+    physical.set_activation_keys(activation);
+    for (event, repeat) in [
+        (Press(Key(F6)), false),
+        (Press(Key(Space)), false),
+        (Press(Key(Quote)), false),
+        (Release(Key(Quote)), false),
+        (Press(Key(Space)), true),
+        (Release(Key(F6)), false),
+        (Release(Key(Space)), false),
+        (Press(Key(Space)), false),
+        (Press(Key(Space)), true),
+        (Release(Key(Space)), false),
+    ] {
+        controller.capture(&mut physical, event, repeat);
+    }
+    assert_eq!(input(manager).quotes, ["  "]);
 }

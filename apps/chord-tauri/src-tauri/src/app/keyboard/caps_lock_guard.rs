@@ -3,12 +3,12 @@
 //! The physical key is remapped (see `caps_remap`), so macOS never toggles Caps Lock
 //! on its own and the state read when the key goes down is exactly the state before
 //! the press. Chord decides every change:
-//! - A plain tap (no Space while held) toggles Caps Lock. Turning it off happens at
+//! - A plain Caps tap toggles Caps Lock. Turning it off happens at
 //!   key-down, like macOS; turning it on waits for release, because at key-down Chord
-//!   cannot know whether Space will follow and make the press an activation.
-//! - Only a press made with Caps Lock off can be an activation. With Caps Lock on, the
-//!   press turns it off and a Space that follows is typed: someone writing in capitals
-//!   ends the word that way (see `AppKeyboardState::arm_caps`).
+//!   cannot know whether Push will follow and make the press an activation.
+//! - Caps as Leader arms only when Caps Lock was off. With Caps Lock on, the
+//!   press turns it off and a Push that follows reaches the application: someone writing in capitals
+//!   can end the word with a space.
 //! - Normal mode keeps Caps Lock off, and Chord's exit restores the state from before
 //!   it started. Toggles made while typing in insert mode are not kept.
 
@@ -38,7 +38,7 @@ impl CapsLockGuard {
         current.then_some(false)
     }
 
-    /// Caps+Space started normal mode, from idle or from insert mode. The press was
+    /// A gesture using Caps started normal mode, from idle or from insert mode. The press was
     /// an activation, not a tap; returns the state to apply (always off).
     pub fn normal_mode_started(&self, current: bool) -> bool {
         let mut state = self.0.lock();

@@ -55,7 +55,7 @@ pub(super) fn handle_instant_key_event(
         }
         KeyEvent::Press(key) if modifier.is_held(event) && !Key::modifiers().contains(key) => {
             // These remain Chord's completion, cancellation and editing controls.
-            if matches!(key.0, Escape | Backspace | Tab | Space | CapsLock) {
+            if matches!(key.0, Escape | Backspace | Tab) {
                 return InstantInput::Pass;
             }
             if state.instant_mode == Some(true) && Key::serialize_sequence(&[*key]).is_some() {
@@ -68,7 +68,7 @@ pub(super) fn handle_instant_key_event(
                 };
             }
             // The modifier can arrive before the first prefix key, including one already
-            // held when Caps+Space started Chord. Use sequence characters, not the
+            // held when Chord started. Use sequence characters, not the
             // modified KeyboardEvent.key ('_' on the physical Minus key with Shift).
             if state.input.is_empty() && is_global_prefix(&[*key]) {
                 state.input.push(*key);

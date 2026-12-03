@@ -39,13 +39,13 @@ Chord opens guided setup on first launch. Open **Settings → General → Gettin
 
 ## Permissions
 
-On macOS, Chord requires _Accessibility Permissions_ (called _Device Control and Data Access_ on macOS 27) so it can detect when you press <kbd>⇪</kbd> (Caps Lock) + <kbd>␣</kbd> (Space) to activate _Chord Mode_.
+On macOS, Chord requires _Accessibility Permissions_ (called _Device Control and Data Access_ on macOS 27) to detect your activation keys.
 
 ## Chord Mode
 
-Once you enter _Chord Mode_, it stays active as long as <kbd>␣</kbd> is held down.
+Hold **Leader** (Caps Lock by default), then press **Push** (Space by default). You can release Leader as soon as you press Push. Keep holding Push while you type your chord, then release it to run the chord and exit.
 
-_Only <kbd>␣</kbd> needs to stay pressed; you should release <kbd>⇪</kbd> after pressing <kbd>␣</kbd> 
+Change either key in **Settings → General → Keyboard Shortcuts**. For a single-key setup, choose **None** for Leader and set Push to your preferred key, such as F13. Holding F13 then starts Chord Mode on its own.
 
 In _Chord Mode_, any keys you type will be intercepted by Chord as input. These key events won't be passed to the focused application.
 
@@ -53,13 +53,13 @@ While _Chord Mode_ is active, the _Hint Panel_ shows what you've typed and which
 
 ### Jump Desktop on iPad
 
-Jump Desktop sends a Caps Lock toggle without reporting when the iPad key is released. Press Caps Lock, then press Space within a second. Keep Space held while you type the chord and release it to run. Caps Lock still toggles in the remote session.
+Jump Desktop forwards Caps Lock as a toggle and omits its physical release. With the default Caps Lock and Space bindings, you can enable **Control + Space activation** in Chord’s **Keyboard Shortcuts** settings. Press Control + Space and release Control while keeping Space held. Type your chord and release Space to run it.
 
-If Jump Desktop does not forward the Caps Lock key on your keyboard, enable **Control + Space activation** in Chord’s **Keyboard Shortcuts** settings. If the iPad uses Control + Space to switch input languages, select **Remote Computer** in **Jump Desktop → Settings → Keyboard → Switch Languages On**.
+To keep using the physical Caps key, open **Settings → General → Keyboard → Hardware Keyboard → Modifier Keys** on the iPad and set **Caps Lock** to **Control**. If the iPad uses Control + Space to switch input languages, open **Jump Desktop → Settings → Keyboard → Switch Languages On** and select **Remote Computer**.
 
 ## Triggering a Chord
 
-> Chords can only be triggered in _Chord Mode_, so make sure to keep <kbd>␣</kbd> held down!
+The examples below use the default keys.
 
 To trigger a chord, type out the chord's letters and then press <kbd>⇪</kbd>.
 

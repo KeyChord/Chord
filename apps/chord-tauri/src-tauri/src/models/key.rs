@@ -20,58 +20,22 @@ pub enum KeyEvent {
     Release(Key),
 }
 
-/// A key event with the activation state at capture time, before controller work is queued.
-/// Reading the live Caps state later loses fast Caps+Space presses when Caps
-/// has already been released by the time the controller processes Space.
+/// Physical input sampled before it is queued for the controller.
 #[derive(Debug)]
 pub struct CapturedKeyEvent {
     pub event: KeyEvent,
-    /// The activation modifier was held. For Caps, the press also had to start
-    /// with Caps Lock off.
-    pub activation_held: bool,
+    pub activation_keys: crate::models::ActivationKeys,
+    /// The physical modifiers at activation, including modifier keys used as roles.
+    pub held_modifiers: Vec<Key>,
+    pub(crate) activates: bool,
+    /// Identifies the gesture even if the controller is several gestures behind.
+    pub(crate) gesture: u64,
+    pub(crate) may_edit_quote: bool,
 }
 
 impl CapturedKeyEvent {
     pub fn activates_chord_mode(&self) -> bool {
-        self.activation_held && self.event == KeyEvent::Press(Key(Space))
-    }
-}
-
-#[cfg(test)]
-mod captured_input_tests {
-    use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::mpsc::sync_channel;
-
-    #[test]
-    fn releasing_caps_before_queued_space_is_processed_preserves_activation() {
-        let caps = AtomicBool::new(true);
-        let (tx, rx) = sync_channel(2);
-        tx.send(CapturedKeyEvent {
-            event: KeyEvent::Press(Key(Space)),
-            activation_held: caps.load(Ordering::SeqCst),
-        })
-        .unwrap();
-        caps.store(false, Ordering::SeqCst);
-        assert!(rx.recv().unwrap().activates_chord_mode());
-    }
-
-    #[test]
-    fn pressing_caps_after_plain_space_does_not_reinterpret_it_as_activation() {
-        let caps = AtomicBool::new(false);
-        let input = CapturedKeyEvent {
-            event: KeyEvent::Press(Key(Space)),
-            activation_held: caps.load(Ordering::SeqCst),
-        };
-        caps.store(true, Ordering::SeqCst);
-        assert!(!input.activates_chord_mode());
-        assert!(
-            !CapturedKeyEvent {
-                event: KeyEvent::Release(Key(Space)),
-                activation_held: true,
-            }
-            .activates_chord_mode()
-        );
+        self.activates
     }
 }
 
@@ -134,6 +98,35 @@ impl serde::Serialize for Key {
 }
 
 impl Key {
+    /// A physical key's name in native shortcut labels.
+    pub fn label(self) -> String {
+        if let Some(character) = self.to_char(false) {
+            return character.to_ascii_uppercase().to_string();
+        }
+        let code = self.0.to_string();
+        for side in ["Left", "Right"] {
+            if let Some(modifier) = code.strip_suffix(side) {
+                let name = match modifier {
+                    "Meta" if cfg!(target_os = "macos") => "Command",
+                    "Meta" if cfg!(windows) => "Windows",
+                    "Meta" => "Super",
+                    "Alt" if cfg!(target_os = "macos") => "Option",
+                    "Alt" | "Control" | "Shift" => modifier,
+                    _ => continue,
+                };
+                return format!("{side} {name}");
+            }
+        }
+        let mut label = String::new();
+        for ch in code.chars() {
+            if !label.is_empty() && ch.is_ascii_uppercase() {
+                label.push(' ');
+            }
+            label.push(ch);
+        }
+        label
+    }
+
     pub fn modifiers() -> Vec<Self> {
         vec![
             ShiftLeft,

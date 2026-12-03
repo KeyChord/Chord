@@ -1,4 +1,4 @@
-import { CAPS_SPACE_LABEL, CapsSpaceGlyph, hasKeySymbol, Kbd, KbdGroup, KeyLabel } from "@chord/dev.improve.chord.components.ui.kbd";
+import { CAPS_SPACE_LABEL, ActivationKeyLabel, hasKeySymbol, Kbd, KbdGroup, KeyLabel } from "@chord/dev.improve.chord.components.ui.kbd";
 import getPrettyKey from "pretty-key";
 
 // Key names used in shortcuts that pretty-key doesn't recognize.
@@ -11,10 +11,10 @@ const KEY_ALIASES = new Map([
   ["globe", "🌐"],
 ]);
 
-function CapsSpaceKey() {
+export function ActivationShortcutKeys({ label }: { label: string }) {
   return (
-    <Kbd className="shortcut-key" data-symbol="" title={CAPS_SPACE_LABEL}>
-      <CapsSpaceGlyph />
+    <Kbd className="shortcut-key" data-symbol={label === CAPS_SPACE_LABEL ? "" : undefined} title={label}>
+      <ActivationKeyLabel label={label} />
     </Kbd>
   );
 }
@@ -39,7 +39,7 @@ export function ShortcutKeys({ shortcut }: { shortcut: string }) {
         return (
           <div key={`${shortcut}:${chord.id}`} className="flex items-center gap-1.5">
             <KbdGroup>
-              {capsSpace && <CapsSpaceKey />}
+              {capsSpace && <ActivationShortcutKeys label={CAPS_SPACE_LABEL} />}
               {keys.map((key) => (
                 <ShortcutKey key={key} shortcutKey={key} />
               ))}

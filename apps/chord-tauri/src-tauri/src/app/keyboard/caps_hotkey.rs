@@ -175,6 +175,13 @@ extern "C" fn handle_hotkey(_: EventHandlerCallRef, event: EventRef, _: *mut c_v
 
 fn handle_caps(handle: &AppHandle, pressed: bool, late: Duration) {
     let keyboard = handle.app_state().keyboard();
+    if !keyboard.owns_caps_remap() {
+        // The settings changed before the main thread removed its hotkey. F20
+        // now belongs to the focused app, including when produced by its own remap.
+        let _ = set_registered(handle, false);
+        give_back_key(super::caps_remap::REMAPPED_KEYCODE as u16, pressed);
+        return;
+    }
     // The tap runs before hotkeys are matched. It swallows the key while Chord owns
     // input, so this event either was let through by it (during an ownership handoff),
     // which moved its count, or never reached it.
@@ -203,6 +210,10 @@ fn handle_space(handle: &AppHandle, pressed: bool) {
         sync_space(handle);
         return;
     }
+    if SPACE_TAKEN.load(Ordering::SeqCst) {
+        // Carbon may repeat a held hotkey. Only its original down starts a gesture.
+        return;
+    }
     // As for Caps: a press the tap saw and let through was not Chord's when it passed.
     let forwarded = keyboard.health().space_events_forwarded();
     let tap_received = TAP_SPACE_FORWARDS_SEEN.swap(forwarded, Ordering::AcqRel) != forwarded;
@@ -218,17 +229,15 @@ fn handle_space(handle: &AppHandle, pressed: bool) {
     // typed next go straight to the focused app, then give this press back.
     BLIND_CAPS_HELD.store(false, Ordering::SeqCst);
     sync_space(handle);
-    give_back_space_press();
+    give_back_key(SPACE_KEYCODE as u16, true);
 }
 
-/// Posts the Space press the hotkey swallowed, past the stage where hotkeys are
-/// matched: the focused app receives it and no hotkey sees it again.
-fn give_back_space_press() {
+/// Returns a stale hotkey event to the foreground app past the hotkey matching stage.
+fn give_back_key(keycode: u16, pressed: bool) {
     let state = CGEventSourceStateID::HIDSystemState;
     let source = CGEventSource::new(state);
-    let Some(event) = CGEvent::new_keyboard_event(source.as_deref(), SPACE_KEYCODE as u16, true)
-    else {
-        log::error!("Could not give a Space press back to the focused app");
+    let Some(event) = CGEvent::new_keyboard_event(source.as_deref(), keycode, pressed) else {
+        log::error!("Could not return keycode {keycode} to the focused app");
         return;
     };
     CGEvent::set_flags(Some(&event), CGEventSource::flags_state(state));
@@ -243,7 +252,8 @@ fn sync_space(handle: &AppHandle) {
     // Only the input owner has the Caps hotkey, and only it listens for Space.
     let wanted = !registered.caps.is_empty()
         && (SPACE_TAKEN.load(Ordering::SeqCst)
-            || (BLIND_CAPS_HELD.load(Ordering::SeqCst) && keyboard.state().is_caps_armed()));
+            || (BLIND_CAPS_HELD.load(Ordering::SeqCst)
+                && keyboard.state().physical().wants_fallback_space()));
     if wanted == !registered.space.is_empty() {
         return;
     }
@@ -260,6 +270,10 @@ fn sync_space(handle: &AppHandle) {
     SPACE_REGISTERED.store(!registered.space.is_empty(), Ordering::SeqCst);
 }
 
+pub(super) fn blind_caps_held() -> bool {
+    BLIND_CAPS_HELD.load(Ordering::SeqCst)
+}
+
 /// Whether Chord took the Space press in progress through the hotkey. Its release then
 /// belongs to the hotkey as well, whoever else sees it first.
 pub(super) fn space_press_taken() -> bool {
@@ -269,21 +283,19 @@ pub(super) fn space_press_taken() -> bool {
 /// A listener received the release of the Caps key: no Space is awaited after that
 /// press. Safe from any thread; cheap unless Space is registered.
 pub(super) fn caps_released(handle: &AppHandle) {
+    BLIND_CAPS_HELD.store(false, Ordering::SeqCst);
     if !SPACE_REGISTERED.load(Ordering::SeqCst) {
         return;
     }
-    BLIND_CAPS_HELD.store(false, Ordering::SeqCst);
     on_main_thread(handle, sync_space);
 }
 
-/// Chord mode ended, however it did: a Space press taken for it is no longer Chord's.
-/// Safe from any thread; cheap unless Space is registered.
-pub(super) fn chord_ended(handle: &AppHandle) {
-    if !SPACE_REGISTERED.load(Ordering::SeqCst) {
-        return;
+/// Re-evaluate an outstanding Space registration. A Space press already taken
+/// remains registered until its matching release, including across a rebind.
+pub(super) fn bindings_changed(handle: &AppHandle) {
+    if SPACE_REGISTERED.load(Ordering::SeqCst) {
+        on_main_thread(handle, sync_space);
     }
-    SPACE_TAKEN.store(false, Ordering::SeqCst);
-    on_main_thread(handle, sync_space);
 }
 
 fn on_main_thread(handle: &AppHandle, operation: fn(&AppHandle)) {

@@ -56,6 +56,7 @@ function LaunchOnLoginCardContent({
 }) {
   const permissions = permissionsData;
   const settings = settingsData;
+  const tabStartsChord = settings.activationKeys?.leader === "Tab" || settings.activationKeys?.push === "Tab";
   const toggleAutostartMutation = useMutation({
     mutationFn: taurpc.toggleAutostart,
   });
@@ -133,8 +134,10 @@ function LaunchOnLoginCardContent({
             <HintPanelStyleRow />
             <SettingSwitchRow
               id="hide-hint-panel-by-default"
-              label="Hide until I press Tab"
-              description="Start chord mode without the panel. Press Tab to show it when you need a reminder."
+              label={tabStartsChord ? "Hide when a chord starts" : "Hide until I press Tab"}
+              description={tabStartsChord
+                ? "Tab is an activation key. Turn this setting off to show the panel when a chord starts."
+                : "Start chord mode without the panel. Press Tab to show it when you need a reminder."}
               checked={settings.isChordPanelHiddenByDefault}
               disabled={toggleHideHintPanelByDefaultMutation.isPending}
               onCheckedChange={() => {

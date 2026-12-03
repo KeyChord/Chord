@@ -9,8 +9,10 @@ import type {
   ChordPackage,
   DesktopAppMetadata,
 } from "@chord/dev.improve.chord.lib.typeshare";
+import { useActivationKeys } from "@chord/dev.improve.chord.lib.state";
+import { activationKeysLabel, DEFAULT_ACTIVATION_KEYS, type ActivationKeys } from "@chord/dev.improve.chord.lib.state/activation-keys";
 import { GroupCard } from "@chord/dev.improve.chord.components.ui.group-card";
-import { CAPS_SPACE_LABEL, CapsSpaceGlyph } from "@chord/dev.improve.chord.components.ui.kbd";
+import { ActivationKeyLabel } from "@chord/dev.improve.chord.components.ui.kbd";
 import {
   listPlaceholders,
   PackagePlaceholders,
@@ -256,8 +258,10 @@ export function placeholderKeys(entries: PlaceholderEntry[]): PlaceholderKeys {
 export function ChordKeys({
   sequence,
   resolve,
+  activationKeys = DEFAULT_ACTIVATION_KEYS,
 }: {
   sequence: string;
+  activationKeys?: ActivationKeys;
   resolve?: (name: string) => string | undefined;
 }) {
   const tokens = (sequence.match(/<[^<>]*>|[\s\S]/gu) ?? []).map((token) => {
@@ -266,10 +270,11 @@ export function ChordKeys({
     return keys ? { text: keys, prefix: true } : { text: token, unresolved: true };
   });
   const pressed = tokens.map((token) => token.text).join("");
-  const shortcut = `${CAPS_SPACE_LABEL}, then ${pressed}`;
+  const activation = activationKeysLabel(activationKeys);
+  const shortcut = `${activation}, then ${pressed}`;
   return (
     <kbd className="mac-keycap" title={shortcut} aria-label={shortcut}>
-      <span className="mr-1" aria-hidden="true"><CapsSpaceGlyph /></span>
+      <span className="mr-1" aria-hidden="true"><ActivationKeyLabel label={activation} /></span>
       {tokens.map((token, index) => (
         <span
           key={index}
@@ -297,6 +302,7 @@ function ChordLabel({ entry }: { entry: LibraryChord }) {
 }
 
 function ChordTable({ chords, resolve }: { chords: LibraryChord[]; resolve: PlaceholderKeys }) {
+  const activationKeys = useActivationKeys();
   const columns = useMemo<ColumnDef<typeof features, LibraryChord>[]>(
     () => [
       {
@@ -309,13 +315,14 @@ function ChordTable({ chords, resolve }: { chords: LibraryChord[]; resolve: Plac
         header: "Keys",
         cell: ({ row }) => (
           <ChordKeys
+            activationKeys={activationKeys}
             sequence={row.original.chord.rawTrigger}
             resolve={(name) => resolve(row.original.pathslug, name)}
           />
         ),
       },
     ],
-    [resolve],
+    [activationKeys, resolve],
   );
   const table = useTable({ features, columns, data: chords, getRowId: (chord) => chord.id });
 

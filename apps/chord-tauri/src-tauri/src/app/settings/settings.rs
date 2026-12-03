@@ -1,8 +1,8 @@
-#[cfg(target_os = "macos")]
 use crate::app::AppHandleExt;
 use crate::app::settings::settings_ui::SettingsUi;
 use crate::models::{
-    DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantModeModifier, parse_global_placeholder_prefix,
+    ActivationKeys, DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantModeModifier,
+    parse_global_placeholder_prefix,
 };
 use crate::startup::APP_STATE_STORE_PATH;
 use crate::state::{AppSettingsObservable, AppSettingsState, Observable};
@@ -20,6 +20,52 @@ pub struct AppSettings {
 }
 
 impl AppSettings {
+    pub fn activation_keys(&self) -> ActivationKeys {
+        self.observable
+            .get_state()
+            .map(|state| state.activation_keys)
+            .unwrap_or_default()
+    }
+
+    pub(super) fn load_activation_keys(&self) -> anyhow::Result<()> {
+        self.observable.update_activation_keys(|| {
+            let store = self.handle.store(APP_STATE_STORE_PATH)?;
+            let keys = saved_activation_keys(store.get(ACTIVATION_KEYS_KEY));
+            self.handle.app_state().keyboard().set_activation_keys(keys);
+            Ok(keys)
+        })
+    }
+
+    pub fn set_activation_keys(&self, leader: Option<&str>, push: &str) -> anyhow::Result<()> {
+        let keys = ActivationKeys::parse(leader, push)?;
+        self.observable.update_activation_keys(|| {
+            self.save_preference(ACTIVATION_KEYS_KEY, serde_json::to_value(keys)?)
+                .context("failed to save activation keys")?;
+            self.handle.app_state().keyboard().set_activation_keys(keys);
+            Ok(keys)
+        })?;
+        #[cfg(target_os = "macos")]
+        if let Err(error) = self.handle.app_state().app_updater().refresh_tray() {
+            log::warn!("Could not refresh activation keys in the tray menu: {error:#}");
+        }
+        Ok(())
+    }
+
+    fn save_preference(&self, key: &str, value: serde_json::Value) -> anyhow::Result<()> {
+        let store = self.handle.store(APP_STATE_STORE_PATH)?;
+        let previous = store.get(key);
+        store.set(key, value);
+        if let Err(error) = store.save() {
+            if let Some(previous) = previous {
+                store.set(key, previous);
+            } else {
+                store.delete(key);
+            }
+            return Err(error.into());
+        }
+        Ok(())
+    }
+
     fn cli_destination(&self, command: &str) -> anyhow::Result<std::path::PathBuf> {
         #[cfg(target_os = "macos")]
         let directory = std::path::PathBuf::from("/usr/local/bin");
@@ -92,17 +138,8 @@ impl AppSettings {
 
     pub fn set_typing_sounds_enabled(&self, enabled: bool) -> anyhow::Result<()> {
         self.observable.try_set_state(|mut state| {
-            let store = self.handle.store(APP_STATE_STORE_PATH)?;
-            let previous = store.get(TYPING_SOUNDS_ENABLED_KEY);
-            store.set(TYPING_SOUNDS_ENABLED_KEY, enabled);
-            if let Err(error) = store.save() {
-                if let Some(previous) = previous {
-                    store.set(TYPING_SOUNDS_ENABLED_KEY, previous);
-                } else {
-                    store.delete(TYPING_SOUNDS_ENABLED_KEY);
-                }
-                return Err(error).context("failed to save the typing sounds preference");
-            }
+            self.save_preference(TYPING_SOUNDS_ENABLED_KEY, enabled.into())
+                .context("failed to save the typing sounds preference")?;
             state.typing_sounds_enabled = enabled;
             Ok(state)
         })
@@ -110,17 +147,8 @@ impl AppSettings {
 
     pub fn set_control_space_enabled(&self, enabled: bool) -> anyhow::Result<()> {
         self.observable.try_set_state(|mut state| {
-            let store = self.handle.store(APP_STATE_STORE_PATH)?;
-            let previous = store.get(CONTROL_SPACE_ENABLED_KEY);
-            store.set(CONTROL_SPACE_ENABLED_KEY, enabled);
-            if let Err(error) = store.save() {
-                if let Some(previous) = previous {
-                    store.set(CONTROL_SPACE_ENABLED_KEY, previous);
-                } else {
-                    store.delete(CONTROL_SPACE_ENABLED_KEY);
-                }
-                return Err(error).context("failed to save the Control+Space preference");
-            }
+            self.save_preference(CONTROL_SPACE_ENABLED_KEY, enabled.into())
+                .context("failed to save the Control+Space preference")?;
             #[cfg(target_os = "macos")]
             self.handle
                 .app_state()
@@ -141,18 +169,11 @@ impl AppSettings {
     pub fn set_default_global_prefix_for_placeholders(&self, value: &str) -> anyhow::Result<()> {
         let symbol = parse_global_placeholder_prefix(value)?;
         self.observable.try_set_state(|mut state| {
-            let store = self.handle.store(APP_STATE_STORE_PATH)?;
-            let key = DEFAULT_GLOBAL_PREFIX_FOR_PLACEHOLDERS_KEY;
-            let previous = store.get(key);
-            store.set(key, symbol.to_string());
-            if let Err(error) = store.save() {
-                if let Some(previous) = previous {
-                    store.set(key, previous);
-                } else {
-                    store.delete(key);
-                }
-                return Err(error).context("failed to save the default global prefix");
-            }
+            self.save_preference(
+                DEFAULT_GLOBAL_PREFIX_FOR_PLACEHOLDERS_KEY,
+                symbol.to_string().into(),
+            )
+            .context("failed to save the default global prefix")?;
             state.default_global_prefix_for_placeholders = symbol;
             Ok(state)
         })
@@ -170,18 +191,8 @@ impl AppSettings {
     /// Takes effect the next time Chord mode begins.
     pub fn set_instant_mode_modifier(&self, modifier: InstantModeModifier) -> anyhow::Result<()> {
         self.observable.try_set_state(|mut state| {
-            let store = self.handle.store(APP_STATE_STORE_PATH)?;
-            let key = INSTANT_MODE_MODIFIER_KEY;
-            let previous = store.get(key);
-            store.set(key, serde_json::to_value(modifier)?);
-            if let Err(error) = store.save() {
-                if let Some(previous) = previous {
-                    store.set(key, previous);
-                } else {
-                    store.delete(key);
-                }
-                return Err(error).context("failed to save the Instant Mode key");
-            }
+            self.save_preference(INSTANT_MODE_MODIFIER_KEY, serde_json::to_value(modifier)?)
+                .context("failed to save the Instant Mode key")?;
             state.instant_mode_modifier = modifier;
             Ok(state)
         })
@@ -393,3 +404,43 @@ const ONBOARDING_COMPLETE_KEY: &str = "onboardingComplete";
 const SETTINGS_SIDEBAR_COLLAPSED_KEY: &str = "settingsSidebarCollapsed";
 const DEFAULT_GLOBAL_PREFIX_FOR_PLACEHOLDERS_KEY: &str = "defaultGlobalPrefixForPlaceholders";
 const INSTANT_MODE_MODIFIER_KEY: &str = "instantModeModifier";
+const ACTIVATION_KEYS_KEY: &str = "activationKeys";
+
+fn saved_activation_keys(value: Option<serde_json::Value>) -> ActivationKeys {
+    match value.map(serde_json::from_value).transpose() {
+        Ok(keys) => keys.unwrap_or_default(),
+        Err(error) => {
+            log::warn!("Invalid saved activation keys, using Caps Lock and Space: {error}");
+            ActivationKeys::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod activation_keys_tests {
+    use super::*;
+    use serde_json::{json, to_value};
+
+    #[test]
+    fn missing_and_invalid_stored_bindings_preserve_the_default_pair() {
+        for value in [
+            None,
+            Some(json!(null)),
+            Some(json!({"leader":"AltLeft", "push":"AltLeft"})),
+            Some(json!({"leader":"Unidentified", "push":"Space"})),
+            Some(json!({"leader":null, "push":"fn"})),
+        ] {
+            assert_eq!(saved_activation_keys(value), ActivationKeys::default());
+        }
+    }
+
+    #[test]
+    fn stored_bindings_round_trip_with_and_without_a_leader() {
+        for keys in [
+            ActivationKeys::parse(Some("ControlRight"), "KeyT").unwrap(),
+            ActivationKeys::parse(None, "NumpadEnter").unwrap(),
+        ] {
+            assert_eq!(saved_activation_keys(Some(to_value(keys).unwrap())), keys);
+        }
+    }
+}

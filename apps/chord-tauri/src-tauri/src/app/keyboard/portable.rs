@@ -2,13 +2,13 @@ use super::caps_lock_guard::CapsLockGuard;
 use super::health::{Backoff, InputHealth};
 use crate::app::AppHandleExt;
 use crate::desktop_platform as platform;
-use crate::models::{AppKeyboardState, CapturedKeyEvent, Key, KeyEvent};
+use crate::models::{
+    ActivationKeys, AppKeyboardState, CapturedKeyEvent, Key, KeyEvent, KeyEventAction,
+};
 use anyhow::Result;
 use keycode::KeyMappingCode::CapsLock;
 use nject::injectable;
-use parking_lot::Mutex;
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
@@ -23,15 +23,15 @@ pub struct AppKeyboard {
     health: InputHealth,
     #[inject(CapsLockGuard::default())]
     caps: CapsLockGuard,
-    #[inject(AtomicBool::new(false))]
-    capture: AtomicBool,
-    #[inject(Mutex::new(HashSet::new()))]
-    consumed: Mutex<HashSet<Key>>,
 }
 
 impl AppKeyboard {
     pub fn state(&self) -> &AppKeyboardState {
         &self.keyboard_state
+    }
+
+    pub fn set_activation_keys(&self, keys: ActivationKeys) {
+        self.keyboard_state.physical().set_activation_keys(keys);
     }
 
     pub fn input_handlers_running(&self) -> bool {
@@ -40,7 +40,12 @@ impl AppKeyboard {
 
     pub fn reset_input_state(&self) {
         self.on_chord_mode_ended();
-        self.keyboard_state.reset();
+        let mut physical = self.keyboard_state.physical();
+        physical.reset();
+        // evdev grabs idle devices. A modifier held before the grab can be
+        // released outside our stream and must not be remembered as a Leader.
+        #[cfg(windows)]
+        physical.seed_modifiers(Self::held_modifier_keys());
     }
 
     pub fn set_input_owner(&self, _active: bool) {}
@@ -49,14 +54,16 @@ impl AppKeyboard {
         self.reset_input_state();
     }
 
-    pub fn on_normal_mode_started(&self) {
+    pub fn on_normal_mode_started(&self, keys: ActivationKeys) {
+        if !crate::models::uses_caps(keys) {
+            return;
+        }
         self.caps
             .normal_mode_started(Self::get_caps_lock().unwrap_or(false));
         Self::apply_caps(false);
     }
 
     pub fn on_chord_mode_ended(&self) {
-        self.capture.store(false, Ordering::Release);
         if let Some(enabled) = self.caps.chord_ended() {
             Self::apply_caps(enabled);
         }
@@ -77,16 +84,34 @@ impl AppKeyboard {
     }
 
     pub(super) fn start_supervisor(&self) -> Result<()> {
-        let (send, receive) = sync_channel::<(u64, CapturedKeyEvent)>(1024);
+        let (send, receive) = sync_channel::<(u64, Option<CapturedKeyEvent>)>(1024);
         let handle = self.handle.clone();
         std::thread::Builder::new()
             .name("chord-key-events".into())
             .spawn(move || {
                 while let Ok((generation, event)) = receive.recv() {
                     let state = handle.app_state();
+                    if state.keyboard().state().physical().recover_queue(&receive) {
+                        state
+                            .dev_lockfile_detector()
+                            .with_input_generation(generation, || {
+                                let _ = state.app_controller().set_idle_mode();
+                            });
+                        continue;
+                    }
                     state
                         .dev_lockfile_detector()
                         .with_input_generation(generation, || {
+                            let Some(event) = event else {
+                                // A listener lost its device. Cancel in queue order
+                                // without synthesizing a Push-up that would run input.
+                                if let Err(error) = state.app_controller().set_idle_mode() {
+                                    log::error!(
+                                        "Failed to cancel interrupted keyboard input: {error:#}"
+                                    );
+                                }
+                                return;
+                            };
                             if event.activates_chord_mode() {
                                 state.frontmost().capture_current();
                             }
@@ -94,6 +119,15 @@ impl AppKeyboard {
                             if let Err(error) = state.app_controller().handle_key_event(&event) {
                                 log::error!("Failed to handle key event: {error:#}");
                             }
+                            let chord = state.app_controller().app_mode().is_chord();
+                            let inserting = event.may_edit_quote
+                                && chord
+                                && state.chord_mode_manager().is_inserting();
+                            state
+                                .keyboard()
+                                .state()
+                                .physical()
+                                .processed(&event, chord, inserting);
                         });
                 }
             })?;
@@ -113,7 +147,7 @@ impl AppKeyboard {
                         && backoff.ready(Instant::now())
                     {
                         let filter_handle = handle.clone();
-                        let send = send.clone();
+                        let filter_send = send.clone();
                         let ready_handle = handle.clone();
                         let ready = move || {
                             ready_handle
@@ -125,8 +159,12 @@ impl AppKeyboard {
                         let owner_handle = handle.clone();
                         let result = platform::listen(
                             &stop,
-                            Box::new(move |event| {
-                                filter_handle.app_state().keyboard().filter(&send, event)
+                            Box::new(move |event, repeat| {
+                                filter_handle.app_state().keyboard().filter(
+                                    &filter_send,
+                                    event,
+                                    repeat,
+                                )
                             }),
                             Box::new(ready),
                             move || {
@@ -138,7 +176,18 @@ impl AppKeyboard {
                             },
                         );
                         keyboard.health.set_tap_running(false);
-                        keyboard.consumed.lock().clear();
+                        keyboard.keyboard_state.reset();
+                        let owner = state
+                            .dev_lockfile_detector()
+                            .with_current_input_owner(|generation| generation);
+                        if let Some(generation) = owner {
+                            // Only the supervisor sends here. The native listener
+                            // has stopped and the ownership gate is no longer held.
+                            if send.send((generation, None)).is_err() {
+                                log::error!("Keyboard event handler stopped");
+                                return;
+                            }
+                        }
                         let delay = backoff.failed(Instant::now());
                         if let Err(error) = result {
                             log::warn!(
@@ -152,53 +201,28 @@ impl AppKeyboard {
         Ok(())
     }
 
-    fn filter(&self, send: &SyncSender<(u64, CapturedKeyEvent)>, event: KeyEvent) -> bool {
-        let released = if let KeyEvent::Release(key) = event {
-            Some(key)
-        } else {
-            None
-        };
-        let state = self.handle.app_state();
-        state
+    fn filter(
+        &self,
+        send: &SyncSender<(u64, Option<CapturedKeyEvent>)>,
+        event: KeyEvent,
+        repeat: bool,
+    ) -> bool {
+        self.handle
+            .app_state()
             .dev_lockfile_detector()
             .with_input_owner(|generation| {
-                let input = CapturedKeyEvent {
-                    event,
-                    activation_held: self.keyboard_state.is_caps_armed(),
-                };
-                let capture = self.capture.load(Ordering::Acquire);
-                let mut consumed = self.consumed.lock();
-                let take = match input.event {
-                    KeyEvent::Press(key) => {
-                        if key.0 == CapsLock && self.keyboard_state.is_caps_pressed() {
-                            return true;
-                        }
-                        if key.0 == CapsLock {
-                            self.keyboard_state
-                                .arm_caps(Self::get_caps_lock().unwrap_or(false));
-                        }
-                        if input.activates_chord_mode() {
-                            self.capture.store(true, Ordering::Release);
-                        }
-                        let take = key.0 == CapsLock || capture || input.activates_chord_mode();
-                        if take {
-                            consumed.insert(key);
-                        }
-                        take
-                    }
-                    KeyEvent::Release(key) => consumed.remove(&key),
-                };
-                self.keyboard_state.handle_key_event(&input.event);
-                // Release of a forwarded key must reach the original app, even during a chord.
-                if capture || take {
-                    if send.try_send((generation, input)).is_err() {
-                        log::warn!("Chord's input queue is full or unavailable");
-                        self.capture.store(false, Ordering::Release);
-                    }
+                let mut physical = self.keyboard_state.physical();
+                let caps_lock_on = (event == KeyEvent::Press(Key(CapsLock))
+                    && !repeat
+                    && physical.needs_caps_remap())
+                .then(|| Self::get_caps_lock().unwrap_or(false));
+                let (action, input) = physical.capture(event, repeat, caps_lock_on);
+                if let Some(input) = input {
+                    physical.enqueue(send, (generation, Some(input)));
                 }
-                take
+                action == KeyEventAction::Consume
             })
-            .unwrap_or_else(|| released.is_some_and(|key| self.consumed.lock().remove(&key)))
+            .unwrap_or(false)
     }
 
     fn handle_caps(&self, event: &KeyEvent) {

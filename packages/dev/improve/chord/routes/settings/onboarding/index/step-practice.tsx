@@ -4,16 +4,18 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { PartyPopper } from "lucide-react";
 import { useEffect, useReducer } from "react";
-import { Key, KeyboardMap } from "#keyboard-map";
+import { useActivationKeys } from "@chord/dev.improve.chord.lib.state";
+import { activationKeyName } from "@chord/dev.improve.chord.lib.state/activation-keys";
+import { Key, KeyboardMap, StartChordInstruction } from "#keyboard-map";
 import {
   advancePractice,
   currentTask,
   initialPractice,
+  practiceKeyCodes,
   type PracticeEvent,
   type PracticeProgress,
-  type PracticeTask,
 } from "#practice";
-import { Click, Instruction, StepLayout } from "#step-layout";
+import { Instruction, StepLayout } from "#step-layout";
 
 /** Long enough to see the app open before setup comes back for the next step. */
 const SHOW_RESULT_MS = 1_600;
@@ -49,16 +51,6 @@ function usePractice(target: string) {
   return progress;
 }
 
-function highlightedKeys(progress: PracticeProgress, task: PracticeTask, keys: string[]) {
-  if (progress.ran) return [];
-  if (task === "hold") return ["caps", "space"];
-  return task === "type" ? [...keys, "space"] : ["space"];
-}
-
-function pressedKeys({ inChordMode, typed }: PracticeProgress) {
-  return inChordMode ? ["space", ...typed] : [];
-}
-
 export function PracticeView({
   progress,
   sequence,
@@ -69,7 +61,15 @@ export function PracticeView({
   appName: string;
 }) {
   const task = currentTask(progress, sequence);
-  const keys = [...sequence];
+  const activation = useActivationKeys();
+  const push = activationKeyName(activation.push);
+  const leader = activation.leader && activationKeyName(activation.leader);
+  const highlighted =
+    task === "hold"
+      ? activation.leader
+        ? [activation.leader, activation.push]
+        : [activation.push]
+      : [activation.push, ...(task === "type" ? practiceKeyCodes(sequence) : [])];
   const stateOf = (step: "hold" | "type" | "release") => {
     if (progress.ran) return "done";
     const order = ["hold", "type", "release"];
@@ -79,18 +79,18 @@ export function PracticeView({
   return (
     <>
       <KeyboardMap
-        highlighted={highlightedKeys(progress, task, keys)}
-        pressed={pressedKeys(progress)}
+        highlighted={progress.ran ? [] : highlighted}
+        pressed={progress.inChordMode ? [activation.push, ...practiceKeyCodes(progress.typed)] : []}
       />
       <ol className="space-y-3">
         <Instruction number={1} state={stateOf("hold")}>
-          Press <Key>caps lock</Key> and <Key>space</Key> together. Let go of caps lock but{" "}
-          <Click>keep holding space</Click>.
+          <StartChordInstruction keys={activation} />
+          {leader && <> You can now release {leader}.</>}
         </Instruction>
         <Instruction number={2} state={stateOf("type")}>
-          Still holding space, type{" "}
-          {keys.map((key) => (
-            <Key key={key}>{key}</Key>
+          Still holding {push}, type{" "}
+          {[...sequence].map((key, index) => (
+            <Key key={index}>{key}</Key>
           ))}
           {progress.typed && !progress.ran ? (
             <span className="ml-2 text-muted-foreground">
@@ -99,7 +99,7 @@ export function PracticeView({
           ) : null}
         </Instruction>
         <Instruction number={3} state={stateOf("release")}>
-          Let go of <Key>space</Key> to open {appName}.
+          Let go of <Key>{push}</Key> to open {appName}.
         </Instruction>
       </ol>
       <div aria-live="polite" className="min-h-[58px] text-[13px] leading-[19px]">
@@ -110,8 +110,8 @@ export function PracticeView({
           </p>
         ) : progress.hint === "released-too-soon" ? (
           <p className="rounded-[10px] bg-amber-500/10 p-3 text-amber-800 dark:text-amber-300">
-            You let go of space before typing. Press caps lock and space again, and keep holding
-            space until you've typed the letters.
+            You let go of {push} before typing. <StartChordInstruction keys={activation} /> Keep
+            holding {push} until you've typed the letters.
           </p>
         ) : progress.hint === "did-not-run" ? (
           <p className="rounded-[10px] bg-amber-500/10 p-3 text-amber-800 dark:text-amber-300">
@@ -126,12 +126,16 @@ export function PracticeView({
           </p>
         ) : progress.inChordMode ? (
           <p className="p-3 text-muted-foreground">
-            While you hold space, a list of your chords shows up on the screen, so you never have to
-            memorize them.
+            While you hold {push}, a list of your chords shows up on the screen, so you never have
+            to memorize them.
           </p>
         ) : (
           <p className="p-3 text-muted-foreground">
-            Don't worry, caps lock still works. Tap it by itself to turn capital letters on or off.
+            {activation.leader === "CapsLock" ? (
+              "You can still tap Caps Lock by itself to turn capital letters on or off."
+            ) : (
+              <>Release {push} after the last letter to run the chord.</>
+            )}
           </p>
         )}
       </div>

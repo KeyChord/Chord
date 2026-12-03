@@ -1,10 +1,9 @@
 use crate::app::AppHandleExt;
-use crate::models::{CapturedKeyEvent, Key, KeyEvent};
+use crate::models::{ActivationKeys, CapturedKeyEvent, Key, KeyEvent};
 use crate::state::{AppModeObservable, AppModeState, Observable};
 use anyhow::Result;
 use atomic_enum::atomic_enum;
 use derive_more::Display;
-use keycode::KeyMappingCode;
 use nject::{inject, injectable};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager};
@@ -48,29 +47,33 @@ impl AppController {
         match app_mode {
             AppMode::Chord => {
                 let chord_mode_manager = self.handle.app_state().chord_mode_manager();
+                let activation = chord_mode_manager.activation_keys();
                 if chord_mode_manager.is_inserting() {
-                    // Insert mode keeps Chord active without Space, and no key reaches
-                    // other apps. Caps+Space closes the quote and Esc cancels Chord.
-                    if input.activates_chord_mode() {
-                        chord_mode_manager.finish_insert()?;
-                        self.handle.app_state().keyboard().on_normal_mode_started();
-                    } else if key_event == &KeyEvent::Press(Key(KeyMappingCode::Escape)) {
+                    if input.activation_keys == activation && input.activates_chord_mode() {
+                        chord_mode_manager.finish_insert(&input.held_modifiers)?;
+                        self.handle
+                            .app_state()
+                            .keyboard()
+                            .on_normal_mode_started(input.activation_keys);
+                    } else if chord_mode_manager.handle_insert_key_event(key_event)? {
                         self.set_idle_mode()?;
-                    } else {
-                        chord_mode_manager.handle_insert_key_event(key_event)?;
                     }
-                    return Ok(());
-                }
-                chord_mode_manager.handle_key_event(&key_event);
-
-                if key_event == &KeyEvent::Release(Key(KeyMappingCode::Space)) {
-                    self.set_idle_mode();
+                } else {
+                    let handled = chord_mode_manager.handle_key_event(key_event);
+                    // Push release ends capture even when a handler or the panel fails.
+                    if *key_event == KeyEvent::Release(activation.push) {
+                        self.set_idle_mode()?;
+                    }
+                    handled?;
                 }
             }
             AppMode::Idle => {
                 if input.activates_chord_mode() {
-                    self.set_chord_mode()?;
-                    self.handle.app_state().keyboard().on_normal_mode_started();
+                    self.set_chord_mode(input.activation_keys, &input.held_modifiers)?;
+                    self.handle
+                        .app_state()
+                        .keyboard()
+                        .on_normal_mode_started(input.activation_keys);
                 }
             }
         }
@@ -84,15 +87,15 @@ impl AppController {
         // they were. Hiding the panel can take a while, and what is typed meanwhile
         // is no longer Chord's.
         self.handle.app_state().keyboard().on_chord_mode_ended();
-        self.observable.set_state(|_| AppModeState::Idle)?;
+        let published = self.observable.set_state(|_| AppModeState::Idle);
         let chord_mode_manager = self.handle.app_state().chord_mode_manager();
         chord_mode_manager.ensure_inactive()?;
-        Ok(())
+        published
     }
 
     /// Enters chord mode. Nothing here may keep it from starting: with no focused window,
-    /// a display change or a panel that fails to draw, Caps+Space still starts a chord.
-    pub fn set_chord_mode(&self) -> Result<()> {
+    /// a display change or a panel that fails to draw, the activation gesture still starts a chord.
+    fn set_chord_mode(&self, activation: ActivationKeys, held_modifiers: &[Key]) -> Result<()> {
         let state = self.handle.app_state();
         if let Err(error) = state.frontmost().refresh_chord_context() {
             log::warn!("Starting the chord without refreshing its context: {error:#}");
@@ -105,7 +108,10 @@ impl AppController {
         state
             .chord_package_manager()
             .start_workers_for_frontmost_app();
-        if let Err(error) = state.chord_mode_manager().ensure_active() {
+        if let Err(error) = state
+            .chord_mode_manager()
+            .ensure_active(activation, held_modifiers)
+        {
             log::error!("Failed to show chord mode: {error:#}");
         }
         Ok(())

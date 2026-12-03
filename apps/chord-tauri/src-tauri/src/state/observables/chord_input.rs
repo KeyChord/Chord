@@ -15,7 +15,7 @@ pub struct ChordInputState {
     pub quotes: Vec<String>,
 
     /// `input` ends with an open quote, so keys are typed into its text instead of
-    /// the chord. Chord stays active without Space until Caps+Space closes the quote.
+    /// the chord. Chord stays active after Push is released until the activation gesture closes the quote.
     pub inserting: bool,
 
     /// Retained prefix boundaries in `input`, ascending. Global Instant Mode fixes the

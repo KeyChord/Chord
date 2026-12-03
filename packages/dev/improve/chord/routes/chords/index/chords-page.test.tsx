@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
-import { ChordLayout, InstantModeModifier, type HintPanelPackage } from "@chord/dev.improve.chord.lib.typeshare";
+import { ChordLayout, InstantModeModifier, type ActivationKeys, type HintPanelPackage } from "@chord/dev.improve.chord.lib.typeshare";
 
 // The passive overlay only uses the viewport during server rendering. Effects
 // that talk to Tauri do not run, and TauRPC needs the browser's Proxy constructor.
@@ -32,6 +32,11 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
     };
     const html = renderToString(<ChordsPageContent {...props} />);
     expect(html).toContain("Escape suggestions");
+    expect(html).toContain("Tab inserts");
+    const tabIsPush = renderToString(<ChordsPageContent {...props} activationKeys={{ push: "Tab" }} />);
+    expect(tabIsPush).toContain("Escape suggestions");
+    expect(tabIsPush).not.toContain("Tab inserts");
+    expect(tabIsPush).not.toContain(">Tab</kbd>");
     expect(html).toContain("1720x864");
     expect(html).toContain("800x600");
     expect(html.indexOf("\\1")).toBeLessThan(html.indexOf("\\window-size="));
@@ -186,17 +191,24 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
   });
 
   test(`${layout} shows insert-mode text in place of the open quote`, () => {
-    const html = renderToString(<ChordsPageContent
+    const render = (activationKeys?: ActivationKeys) => renderToString(<ChordsPageContent
+      activationKeys={activationKeys}
       chordInputData={{ input: ["Digit3", "Quote"], quotes: ["Hello, World"], inserting: true, blocks: [], openBlock: false, description: "Insert mode · Caps+Space closes the quote · Esc cancels" }}
       chordPanelData={{ isVisible: true, layout }}
       frontmostData={{ filePickerActive: false }}
       hintPanelData={{ packages: [] }}
       chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
       chordMacrosData={{ entries: [] }}
-    />);
+    />).replaceAll("<!-- -->", "");
+    const html = render();
     expect(html).toContain("Hello, World");
     expect(html).toContain('aria-label="Caps Lock + Space"');
     expect(html).toContain("closes the quote · Esc cancels");
+    const custom = render({ leader: "KeyA", push: "Digit9" });
+    expect(custom).toContain("A + 9 closes the quote");
+    expect(custom).not.toContain("caps-space-glyph");
+    expect(render({ push: "F12" })).toContain("F12 closes the quote");
+    expect(render({ push: "Escape" })).not.toContain("Esc cancels");
   });
 
   test(`${layout} uses More for an unlabeled default placeholder prefix`, () => {

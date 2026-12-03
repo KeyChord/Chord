@@ -1,14 +1,15 @@
 use super::chord_loops::{ChordLoops, run_plan, select_run_window};
 use super::chord_sequence::{ChordSequence, ChordSequenceDispatch, ChordTaskQueue};
 use super::instant_mode::{InstantInput, handle_instant_key_event};
+use super::session_keys::{QuoteChange, SessionKeys};
 use super::typing_sound::TypingSound;
 use crate::app::AppHandleExt;
 use crate::app::chord_runner::{ChordActionTask, release_chord_sequences};
 use crate::app::state::AppSingleton;
 use crate::models::{
-    ChordEventTrigger, ChordInputEvent, ChordKeyboardEvent, ChordMacroName, ChordMacros,
-    ChordTaskAction, InstantModeModifier, Key, KeyEvent, MetaChordCommand, expand_typed_reference,
-    has_pending_escape, select_escape,
+    ActivationKeys, ChordEventTrigger, ChordInputEvent, ChordKeyboardEvent, ChordMacroName,
+    ChordMacros, ChordTaskAction, InstantModeModifier, Key, KeyEvent, MetaChordCommand,
+    expand_typed_reference, has_pending_escape, select_escape,
 };
 use crate::state::{
     ChordExecutionObservable, ChordInputObservable, ChordInputState, ChordMacrosObservable,
@@ -18,7 +19,6 @@ use anyhow::{Context, Result, bail};
 use keycode::KeyMappingCode;
 use nject::injectable;
 use parking_lot::Mutex;
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::AppHandle;
@@ -29,15 +29,6 @@ use tokio::sync::oneshot;
 pub struct ChordInputManager {
     #[inject(Mutex::new(None))]
     active_task_run: Mutex<Option<(ChordInputEvent, oneshot::Sender<()>)>>,
-    /// Repeated keydowns notify handlers without inserting duplicate buffer characters.
-    #[inject(Mutex::new(HashSet::new()))]
-    held_keys: Mutex<HashSet<Key>>,
-    /// Keys already held when insert mode began, such as Space; their repeats type nothing.
-    #[inject(Mutex::new(HashSet::new()))]
-    carried_keys: Mutex<HashSet<Key>>,
-    /// The key held for Instant Mode, read from Settings as Chord mode begins.
-    #[inject(Mutex::new(InstantModeModifier::default()))]
-    instant_modifier: Mutex<InstantModeModifier>,
     #[inject(Mutex::new(ChordSequence::default()))]
     sequence: Mutex<ChordSequence>,
     #[inject(ChordTaskQueue::default())]
@@ -114,7 +105,7 @@ impl ChordInputManager {
     }
 
     pub fn reset(&self) -> Result<()> {
-        self.held_keys.lock().clear();
+        self.sequence.lock().keys = SessionKeys::default();
         self.end_active_task();
         self.reset_matching_chords()?;
         self.observable.set_state(|_| ChordInputState::default())
@@ -155,11 +146,23 @@ impl ChordInputManager {
         self.reset_matching_chords()
     }
 
-    /// Starts following the keys held for a chord, from the modifiers already held as
-    /// Chord mode begins, with `instant_modifier` as the Instant Mode key.
-    pub fn begin(&self, held_modifiers: Vec<Key>, instant_modifier: InstantModeModifier) {
-        *self.held_keys.lock() = held_modifiers.into_iter().collect();
-        *self.instant_modifier.lock() = instant_modifier;
+    #[cfg(target_os = "macos")]
+    pub fn instant_mode_modifier(&self) -> crate::models::InstantModeModifier {
+        self.sequence.lock().keys.instant_modifier
+    }
+
+    pub fn activation_keys(&self) -> ActivationKeys {
+        self.sequence.lock().keys.activation
+    }
+
+    /// Pin the bindings and the physical modifier snapshot from the activating press.
+    pub fn begin(
+        &self,
+        activation: ActivationKeys,
+        held_modifiers: &[Key],
+        instant_modifier: InstantModeModifier,
+    ) {
+        self.sequence.lock().keys = SessionKeys::new(activation, held_modifiers, instant_modifier);
         if self.handle.app_state().settings().typing_sounds_enabled() {
             self.typing_sound.prepare();
         }
@@ -167,33 +170,30 @@ impl ChordInputManager {
 
     // Called only while Chord mode is active.
     pub fn handle_key_event(&self, key_event: &KeyEvent) -> Result<()> {
-        let instant_modifier = *self.instant_modifier.lock();
-        let (event, first_instant_modifier, other_modifier) = {
-            let mut held = self.held_keys.lock();
-            let first_instant_modifier = !held.iter().any(|key| instant_modifier.is_key(key));
-            let event = track_key_event(&mut held, key_event);
-            let modifiers = Key::modifiers();
-            let other_modifier = held
-                .iter()
-                .any(|key| modifiers.contains(key) && !instant_modifier.is_key(key));
-            (event, first_instant_modifier, other_modifier)
-        };
-        let fresh_press = !event.repeat;
         let (KeyEvent::Press(key) | KeyEvent::Release(key)) = key_event;
+        let mut sequence = self.sequence.lock();
+        let keys = &mut sequence.keys;
+        let activation = keys.activation;
+        let role_key = keys.is_activation_key(key);
+        let instant_modifier = keys.instant_modifier;
+        let first_instant_modifier = !keys.chord_keys().any(|key| instant_modifier.is_key(key));
+        let event = keys.chord_event(key_event);
+        let fn_held = keys.chord_keys().any(|key| key.0 == KeyMappingCode::Fn);
+        drop(sequence);
+        let fresh_press = !event.repeat;
         let press_triggers = [ChordEventTrigger::Keydown, ChordEventTrigger::Keypress];
         // Releasing Shift makes the block typed while it was held solid.
         if !event.shift_key {
             self.close_block()?;
         }
 
-        if let KeyEvent::Release(Key(code)) = key_event {
+        if let KeyEvent::Release(key) = key_event {
             let should_end = self
                 .active_task_run
                 .lock()
                 .as_ref()
                 .is_some_and(|(input, _)| {
-                    *code == KeyMappingCode::CapsLock
-                        || input.input.last().is_some_and(|key| key.0 == *code)
+                    activation.leader == Some(*key) || input.input.last() == Some(key)
                 });
             if should_end {
                 self.end_active_task();
@@ -206,7 +206,7 @@ impl ChordInputManager {
         let input_len = state.input.len();
         let releases_instant_modifier =
             matches!(key_event, KeyEvent::Release(key) if instant_modifier.is_key(key));
-        let instant = if other_modifier && !releases_instant_modifier {
+        let instant = if role_key || (fn_held && !releases_instant_modifier) {
             InstantInput::Pass
         } else {
             handle_instant_key_event(
@@ -261,12 +261,11 @@ impl ChordInputManager {
             return self.dispatch_current_buffer(&press_triggers, &event);
         }
         let is_shift_pressed = event.shift_key;
-        if Key::modifiers().contains(key)
-            || self
-                .held_keys
-                .lock()
-                .iter()
-                .any(|key| Key::non_shift_modifiers().contains(key))
+        if (!role_key && Key::modifiers().contains(key))
+            || event.ctrl_key
+            || event.alt_key
+            || event.meta_key
+            || fn_held
         {
             return self.dispatch_current_buffer(
                 if matches!(key_event, KeyEvent::Press(_)) {
@@ -279,12 +278,10 @@ impl ChordInputManager {
         }
 
         match key_event {
-            KeyEvent::Release(Key(code)) => {
+            KeyEvent::Release(key) => {
                 self.dispatch_current_buffer(&[ChordEventTrigger::Keyup], &event)?;
                 let state = self.observable.get_state()?;
-                if *code == KeyMappingCode::Space
-                    && Self::should_execute_key_buffer_on_release(&state)
-                {
+                if *key == activation.push && Self::should_execute_key_buffer_on_release(&state) {
                     self.execute_input(
                         &state.input,
                         &state.quotes,
@@ -294,9 +291,9 @@ impl ChordInputManager {
                     )?;
                 }
             }
-            KeyEvent::Press(Key(KeyMappingCode::CapsLock)) => {
+            KeyEvent::Press(key) if Some(*key) == activation.leader => {
                 let state = self.observable.get_state()?;
-                // Blocks alone never run, so Caps repeats the last chord as on an empty buffer.
+                // Blocks alone never run, so Leader repeats the last chord as on an empty buffer.
                 if !state.has_loose_keys() {
                     self.dispatch_current_buffer(&press_triggers, &event)?;
                     if let Some(selected) = state.selected_input_event {
@@ -322,11 +319,11 @@ impl ChordInputManager {
                     )?;
                 }
             }
-            KeyEvent::Press(Key(KeyMappingCode::Escape)) => {
-                self.clear_key_buffer()?;
+            KeyEvent::Press(key) if *key == activation.push => {
                 self.dispatch_current_buffer(&press_triggers, &event)?;
             }
-            KeyEvent::Press(Key(KeyMappingCode::Space)) => {
+            KeyEvent::Press(Key(KeyMappingCode::Escape)) => {
+                self.clear_key_buffer()?;
                 self.dispatch_current_buffer(&press_triggers, &event)?;
             }
             KeyEvent::Press(Key(KeyMappingCode::Tab)) => {
@@ -821,10 +818,12 @@ impl ChordInputManager {
         quotes: Vec<String>,
         opened: bool,
     ) -> Result<()> {
-        let (quotes, inserting) = self.sequence.lock().edit_quotes(&input, quotes, opened)?;
+        let mut sequence = self.sequence.lock();
+        let (quotes, inserting) = sequence.edit_quotes(&input, quotes, opened)?;
         if inserting {
-            *self.carried_keys.lock() = self.held_keys.lock().clone();
+            sequence.keys.open_quote();
         }
+        drop(sequence);
         self.observable.set_state(|state| {
             // Instant Mode's locked prefix is the first block. When Shift is not the
             // Instant Mode key, Shift blocks typed after it add to what stays, and
@@ -860,9 +859,8 @@ impl ChordInputManager {
             .is_ok_and(|state| state.inserting)
     }
 
-    /// In insert mode Chord stays active without Space and every key is typed into
-    /// the open quote. The controller handles Caps+Space and Esc before this.
-    pub fn handle_insert_key_event(&self, key_event: &KeyEvent) -> Result<()> {
+    /// Returns true when the user cancels the open quote and its chord.
+    pub fn handle_insert_key_event(&self, key_event: &KeyEvent) -> Result<bool> {
         let mut text = self
             .observable
             .get_state()?
@@ -876,15 +874,15 @@ impl ChordInputManager {
                 log::debug!("Failed to read the Caps Lock toggle: {error:#}");
                 false
             });
-        let changed = type_into_quote(
-            &mut text,
-            &mut self.held_keys.lock(),
-            &mut self.carried_keys.lock(),
-            key_event,
-            caps_lock,
-        );
-        if !changed {
-            return Ok(());
+        match self
+            .sequence
+            .lock()
+            .keys
+            .type_into_quote(&mut text, key_event, caps_lock)
+        {
+            QuoteChange::Cancelled => return Ok(true),
+            QuoteChange::Unchanged => return Ok(false),
+            QuoteChange::Edited => {}
         }
         let typed_character = text.len() > previous_len;
         self.observable.set_state(|mut state| {
@@ -896,11 +894,11 @@ impl ChordInputManager {
         if typed_character {
             self.play_typing_sound();
         }
-        Ok(())
+        Ok(false)
     }
 
-    /// Caps+Space ends insert mode by closing the quote; Space is held again.
-    pub fn finish_insert(&self) -> Result<()> {
+    /// Pressing the activation gesture again closes the quote with Push held.
+    pub fn finish_insert(&self, held_modifiers: &[Key]) -> Result<()> {
         let state = self.observable.get_state()?;
         let mut input = state.input;
         input.push(Key(KeyMappingCode::Quote));
@@ -911,7 +909,7 @@ impl ChordInputManager {
             state.quotes.clone(),
             false,
         )?;
-        self.held_keys.lock().insert(Key(KeyMappingCode::Space));
+        self.sequence.lock().keys.resume(held_modifiers);
         self.run_dispatch(
             self.resolve_dispatch(&input, &state.quotes, &[ChordEventTrigger::Keydown], None)?,
             false,
@@ -946,77 +944,10 @@ fn rebase_blocks(blocks: Vec<u32>, before: &[Key], after: &[Key]) -> Vec<u32> {
     rebased
 }
 
-/// Applies one insert-mode key event to the open quote's `text`, returning whether
-/// it changed. Shift and other modifiers come from `held`, which follows the event
-/// order. As on macOS, Caps Lock capitalizes letters, with or without Shift. Key
-/// repeat types again, as in a text field, except for `carried` keys held since
-/// before insert mode began.
-fn type_into_quote(
-    text: &mut String,
-    held: &mut HashSet<Key>,
-    carried: &mut HashSet<Key>,
-    key_event: &KeyEvent,
-    caps_lock: bool,
-) -> bool {
-    should_handle_held_key_event(held, key_event);
-    let key = match key_event {
-        KeyEvent::Press(key) => key,
-        KeyEvent::Release(key) => {
-            carried.remove(key);
-            return false;
-        }
-    };
-    if carried.contains(key)
-        || Key::modifiers().contains(key)
-        || held
-            .iter()
-            .any(|key| Key::non_shift_modifiers().contains(key))
-    {
-        return false;
-    }
-    if key.0 == KeyMappingCode::Backspace {
-        return text.pop().is_some();
-    }
-    let shift = held.iter().any(|key| {
-        matches!(
-            key.0,
-            KeyMappingCode::ShiftLeft | KeyMappingCode::ShiftRight
-        )
-    });
-    match key.text_char(shift || (caps_lock && key.is_letter())) {
-        Some(character) => {
-            text.push(character);
-            true
-        }
-        None => false,
-    }
-}
-
 /// Tab shows or hides the Hint Panel, unless a typed escape waits for it: then Tab
 /// belongs to the escape, whether or not anything matches what was typed.
 fn tab_toggles_hint_panel(input: &[Key]) -> bool {
     !has_pending_escape(input)
-}
-
-/// Records `key_event` in `held_keys` and returns its handler event, with the
-/// modifiers held as of that event. The held keys follow the event order, as in
-/// insert mode. The OS key-state query cannot stand in: it reads the keyboard later
-/// than the event, and from the session, which never receives the keys Chord
-/// consumes, so Shift pressed during a chord would read as released.
-fn track_key_event(held_keys: &mut HashSet<Key>, key_event: &KeyEvent) -> ChordKeyboardEvent {
-    let fresh = should_handle_held_key_event(held_keys, key_event);
-    let held: Vec<Key> = held_keys.iter().copied().collect();
-    ChordKeyboardEvent::new(key_event, &held, !fresh)
-}
-
-fn should_handle_held_key_event(held_keys: &mut HashSet<Key>, key_event: &KeyEvent) -> bool {
-    match key_event {
-        KeyEvent::Press(key) => held_keys.insert(*key),
-        KeyEvent::Release(key) => {
-            held_keys.remove(key);
-            true
-        }
-    }
 }
 
 /// The keys as a chord sequence, such as `r,p`, for the log.
@@ -1148,11 +1079,16 @@ mod tests {
         use KeyEvent::{Press, Release};
         use KeyMappingCode::*;
         let mut text = String::new();
-        let mut held = HashSet::from([Key(Space), Key(Quote)]);
-        let mut carried = held.clone();
+        let mut keys = SessionKeys::new(
+            ActivationKeys::default(),
+            &[],
+            InstantModeModifier::default(),
+        );
+        keys.chord_event(&Press(Key(Quote)));
+        keys.open_quote();
         let mut apply = |text: &mut String, events: &[KeyEvent], caps_lock: bool| {
             for event in events {
-                type_into_quote(text, &mut held, &mut carried, event, caps_lock);
+                keys.type_into_quote(text, event, caps_lock);
             }
         };
         // Space and the quote were held to open insert mode: their repeats type nothing.
@@ -1274,8 +1210,8 @@ mod tests {
     fn handler_events_take_modifiers_from_the_keys_held_in_event_order() {
         use KeyEvent::{Press, Release};
         use KeyMappingCode::*;
-        let mut held = HashSet::new();
-        let mut track = |event: KeyEvent| track_key_event(&mut held, &event);
+        let mut session = SessionKeys::default();
+        let mut track = |event: KeyEvent| session.chord_event(&event);
         // Shift+; then Shift released before `;`: the press is shifted, the release not.
         assert!(track(Press(Key(ShiftLeft))).shift_key);
         let semicolon = track(Press(Key(Semicolon)));
@@ -1286,8 +1222,12 @@ mod tests {
         assert!(!track(Press(Key(KeyL))).repeat);
         assert!(track(Press(Key(KeyL))).repeat);
         // Modifiers held as Chord mode began count from the first key.
-        let mut held = HashSet::from([Key(ShiftRight)]);
-        assert!(track_key_event(&mut held, &Press(Key(KeyG))).shift_key);
+        let mut session = SessionKeys::new(
+            ActivationKeys::default(),
+            &[Key(ShiftRight)],
+            InstantModeModifier::default(),
+        );
+        assert!(session.chord_event(&Press(Key(KeyG))).shift_key);
     }
 
     #[test]
@@ -1313,10 +1253,7 @@ mod tests {
         // Only keys after the blocks run, and a run keeps the blocks.
         let typed = state("gde", &[2], false);
         assert!(typed.has_loose_keys());
-        assert_eq!(
-            typed.block_input().0,
-            Key::parse_sequence("gd").unwrap()
-        );
+        assert_eq!(typed.block_input().0, Key::parse_sequence("gd").unwrap());
         assert!(!state("gd", &[2], false).has_loose_keys());
         assert!(!ChordInputState::default().has_loose_keys());
     }
@@ -1342,12 +1279,24 @@ mod tests {
     fn edits_cut_blocks_at_the_first_changed_key() {
         let keys = |input: &str| Key::parse_sequence(input).unwrap();
         // Appending keeps every block.
-        assert_eq!(rebase_blocks(vec![1, 3], &keys("gde"), &keys("gdef")), vec![1, 3]);
+        assert_eq!(
+            rebase_blocks(vec![1, 3], &keys("gde"), &keys("gdef")),
+            vec![1, 3]
+        );
         // An expansion that replaces keys from index 2 ends the second block there.
-        assert_eq!(rebase_blocks(vec![1, 3], &keys("gde"), &keys("gdxy")), vec![1, 2]);
+        assert_eq!(
+            rebase_blocks(vec![1, 3], &keys("gde"), &keys("gdxy")),
+            vec![1, 2]
+        );
         // A block left empty is dropped.
-        assert_eq!(rebase_blocks(vec![1, 3], &keys("gde"), &keys("gxy")), vec![1]);
-        assert_eq!(rebase_blocks(vec![1], &keys("g"), &keys("x")), Vec::<u32>::new());
+        assert_eq!(
+            rebase_blocks(vec![1, 3], &keys("gde"), &keys("gxy")),
+            vec![1]
+        );
+        assert_eq!(
+            rebase_blocks(vec![1], &keys("g"), &keys("x")),
+            Vec::<u32>::new()
+        );
     }
 
     #[test]
@@ -1371,23 +1320,11 @@ mod tests {
 
     #[test]
     fn key_repeat_is_observed_without_reinserting_the_character() {
-        let mut held = HashSet::new();
+        let mut session = SessionKeys::default();
         let key = Key(KeyMappingCode::KeyJ);
-        assert!(should_handle_held_key_event(
-            &mut held,
-            &KeyEvent::Press(key)
-        ));
-        assert!(!should_handle_held_key_event(
-            &mut held,
-            &KeyEvent::Press(key)
-        ));
-        assert!(should_handle_held_key_event(
-            &mut held,
-            &KeyEvent::Release(key)
-        ));
-        assert!(should_handle_held_key_event(
-            &mut held,
-            &KeyEvent::Press(key)
-        ));
+        assert!(!session.chord_event(&KeyEvent::Press(key)).repeat);
+        assert!(session.chord_event(&KeyEvent::Press(key)).repeat);
+        assert!(!session.chord_event(&KeyEvent::Release(key)).repeat);
+        assert!(!session.chord_event(&KeyEvent::Press(key)).repeat);
     }
 }

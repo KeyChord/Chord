@@ -9,6 +9,7 @@ use objc2_app_kit::NSEventModifierFlags;
 #[cfg(target_os = "macos")]
 pub fn modifier_flag(code: KeyMappingCode) -> Option<NSEventModifierFlags> {
     Some(match code {
+        KeyMappingCode::Fn => NSEventModifierFlags::Function,
         KeyMappingCode::ShiftLeft | KeyMappingCode::ShiftRight => NSEventModifierFlags::Shift,
         KeyMappingCode::ControlLeft | KeyMappingCode::ControlRight => NSEventModifierFlags::Control,
         KeyMappingCode::AltLeft | KeyMappingCode::AltRight => NSEventModifierFlags::Option,
@@ -68,17 +69,19 @@ pub fn press(
     key: MediaKey,
     simulated_modifiers: NSEventModifierFlags,
     suppress_shift: bool,
-    chord_modifiers: NSEventModifierFlags,
+    keyboard: &crate::models::AppKeyboardState,
+    instant_key: crate::models::InstantModeModifier,
 ) -> anyhow::Result<()> {
-    use objc2_core_graphics::{CGEventSource, CGEventSourceStateID};
-
-    let physical = CGEventSource::flags_state(CGEventSourceStateID::HIDSystemState);
-    let modifiers = effective_modifiers(
-        physical.bits(),
-        simulated_modifiers,
-        suppress_shift,
-        chord_modifiers,
-    );
+    let held = crate::app::keyboard::AppKeyboard::held_modifier_keys();
+    let modifiers = {
+        let physical = keyboard.physical();
+        effective_modifiers(&held, simulated_modifiers, suppress_shift, |key| {
+            physical
+                .press(key)
+                .is_some_and(|press| press.activation_role)
+                || instant_key.is_key(&key)
+        })
+    };
     // Many Macs, Apple silicon ones especially, accept a synthesized brightness key and
     // change nothing. Plain presses can set brightness directly. Modified presses are
     // system shortcuts, such as Option+Brightness opening Displays settings.
@@ -92,23 +95,27 @@ pub fn press(
 }
 
 #[cfg(target_os = "macos")]
-/// `chord_modifiers` are held on the keyboard for Chord itself, such as the Instant Mode
-/// key, so only the shortcut can add them.
+/// Match physical sides before reducing to AppKit's modifier families. Explicit
+/// shortcut modifiers still apply when their physical key activated Chord.
 fn effective_modifiers(
-    physical: u64,
+    physical: &[crate::models::Key],
     simulated: NSEventModifierFlags,
     suppress_shift: bool,
-    chord_modifiers: NSEventModifierFlags,
+    mut reserved: impl FnMut(crate::models::Key) -> bool,
 ) -> NSEventModifierFlags {
-    let shortcut_modifiers = NSEventModifierFlags::Shift
-        | NSEventModifierFlags::Control
-        | NSEventModifierFlags::Option
-        | NSEventModifierFlags::Command
-        | NSEventModifierFlags::Function;
-    let physical = NSEventModifierFlags(physical as usize) - chord_modifiers;
-    let mut flags = (physical | simulated) & shortcut_modifiers;
-    if suppress_shift {
-        flags.remove(NSEventModifierFlags::Shift);
+    let mut flags = simulated;
+    for &key in physical {
+        if !reserved(key)
+            && !(suppress_shift
+                && matches!(
+                    key.0,
+                    KeyMappingCode::ShiftLeft | KeyMappingCode::ShiftRight
+                ))
+        {
+            if let Some(flag) = modifier_flag(key.0) {
+                flags |= flag;
+            }
+        }
     }
     flags
 }
@@ -253,33 +260,44 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn media_keys_combine_simulated_and_physical_modifiers() {
-        let physical = NSEventModifierFlags::CapsLock | NSEventModifierFlags::Shift;
-        let simulated = NSEventModifierFlags::Option;
-        let none = NSEventModifierFlags::empty();
+    fn media_keys_combine_physical_and_explicit_modifiers_after_filtering_roles_by_side() {
+        use crate::models::Key;
+        use KeyMappingCode::*;
+        use NSEventModifierFlags as Flags;
+        let physical = [
+            Key(AltRight),
+            Key(ControlLeft),
+            Key(MetaLeft),
+            Key(Fn),
+            Key(ShiftLeft),
+        ];
+        let reserved = |key: Key| matches!(key.0, AltRight | ControlLeft | MetaLeft | MetaRight);
         assert_eq!(
-            effective_modifiers(physical.bits() as u64, simulated, false, none),
-            simulated | NSEventModifierFlags::Shift
+            effective_modifiers(&physical, Flags::empty(), true, reserved),
+            Flags::Function
         );
         assert_eq!(
-            effective_modifiers(physical.bits() as u64, simulated, true, none),
-            simulated
+            effective_modifiers(
+                &physical,
+                Flags::Option | Flags::Shift | Flags::Command,
+                true,
+                reserved
+            ),
+            Flags::Function | Flags::Shift | Flags::Option | Flags::Command
         );
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn the_held_instant_mode_key_reaches_media_keys_only_from_the_shortcut() {
-        let command = NSEventModifierFlags::Command;
-        let physical = (command | NSEventModifierFlags::Option).bits() as u64;
-        let none = NSEventModifierFlags::empty();
+        let both_sides = [
+            Key(AltRight),
+            Key(AltLeft),
+            Key(ControlLeft),
+            Key(ControlRight),
+        ];
         assert_eq!(
-            effective_modifiers(physical, none, true, command),
-            NSEventModifierFlags::Option
+            effective_modifiers(&both_sides, Flags::empty(), false, reserved),
+            Flags::Option | Flags::Control
         );
         assert_eq!(
-            effective_modifiers(physical, command, true, command),
-            command | NSEventModifierFlags::Option
+            effective_modifiers(&[Key(ShiftRight)], Flags::empty(), false, reserved),
+            Flags::Shift
         );
     }
 }

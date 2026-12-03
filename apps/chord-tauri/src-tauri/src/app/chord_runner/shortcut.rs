@@ -60,6 +60,66 @@ fn macos_shortcut_steps(actions: Vec<SimulatedShortcutAction>) -> Result<Vec<Sho
     Ok(steps)
 }
 
+/// Windows and X11 apply the keyboard's logical modifier state to injected keys.
+#[cfg(any(not(target_os = "macos"), test))]
+pub(crate) fn simulate_with_modifiers(
+    actions: &[SimulatedShortcutAction],
+    held: &[crate::models::Key],
+    physical: impl Fn(crate::models::Key) -> Option<crate::models::PhysicalPress>,
+    mut inject: impl FnMut(crate::models::Key, bool) -> Result<()>,
+) -> Result<()> {
+    use SimulatedShortcutAction::{Press, Release};
+    use keycode::KeyMappingCode::{ShiftLeft, ShiftRight};
+    let suppress_shift = actions
+        .iter()
+        .any(|action| matches!(action, Press(_, true) | Release(_, true)));
+    let mut released = Vec::new();
+    let mut result = (|| {
+        for &key in held {
+            let press = physical(key);
+            // A swallowed physical Push has no down to restore in the target application.
+            if press.is_some_and(|press| !press.forwarded()) {
+                continue;
+            }
+            if press.is_some_and(|press| press.activation_role)
+                || (suppress_shift && matches!(key.0, ShiftLeft | ShiftRight))
+            {
+                inject(key, false)?;
+                released.push((key, press.is_some()));
+            }
+        }
+        actions.iter().try_for_each(|action| match *action {
+            Press(key, _) => inject(key, true),
+            // An explicit release must not lift a modifier still held by the user.
+            // Temporarily suppressed keys get their physical state back below.
+            Release(key, _)
+                if held.contains(&key)
+                    && !released.iter().any(|(released, _)| *released == key)
+                    && physical(key).is_some_and(|press| press.forwarded()) =>
+            {
+                Ok(())
+            }
+            Release(key, _) => inject(key, false),
+        })
+    })();
+    for (key, tracked) in released {
+        let physically_down = || !tracked || physical(key).is_some_and(|press| press.forwarded());
+        if physically_down() {
+            // Physical input can arrive during injection. Avoid a stuck modifier if
+            // the real up won the race against our restoring down.
+            let restored = inject(key, true).and_then(|()| {
+                if physically_down() {
+                    Ok(())
+                } else {
+                    inject(key, false)
+                }
+            });
+            result = result.and(restored);
+        }
+    }
+    result
+}
+
 impl ShortcutChordActionTaskRunner {
     // We use `rdev` for simulate instead of Enigo because rdev sends actual keypresses
     // instead of enigo's input injection (this works better in some apps, e.g. cmd+1 in IntelliJ)
@@ -67,11 +127,13 @@ impl ShortcutChordActionTaskRunner {
     pub fn simulate_shortcut_actions(&self, actions: Vec<SimulatedShortcutAction>) -> Result<()> {
         use crate::app::AppHandleExt;
         let steps = macos_shortcut_steps(actions)?;
-        // Media keys add the modifiers held on the keyboard. The Instant Mode key held to
-        // run this chord is Chord's, not part of the shortcut.
-        let instant_key = self.handle.app_state().settings().instant_mode_modifier();
-        let chord_modifiers = media_key::modifier_flag(instant_key.keys()[0].0)
-            .unwrap_or(NSEventModifierFlags::empty());
+        let state = self.handle.app_state();
+        let instant_key = if state.app_controller().app_mode().is_chord() {
+            state.chord_mode_manager().instant_mode_modifier()
+        } else {
+            state.settings().instant_mode_modifier()
+        };
+        let handle = self.handle.clone();
 
         // rdev must be run on the main thread. Wait for the closure so failures can
         // propagate to the task runner and trigger user feedback.
@@ -84,10 +146,14 @@ impl ShortcutChordActionTaskRunner {
                         rdev::simulate(&event, suppress_shift)
                             .map_err(|e| anyhow!("error simulating keypress: {e}"))
                     }
-                    ShortcutStep::Media(key, flags, suppress_shift) => {
-                        media_key::press(key, flags, suppress_shift, chord_modifiers)
-                            .map_err(|e| anyhow!("error pressing media key {key:?}: {e:#}"))
-                    }
+                    ShortcutStep::Media(key, flags, suppress_shift) => media_key::press(
+                        key,
+                        flags,
+                        suppress_shift,
+                        handle.app_state().keyboard().state(),
+                        instant_key,
+                    )
+                    .map_err(|e| anyhow!("error pressing media key {key:?}: {e:#}")),
                 };
                 if let Err(error) = outcome {
                     result = Err(error);
@@ -104,7 +170,8 @@ impl ShortcutChordActionTaskRunner {
 
     #[cfg(not(target_os = "macos"))]
     pub fn simulate_shortcut_actions(&self, actions: Vec<SimulatedShortcutAction>) -> Result<()> {
-        crate::desktop_platform::simulate_keys(&actions)
+        use crate::app::AppHandleExt;
+        crate::desktop_platform::simulate_keys(&actions, self.handle.app_state().keyboard().state())
     }
 
     pub fn get_start_simulated_shortcut_actions(
@@ -237,6 +304,155 @@ mod tests {
     use super::*;
     use crate::models::Key;
     use keycode::KeyMappingCode;
+
+    fn captured_role_modifiers() -> crate::models::PhysicalKeyboard {
+        use crate::models::{ActivationKeys, KeyEvent};
+        use KeyMappingCode::*;
+        let mut keyboard = crate::models::PhysicalKeyboard::default();
+        keyboard.set_activation_keys(ActivationKeys {
+            leader: Some(Key(AltRight)),
+            push: Key(ControlLeft),
+        });
+        for code in [AltLeft, AltRight, ControlLeft] {
+            keyboard.capture(KeyEvent::Press(Key(code)), false, None);
+        }
+        keyboard
+    }
+
+    #[test]
+    fn forwarded_leader_is_suppressed_by_side_and_explicit_modifiers_are_injected() {
+        use crate::models::{ActivationKeys, KeyEvent};
+        use KeyMappingCode::*;
+        use SimulatedShortcutAction::{Press, Release};
+        let mut keyboard = captured_role_modifiers();
+        let (left, leader, push, a) = (Key(AltLeft), Key(AltRight), Key(ControlLeft), Key(KeyA));
+        let mut events = Vec::new();
+        simulate_with_modifiers(
+            &[
+                Press(push, false),
+                Press(a, false),
+                Release(a, false),
+                Release(push, false),
+            ],
+            &[left, leader, push],
+            |key| keyboard.press(key),
+            |key, down| {
+                events.push((key, down));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            events,
+            [
+                (leader, false),
+                (push, true),
+                (a, true),
+                (a, false),
+                (push, false),
+                (leader, true)
+            ]
+        );
+
+        events.clear();
+        simulate_with_modifiers(
+            &[
+                Press(left, false),
+                Press(a, false),
+                Release(a, false),
+                Release(left, false),
+            ],
+            &[left, leader],
+            |key| keyboard.press(key),
+            |key, down| {
+                events.push((key, down));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            events,
+            [
+                (leader, false),
+                (left, true),
+                (a, true),
+                (a, false),
+                (leader, true)
+            ]
+        );
+
+        // Push-up can enqueue the shortcut before a settings edit and before Leader-up.
+        keyboard.capture(KeyEvent::Release(push), false, None);
+        keyboard.set_activation_keys(ActivationKeys::default());
+        events.clear();
+        simulate_with_modifiers(
+            &[
+                Press(leader, false),
+                Press(a, false),
+                Release(a, false),
+                Release(leader, false),
+            ],
+            &[left, leader],
+            |key| keyboard.press(key),
+            |key, down| {
+                events.push((key, down));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            events,
+            [
+                (leader, false),
+                (leader, true),
+                (a, true),
+                (a, false),
+                (leader, false),
+                (leader, true)
+            ]
+        );
+        keyboard.capture(KeyEvent::Release(leader), false, None);
+        keyboard.capture(KeyEvent::Press(leader), false, None);
+        assert!(!keyboard.press(leader).unwrap().activation_role);
+    }
+
+    #[test]
+    fn failed_shortcut_restores_only_modifiers_still_held_by_the_user() {
+        use crate::models::KeyEvent;
+        use KeyMappingCode::*;
+        use std::cell::RefCell;
+        let leader = Key(AltRight);
+        let key = Key(KeyA);
+        // The physical release may precede restoration or arrive while it is posted.
+        for released_at in [None, Some(key), Some(leader)] {
+            let keyboard = RefCell::new(captured_role_modifiers());
+            let mut events = Vec::new();
+            let result = simulate_with_modifiers(
+                &[SimulatedShortcutAction::Press(key, true)],
+                &[leader],
+                |key| keyboard.borrow().press(key),
+                |posted, down| {
+                    events.push((posted, down));
+                    if down && released_at == Some(posted) {
+                        keyboard
+                            .borrow_mut()
+                            .capture(KeyEvent::Release(leader), false, None);
+                    }
+                    anyhow::ensure!(posted != key, "injection failed");
+                    Ok(())
+                },
+            );
+            assert!(result.is_err());
+            let mut expected = vec![(leader, false), (key, true)];
+            if released_at != Some(key) {
+                expected.push((leader, true));
+            }
+            if released_at == Some(leader) {
+                expected.push((leader, false));
+            }
+            assert_eq!(events, expected);
+        }
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

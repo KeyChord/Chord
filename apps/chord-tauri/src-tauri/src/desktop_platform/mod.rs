@@ -1,4 +1,4 @@
-use crate::models::{Key, KeyEvent, SimulatedShortcutAction};
+use crate::models::{AppKeyboardState, KeyEvent, SimulatedShortcutAction};
 use anyhow::Result;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -20,47 +20,25 @@ pub(crate) struct DesktopProcess {
     pub window_class: Option<String>,
 }
 
-pub(crate) fn simulate_keys(actions: &[SimulatedShortcutAction]) -> Result<()> {
+pub(crate) fn simulate_keys(
+    actions: &[SimulatedShortcutAction],
+    keyboard: &AppKeyboardState,
+) -> Result<()> {
     if actions.is_empty() {
         return Ok(());
     }
-    let suppress_shift = actions.iter().any(|action| match action {
-        SimulatedShortcutAction::Press(_, suppress)
-        | SimulatedShortcutAction::Release(_, suppress) => *suppress,
-    });
-    let held = if suppress_shift {
-        held_modifier_keys()
-            .into_iter()
-            .filter(|key| {
-                matches!(
-                    key.0,
-                    keycode::KeyMappingCode::ShiftLeft | keycode::KeyMappingCode::ShiftRight
-                )
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let mut released = Vec::new();
-    for key in held {
-        if let Err(error) = inject_key(key, false) {
-            for released in released {
-                let _ = inject_key(released, true);
-            }
-            return Err(error);
-        }
-        released.push(key);
-    }
-    let result = actions.iter().try_for_each(|action| match *action {
-        SimulatedShortcutAction::Press(key, _) => inject_key(key, true),
-        SimulatedShortcutAction::Release(key, _) => inject_key(key, false),
-    });
-    released
-        .into_iter()
-        .fold(result, |result, key| result.and(inject_key(key, true)))
+    // Two runners must not observe or restore each other's temporary key ups.
+    static SIMULATION: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let _simulation = SIMULATION.lock();
+    crate::app::chord_runner::simulate_with_modifiers(
+        actions,
+        &held_modifier_keys(),
+        |key| keyboard.physical().press(key),
+        inject_key,
+    )
 }
 
-pub(crate) type KeyFilter = dyn FnMut(KeyEvent) -> bool + 'static;
+pub(crate) type KeyFilter = dyn FnMut(KeyEvent, bool) -> bool + 'static;
 pub(crate) type Ready = dyn Fn() + 'static;
 
 fn running(stop: &AtomicBool) -> bool {

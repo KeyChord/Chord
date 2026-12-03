@@ -11,6 +11,12 @@ export type FilePathslug = string;
 
 export type TomlValue = any;
 
+/** The physical keys that start a chord. With no Leader, pressing Push starts it directly. */
+export interface ActivationKeys {
+	leader?: Key | null;
+	push: Key;
+}
+
 export interface AppPermissionsState {
 	isAutostartEnabled?: boolean;
 	isAccessibilityEnabled?: boolean;
@@ -42,6 +48,7 @@ export interface AppSettingsState {
 	isOnboardingComplete: boolean;
 	isSettingsSidebarCollapsed: boolean;
 	defaultGlobalPrefixForPlaceholders: string;
+	activationKeys: ActivationKeys;
 	/** Held after a global prefix to run each key pressed with it at once. */
 	instantModeModifier: InstantModeModifier;
 }
@@ -147,7 +154,7 @@ export interface ChordInputState {
 	quotes: string[];
 	/**
 	 * `input` ends with an open quote, so keys are typed into its text instead of
-	 * the chord. Chord stays active without Space until Caps+Space closes the quote.
+	 * the chord. Chord stays active after Push is released until the activation gesture closes the quote.
 	 */
 	inserting: boolean;
 	/**

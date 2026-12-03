@@ -1,8 +1,10 @@
-import { desktopPlatform } from "@chord/dev.improve.chord.lib.state";
+import { desktopPlatform, useActivationKeys } from "@chord/dev.improve.chord.lib.state";
 import { Button } from "@chord/dev.improve.chord.components.ui.button";
 import { ArrowRight } from "lucide-react";
-import { Key } from "#keyboard-map";
-import { Click, Instruction, StepLayout } from "#step-layout";
+import { activationKeyName } from "@chord/dev.improve.chord.lib.state/activation-keys";
+import { usesActivationKey } from "#first-chord";
+import { Key, StartChordInstruction } from "#keyboard-map";
+import { Instruction, StepLayout } from "#step-layout";
 
 export function WelcomeStep({
   onContinue,
@@ -11,6 +13,14 @@ export function WelcomeStep({
   onContinue: () => void;
   onSkip: () => void;
 }) {
+  const activation = useActivationKeys();
+  const push = activationKeyName(activation.push);
+  const example =
+    desktopPlatform === "macos" && !usesActivationKey("/s", activation)
+      ? { sequence: "/s", result: "Safari opens." }
+      : !usesActivationKey("0,", activation)
+        ? { sequence: "0,", result: "Chord Settings opens." }
+        : undefined;
   return (
     <StepLayout
       title="Welcome to Chord"
@@ -31,30 +41,21 @@ export function WelcomeStep({
         <p className="mb-2 font-semibold">A chord looks like this:</p>
         <ol className="space-y-2">
           <Instruction number={1} state="current">
-            Press <Key>caps lock</Key> and <Key>space</Key> together.
+            <StartChordInstruction keys={activation} />
+            {activation.leader && <> You can now release {activationKeyName(activation.leader)}.</>}
           </Instruction>
           <Instruction number={2} state="current">
-            Let go of caps lock but <Click>keep holding space</Click>.
+            Keep holding {push} and type{" "}
+            {example
+              ? [...example.sequence].map((key) => <Key key={key}>{key}</Key>)
+              : "the letters of a chord"}
+            .
           </Instruction>
           <Instruction number={3} state="current">
-            Type{" "}
-            {desktopPlatform === "macos" ? (
-              <>
-                <Key>/</Key> <Key>s</Key>
-              </>
-            ) : (
-              <>
-                <Key>0</Key> <Key>,</Key>
-              </>
-            )}
-          </Instruction>
-          <Instruction number={4} state="current">
-            Let go of <Key>space</Key>.
+            Let go of <Key>{push}</Key>.
           </Instruction>
         </ol>
-        <p className="mt-2 text-muted-foreground">
-          {desktopPlatform === "macos" ? "Safari opens." : "Chord Settings opens."}
-        </p>
+        <p className="mt-2 text-muted-foreground">{example?.result ?? "The chord runs."}</p>
       </div>
       <p className="text-[13.5px] leading-[21px] text-muted-foreground">
         Setup takes about two minutes. We'll tell you what to click at every step, and by the end

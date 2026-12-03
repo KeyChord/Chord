@@ -116,13 +116,13 @@ target the window that was focused when the input completed, even after a delay.
 
 A quote types text into the focused app instead of running a chord. Typing `'` at
 the start of a step enters insert mode, similar to Vim. Chord stays active, so
-you can release Space and type any text, including capitals (with Shift or Caps
+you can release Push (Space by default) and type text, including capitals (with Shift or Caps
 Lock), spaces, symbols, Enter, and `'`. Caps Lock toggles as usual while
 inserting; returning to chord mode turns it off again, and leaving Chord restores
 the Caps Lock state from before Chord started. No key reaches other apps, and Backspace edits the text. Press
-Caps+Space to close the quote and return to chord mode with Space held, or Esc to
+your activation keys again to close the quote and return to chord mode with Push held, or press Esc to
 cancel Chord and discard the whole input. After closing, continue the input as
-usual: release Space to run it, or add a config block such as `` `i1` `` to type
+usual: release Push to run it, or add a config block such as `` `i1` `` to type
 one character every 100 ms (the same digits as above; without a block the text
 is typed immediately). A quote's block takes only `i`; delay the whole input instead,
 as in `` `d5`'hi' ``. A quote can stand alone, follow a repeat count (`3'hi'`),
@@ -269,7 +269,7 @@ Handlers receive the entered sequence as `this.input` (for example, `hsr12`), al
 | `@keydown:event`  | After each keydown, using the buffer after any edit.                                          |
 | `@keypress:event` | After the matching keydown handlers, for every key press, including Backspace and modifiers.  |
 | `@keyup:event`    | After each key release, using the current buffer.                                             |
-| `@input:event`    | When the chord is completed with Caps Lock, Space release, or the CLI.                        |
+| `@input:event`    | When the chord is completed in Chord Mode (including by releasing Push) or through the CLI.   |
 
 All matching lifecycle chords are visited in app/global and package priority order. Ordinary input completion keeps its first-match action priority. Initializers run before the other callbacks for a buffer snapshot, and callbacks are awaited in event order, including Promise return values. A callback failure stops the remaining callbacks for that snapshot and is reported through Chord's normal handler-error path.
 

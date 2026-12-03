@@ -1,6 +1,6 @@
 # LEON-562: global locked-prefix Instant Mode
 
-While Chord mode is active (entered with Caps+Space), type a global symbol-led
+While Chord mode is active (Caps Lock + Space by default), type a global symbol-led
 prefix such as `-` and press the Instant Mode key. The current buffer becomes one
 retained prefix. Every fresh action-key press while either side of that key is held
 executes prefix + key, without putting that key in the buffer. Release both sides to
@@ -47,14 +47,11 @@ bun test ./packages/dev/improve/chord/routes/chords/index
 bun apps/chord-tauri/_build.ts
 ```
 
-The portable Rust target compiles production key mapping, command/macro/escape
-models, observable input state and Instant Mode reducer. Its build script also
-copies the exact production `ChordInputManager::handle_key_event` and buffer helper
-bodies into an integration harness. App services, action execution and the panel
-are simulated; key events are synthetic. This checks the entry point and buffer
-transitions without Tauri system libraries. It does not prove macOS event-tap
-capture, real action execution, task lifetime, Tauri observable delivery, permissions,
-or rendered WebKit behavior. The normal full Rust test command still needs to run
+The portable Rust target drives synthetic key-down, repeat and key-up events through
+the production capture state, controller and chord input manager. It checks every
+supported Leader and Push pair, Push alone, changing bindings during a chord,
+and interactions with quote editing and Instant Mode. The harness simulates the
+app services, action execution and panel. The normal full Rust test command still needs to run
 on a configured development machine:
 
 ```sh
