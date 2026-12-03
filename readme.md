@@ -51,11 +51,11 @@ In _Chord Mode_, any keys you type will be intercepted by Chord as input. These 
 
 While _Chord Mode_ is active, the _Hint Panel_ shows what you've typed and which keys can come next. Press <kbd>Tab</kbd> to hide it, and again to show it. To start with it hidden, turn on **Hide Hint Panel by default** in Chord's settings (General → Application).
 
-### Jump Desktop on iPad
+### Caps Lock activation
 
-Jump Desktop forwards Caps Lock as a toggle and omits its physical release. With the default Caps Lock and Space bindings, you can enable **Control + Space activation** in Chord’s **Keyboard Shortcuts** settings. Press Control + Space and release Control while keeping Space held. Type your chord and release Space to run it.
+When Caps Lock is the Leader, open **Settings → General → Keyboard Shortcuts** to adjust its behavior. **Automatic** uses the hold gesture on keyboards that report key presses and releases. When the input source reports a Caps Lock toggle, press the Push key within the activation window. The default window is 750 ms.
 
-To keep using the physical Caps key, open **Settings → General → Keyboard → Hardware Keyboard → Modifier Keys** on the iPad and set **Caps Lock** to **Control**. If the iPad uses Control + Space to switch input languages, open **Jump Desktop → Settings → Keyboard → Switch Languages On** and select **Remote Computer**.
+Choose **Hold Caps Lock** to require a held Leader, or **Allow a timed tap** to use the same window on any keyboard. After activating, keep Push held while you type the chord and release it to run.
 
 ## Triggering a Chord
 

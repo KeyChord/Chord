@@ -3,7 +3,8 @@ use super::health::{Backoff, InputHealth};
 use crate::app::AppHandleExt;
 use crate::desktop_platform as platform;
 use crate::models::{
-    ActivationKeys, AppKeyboardState, CapturedKeyEvent, Key, KeyEvent, KeyEventAction,
+    ActivationKeys, AppKeyboardState, CapsActivation, CapturedKeyEvent, Key, KeyEvent,
+    KeyEventAction,
 };
 use anyhow::Result;
 use keycode::KeyMappingCode::CapsLock;
@@ -30,6 +31,12 @@ impl AppKeyboard {
         &self.keyboard_state
     }
 
+    pub fn set_caps_activation(&self, activation: CapsActivation) {
+        self.keyboard_state
+            .physical()
+            .set_caps_activation(activation);
+    }
+
     pub fn set_activation_keys(&self, keys: ActivationKeys) {
         self.keyboard_state.physical().set_activation_keys(keys);
     }
@@ -54,12 +61,12 @@ impl AppKeyboard {
         self.reset_input_state();
     }
 
-    pub fn on_normal_mode_started(&self, keys: ActivationKeys) {
+    pub fn on_normal_mode_started(&self, keys: ActivationKeys, before_timed_press: Option<bool>) {
         if !crate::models::uses_caps(keys) {
             return;
         }
         self.caps
-            .normal_mode_started(Self::get_caps_lock().unwrap_or(false));
+            .normal_mode_started(Self::get_caps_lock().unwrap_or(false), before_timed_press);
         Self::apply_caps(false);
     }
 

@@ -1,10 +1,14 @@
-use crate::models::{ActivationKeys, CapturedKeyEvent, Key, KeyEvent, KeyEventAction};
+use crate::models::{
+    ActivationKeys, CapsActivation, CapsActivationMode, CapturedKeyEvent, Key, KeyEvent,
+    KeyEventAction,
+};
 use crate::state::KeyboardObservable;
 use keycode::KeyMappingCode::{Backspace, CapsLock, Equal, Quote, ShiftLeft, ShiftRight, Tab};
 use nject::injectable;
 use parking_lot::{Mutex, MutexGuard};
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, SyncSender};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct PhysicalPress {
@@ -30,6 +34,32 @@ pub(crate) enum LeaderEvidence {
     BlindCaps,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct InputStamp {
+    pub(crate) arrived: Instant,
+    pub(crate) event_ns: Option<u64>,
+    pub(crate) source_pid: i64,
+    pub(crate) modified: bool,
+}
+
+impl InputStamp {
+    fn follows_within(self, earlier: Self, window_ms: u32) -> bool {
+        let gap = match (self.event_ns, earlier.event_ns) {
+            (Some(end), Some(start)) => end.checked_sub(start).map(Duration::from_nanos),
+            _ => self.arrived.checked_duration_since(earlier.arrived),
+        };
+        self.source_pid == earlier.source_pid
+            && gap.is_some_and(|gap| gap <= Duration::from_millis(u64::from(window_ms)))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CapsPress {
+    stamp: InputStamp,
+    /// The prior lock state is available when Chord captured the physical key.
+    prior_lock: Option<bool>,
+}
+
 /// State shared by native listeners. Hold this lock through the nonblocking enqueue so
 /// that the controller receives events in exactly the order capture observed them.
 #[derive(Default)]
@@ -39,6 +69,8 @@ pub(crate) struct PhysicalKeyboard {
     gesture: u64,
     held: HashMap<Key, PhysicalPress>,
     caps_armed: bool,
+    caps_activation: CapsActivation,
+    pending_caps: Option<CapsPress>,
     /// Buffer edits that can open or reopen a quote but have not reached the controller.
     pending_quote_edits: usize,
     inserting: bool,
@@ -48,6 +80,26 @@ pub(crate) struct PhysicalKeyboard {
 impl PhysicalKeyboard {
     pub(crate) fn set_activation_keys(&mut self, keys: ActivationKeys) {
         self.configured = keys;
+        self.pending_caps = None;
+    }
+
+    pub(crate) fn set_caps_activation(&mut self, activation: CapsActivation) {
+        self.caps_activation = activation;
+        self.pending_caps = None;
+    }
+
+    /// A Caps toggle has no held key to match against. Leave the lock change to
+    /// its source and remember it only long enough to pair with the next press.
+    pub(crate) fn caps_toggled(&mut self, stamp: InputStamp) {
+        if self.keys().leader == Some(Key(CapsLock))
+            && !self.held.contains_key(&Key(CapsLock))
+            && self.caps_activation.mode != CapsActivationMode::Hold
+        {
+            self.pending_caps = Some(CapsPress {
+                stamp,
+                prior_lock: None,
+            });
+        }
     }
 
     fn keys(&self) -> ActivationKeys {
@@ -66,6 +118,7 @@ impl PhysicalKeyboard {
         self.held.clear();
         self.active = None;
         self.caps_armed = false;
+        self.pending_caps = None;
         self.inserting = false;
         self.pending_quote_edits = 0;
     }
@@ -77,6 +130,7 @@ impl PhysicalKeyboard {
         self.active = None;
         self.held.retain(|key, _| caps && *key == Key(CapsLock));
         self.caps_armed &= caps;
+        self.pending_caps = None;
         self.inserting = false;
         self.pending_quote_edits = 0;
     }
@@ -111,6 +165,7 @@ impl PhysicalKeyboard {
             self.overflowed = true;
             self.active = None;
             self.caps_armed = false;
+            self.pending_caps = None;
             self.inserting = false;
             self.pending_quote_edits = 0;
         }
@@ -166,8 +221,61 @@ impl PhysicalKeyboard {
         caps_lock_on: Option<bool>,
         evidence: LeaderEvidence,
     ) -> (KeyEventAction, Option<CapturedKeyEvent>) {
+        let modified = self.pending_caps.is_some()
+            && Key::modifiers()
+                .iter()
+                .any(|key| self.held.contains_key(key));
+        self.capture_with_stamp(
+            event,
+            native_repeat,
+            caps_lock_on,
+            evidence,
+            InputStamp {
+                arrived: Instant::now(),
+                event_ns: None,
+                source_pid: 0,
+                modified,
+            },
+        )
+    }
+
+    pub(crate) fn capture_with_stamp(
+        &mut self,
+        event: KeyEvent,
+        native_repeat: bool,
+        caps_lock_on: Option<bool>,
+        evidence: LeaderEvidence,
+        stamp: InputStamp,
+    ) -> (KeyEventAction, Option<CapturedKeyEvent>) {
         let keys = self.keys();
         let (KeyEvent::Press(key) | KeyEvent::Release(key)) = event;
+        let timed_caps = match event {
+            KeyEvent::Press(_) => {
+                let pending = self.pending_caps.take();
+                if key == Key(CapsLock)
+                    && caps_lock_on.is_some()
+                    && keys.leader == Some(key)
+                    && self.caps_activation.mode == CapsActivationMode::Timed
+                    && evidence != LeaderEvidence::BlindCaps
+                    && !native_repeat
+                    && !self.held.contains_key(&key)
+                {
+                    self.pending_caps = Some(CapsPress {
+                        stamp,
+                        prior_lock: caps_lock_on,
+                    });
+                }
+                pending.filter(|caps| {
+                    keys.leader == Some(Key(CapsLock))
+                        && key == keys.push
+                        && !native_repeat
+                        && !stamp.modified
+                        && !self.held.contains_key(&Key(keycode::KeyMappingCode::Fn))
+                        && stamp.follows_within(caps.stamp, self.caps_activation.window_ms)
+                })
+            }
+            KeyEvent::Release(_) => None,
+        };
         let was_active = self.active();
         let mut activates = false;
         let mut held_modifiers = Vec::new();
@@ -204,8 +312,9 @@ impl PhysicalKeyboard {
                             }
                             Some(_) if evidence == LeaderEvidence::BlindCaps => false,
                             Some(leader) => {
-                                self.held.contains_key(&leader)
-                                    && (leader != Key(CapsLock) || self.caps_armed)
+                                timed_caps.is_some()
+                                    || (self.held.contains_key(&leader)
+                                        && (leader != Key(CapsLock) || self.caps_armed))
                             }
                         };
                     let consume = if key == Key(CapsLock) {
@@ -299,6 +408,7 @@ impl PhysicalKeyboard {
             event,
             activation_keys: keys,
             held_modifiers,
+            caps_lock_before_leader: timed_caps.and_then(|caps| caps.prior_lock),
             activates,
             gesture: self.gesture,
             may_edit_quote,
@@ -452,6 +562,111 @@ mod tests {
         fn repeat(&mut self, code: KeyMappingCode) -> (KeyEventAction, Option<CapturedKeyEvent>) {
             self.capture(KeyEvent::Press(Key(code)), true, None)
         }
+    }
+
+    fn stamp(ms: u64, source_pid: i64) -> InputStamp {
+        InputStamp {
+            arrived: Instant::now(),
+            event_ns: Some(ms * 1_000_000),
+            source_pid,
+            modified: false,
+        }
+    }
+
+    fn press_at(
+        keyboard: &mut PhysicalKeyboard,
+        key: KeyMappingCode,
+        at: InputStamp,
+    ) -> (KeyEventAction, Option<CapturedKeyEvent>) {
+        keyboard.capture_with_stamp(
+            KeyEvent::Press(Key(key)),
+            false,
+            (key == CapsLock).then_some(false),
+            LeaderEvidence::PhysicalKeys,
+            at,
+        )
+    }
+
+    #[test]
+    fn automatic_accepts_toggle_only_input_and_requires_a_hold_for_physical_caps() {
+        let mut keyboard = PhysicalKeyboard::default();
+        press_at(&mut keyboard, CapsLock, stamp(10, 0));
+        keyboard.up(CapsLock);
+        assert_eq!(press_at(&mut keyboard, Space, stamp(20, 0)).0, Forward);
+        keyboard.up(Space);
+
+        press_at(&mut keyboard, CapsLock, stamp(25, 0));
+        let (action, start) = press_at(&mut keyboard, Space, stamp(2000, 0));
+        assert_eq!(action, Consume);
+        assert!(start.unwrap().activates_chord_mode());
+        keyboard.up(CapsLock);
+        keyboard.up(Space);
+
+        keyboard.caps_toggled(stamp(3000, 123));
+        let (action, start) = press_at(&mut keyboard, Space, stamp(3750, 123));
+        assert_eq!(action, Consume);
+        let start = start.unwrap();
+        assert!(start.activates_chord_mode());
+        assert_eq!(start.caps_lock_before_leader, None);
+        assert!(!keyboard.held.contains_key(&Key(CapsLock)));
+        assert_eq!(keyboard.up(Space).0, Consume);
+        assert!(!keyboard.active());
+    }
+
+    #[test]
+    fn timed_caps_uses_the_configured_window_and_remembers_the_prior_lock() {
+        let mut keyboard = PhysicalKeyboard::default();
+        keyboard.set_activation_keys(keys(Some(CapsLock), KeyJ));
+        keyboard.set_caps_activation(CapsActivation::new(CapsActivationMode::Timed, 180).unwrap());
+        for (push_at, expected) in [(190, true), (191, false)] {
+            press_at(&mut keyboard, CapsLock, stamp(10, 0));
+            keyboard.up(CapsLock);
+            let (action, input) = press_at(&mut keyboard, KeyJ, stamp(push_at, 0));
+            assert_eq!(action == Consume, expected);
+            if let Some(input) = input {
+                assert!(input.activates_chord_mode());
+                assert_eq!(input.caps_lock_before_leader, Some(false));
+            }
+            keyboard.up(KeyJ);
+        }
+    }
+
+    #[test]
+    fn a_timed_toggle_matches_one_fresh_unmodified_push_from_the_same_source() {
+        let mut keyboard = PhysicalKeyboard::default();
+        for (key, at, repeat) in [
+            (Space, stamp(200, 0), false),
+            (Space, stamp(851, 123), false),
+            (Space, stamp(99, 123), false),
+            (
+                Space,
+                InputStamp {
+                    modified: true,
+                    ..stamp(200, 123)
+                },
+                false,
+            ),
+            (Space, stamp(200, 123), true),
+            (KeyA, stamp(200, 123), false),
+        ] {
+            keyboard.caps_toggled(stamp(100, 123));
+            let (action, input) = keyboard.capture_with_stamp(
+                KeyEvent::Press(Key(key)),
+                repeat,
+                None,
+                LeaderEvidence::PhysicalKeys,
+                at,
+            );
+            assert_eq!(action, Forward);
+            assert!(input.is_none());
+            keyboard.up(key);
+            assert_eq!(press_at(&mut keyboard, Space, stamp(300, 123)).0, Forward);
+            keyboard.up(Space);
+        }
+
+        keyboard.set_caps_activation(CapsActivation::new(CapsActivationMode::Hold, 750).unwrap());
+        keyboard.caps_toggled(stamp(100, 123));
+        assert_eq!(press_at(&mut keyboard, Space, stamp(200, 123)).0, Forward);
     }
 
     #[test]

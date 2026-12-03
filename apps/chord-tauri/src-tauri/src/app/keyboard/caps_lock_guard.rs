@@ -6,9 +6,8 @@
 //! - A plain Caps tap toggles Caps Lock. Turning it off happens at
 //!   key-down, like macOS; turning it on waits for release, because at key-down Chord
 //!   cannot know whether Push will follow and make the press an activation.
-//! - Caps as Leader arms only when Caps Lock was off. With Caps Lock on, the
-//!   press turns it off and a Push that follows reaches the application: someone writing in capitals
-//!   can end the word with a space.
+//! - A held Caps Leader arms when Caps Lock was off. A timed activation can use
+//!   the press in either state and carries the prior lock state into the gesture.
 //! - Normal mode keeps Caps Lock off, and Chord's exit restores the state from before
 //!   it started. Toggles made while typing in insert mode are not kept.
 
@@ -39,10 +38,15 @@ impl CapsLockGuard {
     }
 
     /// A gesture using Caps started normal mode, from idle or from insert mode. The press was
-    /// an activation, not a tap; returns the state to apply (always off).
-    pub fn normal_mode_started(&self, current: bool) -> bool {
+    /// an activation. A timed physical tap carries the prior state even if its
+    /// release already changed the lock. Normal mode always clears the lock.
+    pub fn normal_mode_started(&self, current: bool, before_timed_press: Option<bool>) -> bool {
         let mut state = self.0.lock();
-        let before = state.before_press.take().unwrap_or(current);
+        let before = state
+            .before_press
+            .take()
+            .or(before_timed_press)
+            .unwrap_or(current);
         // Returning from insert mode keeps the state from before Chord started.
         state.saved.get_or_insert(before);
         false
@@ -96,12 +100,29 @@ mod tests {
             self.apply(change);
         }
         fn start_normal_mode(&mut self) {
-            let change = self.guard.normal_mode_started(self.caps_lock);
+            let change = self.guard.normal_mode_started(self.caps_lock, None);
             self.apply(Some(change));
         }
         fn end_chord(&mut self) {
             let change = self.guard.chord_ended();
             self.apply(change);
+        }
+    }
+
+    #[test]
+    fn a_timed_tap_restores_the_lock_state_from_before_caps_went_down() {
+        for before in [false, true] {
+            let mut computer = Computer::new(before);
+            computer.press(false);
+            computer.release();
+            assert_eq!(computer.caps_lock, !before);
+            let enabled = computer
+                .guard
+                .normal_mode_started(computer.caps_lock, Some(before));
+            computer.apply(Some(enabled));
+            assert!(!computer.caps_lock);
+            computer.end_chord();
+            assert_eq!(computer.caps_lock, before);
         }
     }
 

@@ -16,7 +16,11 @@ import {
   INSTANT_MODE_MODIFIERS,
   instantModeModifierLabel,
 } from "@chord/dev.improve.chord.lib.state/instant-mode-modifier";
-import type { InstantModeModifier } from "@chord/dev.improve.chord.lib.typeshare";
+import {
+  CapsActivationMode,
+  type CapsActivation,
+  type InstantModeModifier,
+} from "@chord/dev.improve.chord.lib.typeshare";
 import { ActivationShortcutKeys } from "@chord/dev.improve.chord.routes.settings._components.shortcut-keys";
 import {
   ACTIVATION_KEY_GROUPS,
@@ -28,6 +32,7 @@ import {
   type ActivationKeys,
 } from "@chord/dev.improve.chord.lib.state/activation-keys";
 import { TriangleAlert } from "lucide-react";
+import { useState } from "react";
 
 export function ActivationTriggerCard() {
   const settings = useSettingsState().data;
@@ -92,6 +97,9 @@ export function ActivationTriggerCard() {
           <p role="alert" className="preference-description">
             Couldn’t save the activation keys.
           </p>
+        )}
+        {shown.leader === "CapsLock" && settings?.capsActivation && (
+          <CapsActivationRows preference={settings.capsActivation} push={push} />
         )}
         {shown.leader === DEFAULT_ACTIVATION_KEYS.leader &&
           shown.push === DEFAULT_ACTIVATION_KEYS.push && <ControlSpaceRow />}
@@ -198,6 +206,85 @@ function InstantModeKeyRow({ activation }: { activation: ActivationKeys }) {
   );
 }
 
+const capsActivationModes = [
+  { value: CapsActivationMode.Automatic, label: "Automatic" },
+  { value: CapsActivationMode.Hold, label: "Hold Caps Lock" },
+  { value: CapsActivationMode.Timed, label: "Allow a timed tap" },
+];
+
+function CapsActivationRows({ preference, push }: { preference: CapsActivation; push: string }) {
+  const save = useMutation({
+    mutationFn: ({ mode, windowMs }: CapsActivation) => taurpc.setCapsActivation(mode, windowMs),
+  });
+  const shown = save.isPending ? save.variables : preference;
+  const [draft, setDraft] = useState<string | null>(null);
+  const windowMs = draft === null ? shown.windowMs : Number(draft);
+  const valid = Number.isInteger(windowMs) && windowMs >= 1 && windowMs <= 5000;
+
+  return (
+    <>
+      <div className="preference-row">
+        <div className="min-w-0 flex-1">
+          <Label htmlFor="caps-activation" className="preference-label">
+            Caps Lock activation
+          </Label>
+          <p id="caps-activation-description" className="preference-description">
+            Automatic uses the timing window when the keyboard sends only a Caps Lock toggle. Allow
+            a timed tap to use the window on any keyboard.
+          </p>
+          {save.isError && (
+            <p role="alert" className="text-xs text-destructive">
+              Couldn’t save Caps Lock activation.
+            </p>
+          )}
+        </div>
+        <Select
+          id="caps-activation"
+          aria-describedby="caps-activation-description"
+          options={capsActivationModes}
+          value={shown.mode}
+          disabled={save.isPending}
+          onValueChange={(mode) => save.mutate({ ...shown, mode: mode as CapsActivationMode })}
+        />
+      </div>
+      {shown.mode !== CapsActivationMode.Hold && (
+        <div className="preference-row">
+          <div className="min-w-0 flex-1">
+            <Label htmlFor="caps-activation-window" className="preference-label">
+              Activation window (ms)
+            </Label>
+            <p id="caps-activation-window-description" className="preference-description">
+              How soon {push} must follow Caps Lock. Enter 1 to 5000 milliseconds.
+            </p>
+          </div>
+          <input
+            id="caps-activation-window"
+            className="mac-field w-24 shrink-0"
+            aria-describedby="caps-activation-window-description"
+            aria-invalid={!valid}
+            type="number"
+            min={1}
+            max={5000}
+            step={1}
+            value={draft ?? shown.windowMs}
+            disabled={save.isPending}
+            onChange={(event) => setDraft(event.currentTarget.value)}
+            onBlur={() => {
+              if (!valid) return;
+              setDraft(null);
+              if (windowMs !== shown.windowMs) save.mutate({ ...shown, windowMs });
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
+              if (event.key === "Escape") setDraft(null);
+            }}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
 function ControlSpaceRow() {
   const settings = useSettingsState().data;
   const save = useMutation({ mutationFn: taurpc.setControlSpaceEnabled });
@@ -210,8 +297,7 @@ function ControlSpaceRow() {
           Control + Space activation
         </Label>
         <p id="control-space-description" className="preference-description">
-          Also start a chord with Control + Space. To use the Caps key in Jump Desktop, map Caps
-          Lock to Control in the iPad’s Hardware Keyboard settings.
+          Also start a chord with Control + Space.
         </p>
         {save.isError && (
           <p role="alert" className="text-xs text-destructive">

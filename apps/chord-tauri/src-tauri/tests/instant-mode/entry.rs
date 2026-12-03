@@ -541,7 +541,7 @@ impl ControllerHandle {
     fn keyboard(&self) -> &Self {
         self
     }
-    fn on_normal_mode_started(&self, _: ActivationKeys) {}
+    fn on_normal_mode_started(&self, _: ActivationKeys, _: Option<bool>) {}
     fn chord_mode_manager(&self) -> &ChordInputManager {
         &self.0
     }
@@ -585,6 +585,7 @@ impl Controller {
             activation_keys,
             activates,
             held_modifiers: vec![],
+            caps_lock_before_leader: None,
             gesture: 1,
             may_edit_quote: false,
         })

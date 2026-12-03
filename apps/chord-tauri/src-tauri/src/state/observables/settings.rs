@@ -1,5 +1,7 @@
 use crate::define_observable;
-use crate::models::{ActivationKeys, DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantModeModifier};
+use crate::models::{
+    ActivationKeys, CapsActivation, DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantModeModifier,
+};
 use serde::Serialize;
 use typeshare::typeshare;
 
@@ -20,6 +22,7 @@ pub struct AppSettingsState {
     pub is_settings_sidebar_collapsed: bool,
     pub default_global_prefix_for_placeholders: char,
     pub activation_keys: ActivationKeys,
+    pub caps_activation: CapsActivation,
     /// Held after a global prefix to run each key pressed with it at once.
     pub instant_mode_modifier: InstantModeModifier,
 }
@@ -44,6 +47,7 @@ impl Default for AppSettingsState {
             is_settings_sidebar_collapsed: false,
             default_global_prefix_for_placeholders: DEFAULT_GLOBAL_PLACEHOLDER_PREFIX,
             activation_keys: ActivationKeys::default(),
+            caps_activation: CapsActivation::default(),
             instant_mode_modifier: InstantModeModifier::default(),
         }
     }
@@ -62,12 +66,22 @@ impl AppSettingsObservable {
         &self,
         apply: impl FnOnce() -> anyhow::Result<ActivationKeys>,
     ) -> anyhow::Result<()> {
+        self.update_input_preferences(|settings| {
+            settings.activation_keys = apply()?;
+            Ok(())
+        })
+    }
+
+    pub fn update_input_preferences(
+        &self,
+        update: impl FnOnce(&mut AppSettingsState) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
         let _guard = self
             .mutex
             .write()
             .map_err(|_| anyhow::anyhow!("settings lock poisoned"))?;
         let mut settings = self.state.get()?;
-        settings.activation_keys = apply()?;
+        update(&mut settings)?;
         Ok(self.state.set(settings)?)
     }
 }

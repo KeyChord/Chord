@@ -1,7 +1,7 @@
 use crate::app::AppHandleExt;
 use crate::app::settings::settings_ui::SettingsUi;
 use crate::models::{
-    ActivationKeys, DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantModeModifier,
+    ActivationKeys, CapsActivation, DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantModeModifier,
     parse_global_placeholder_prefix,
 };
 use crate::startup::APP_STATE_STORE_PATH;
@@ -49,6 +49,35 @@ impl AppSettings {
             log::warn!("Could not refresh activation keys in the tray menu: {error:#}");
         }
         Ok(())
+    }
+
+    pub(super) fn load_caps_activation(&self) -> anyhow::Result<()> {
+        self.observable.update_input_preferences(|settings| {
+            let store = self.handle.store(APP_STATE_STORE_PATH)?;
+            let activation = store
+                .get(CAPS_ACTIVATION_KEY)
+                .and_then(|value| serde_json::from_value::<CapsActivation>(value).ok())
+                .filter(|saved| CapsActivation::WINDOW_MS.contains(&saved.window_ms))
+                .unwrap_or_default();
+            self.handle
+                .app_state()
+                .keyboard()
+                .set_caps_activation(activation);
+            settings.caps_activation = activation;
+            Ok(())
+        })
+    }
+
+    pub fn set_caps_activation(&self, activation: CapsActivation) -> anyhow::Result<()> {
+        self.observable.update_input_preferences(|settings| {
+            self.save_preference(CAPS_ACTIVATION_KEY, serde_json::to_value(activation)?)?;
+            self.handle
+                .app_state()
+                .keyboard()
+                .set_caps_activation(activation);
+            settings.caps_activation = activation;
+            Ok(())
+        })
     }
 
     fn save_preference(&self, key: &str, value: serde_json::Value) -> anyhow::Result<()> {
@@ -405,6 +434,7 @@ const SETTINGS_SIDEBAR_COLLAPSED_KEY: &str = "settingsSidebarCollapsed";
 const DEFAULT_GLOBAL_PREFIX_FOR_PLACEHOLDERS_KEY: &str = "defaultGlobalPrefixForPlaceholders";
 const INSTANT_MODE_MODIFIER_KEY: &str = "instantModeModifier";
 const ACTIVATION_KEYS_KEY: &str = "activationKeys";
+const CAPS_ACTIVATION_KEY: &str = "capsActivation";
 
 fn saved_activation_keys(value: Option<serde_json::Value>) -> ActivationKeys {
     match value.map(serde_json::from_value).transpose() {

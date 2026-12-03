@@ -9,8 +9,8 @@ use crate::app::AppHandleExt;
 use crate::app::dev_lockfile_detector::DevLockfileDetector;
 use crate::app::permissions::InputPermissions;
 use crate::models::{
-    ActivationKeys, AppKeyboardState, CapturedKeyEvent, Key, KeyEvent, KeyEventAction,
-    LeaderEvidence,
+    ActivationKeys, AppKeyboardState, CapsActivation, CapturedKeyEvent, InputStamp, Key, KeyEvent,
+    KeyEventAction, LeaderEvidence,
 };
 use crate::scheduling::{ThreadPriority, raise_current_thread, raise_current_thread_and_report};
 use anyhow::Result;
@@ -30,7 +30,7 @@ pub const SUPERVISOR_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Copy)]
 enum InputSource {
-    Tap(u64),
+    Tap(InputStamp),
     Hotkey,
     KeyWindow,
 }
@@ -178,6 +178,12 @@ impl AppKeyboard {
 
     pub fn set_control_space_enabled(&self, enabled: bool) {
         self.control_space_enabled.store(enabled, Ordering::Relaxed);
+    }
+
+    pub fn set_caps_activation(&self, activation: CapsActivation) {
+        self.keyboard_state
+            .physical()
+            .set_caps_activation(activation);
     }
 
     pub fn set_activation_keys(&self, keys: ActivationKeys) {
@@ -396,14 +402,16 @@ impl AppKeyboard {
 
     /// A gesture using Caps started normal mode, from idle or from insert mode.
     /// Caps Lock stays off while normal mode is active. Called by the controller.
-    pub fn on_normal_mode_started(&self, keys: ActivationKeys) {
+    pub fn on_normal_mode_started(&self, keys: ActivationKeys, before_timed_press: Option<bool>) {
         if !crate::models::uses_caps(keys) {
             return;
         }
         let current = Self::get_caps_lock()
             .inspect_err(|error| log::warn!("Failed to read the Caps Lock toggle: {error:#}"))
             .unwrap_or(false);
-        let enabled = self.caps_lock_guard.normal_mode_started(current);
+        let enabled = self
+            .caps_lock_guard
+            .normal_mode_started(current, before_timed_press);
         Self::apply_caps_lock(enabled);
     }
 
@@ -647,12 +655,15 @@ impl AppKeyboard {
         };
         let caps_released = event == KeyEvent::Release(Key(KeyMappingCode::CapsLock));
         let is_space_press = event == KeyEvent::Press(Key(KeyMappingCode::Space));
-        let time = KeyTime {
-            event_ns: match source {
-                InputSource::Tap(ns) => Some(ns),
-                _ => None,
+        let time = match source {
+            InputSource::Tap(stamp) => KeyTime {
+                event_ns: stamp.event_ns,
+                arrived: stamp.arrived,
             },
-            arrived: Instant::now(),
+            _ => KeyTime {
+                event_ns: None,
+                arrived: Instant::now(),
+            },
         };
         let mut physical = self.keyboard_state.physical();
         if matches!(source, InputSource::Hotkey)
@@ -662,12 +673,18 @@ impl AppKeyboard {
             // A registration left over from a blind Caps press or a settings change.
             return KeyEventAction::Forward;
         }
-        let (action, input) = if control_space {
-            physical.capture_with_leader(event, repeat, caps_lock_on, LeaderEvidence::ControlSpace)
+        let evidence = if control_space {
+            LeaderEvidence::ControlSpace
         } else if matches!(source, InputSource::Hotkey) && caps_lock_on.is_some() {
-            physical.capture_with_leader(event, repeat, caps_lock_on, LeaderEvidence::BlindCaps)
+            LeaderEvidence::BlindCaps
         } else {
-            physical.capture(event, repeat, caps_lock_on)
+            LeaderEvidence::PhysicalKeys
+        };
+        let (action, input) = match source {
+            InputSource::Tap(stamp) => {
+                physical.capture_with_stamp(event, repeat, caps_lock_on, evidence, stamp)
+            }
+            _ => physical.capture_with_leader(event, repeat, caps_lock_on, evidence),
         };
         let activated = input
             .as_ref()
@@ -769,7 +786,7 @@ impl AppKeyboard {
         let InputSingletons {
             keyboard, detector, ..
         } = input_singletons(&self.handle);
-        let sink = move |event: TapEvent, event_ns: u64| -> TapAction {
+        let sink = move |event: TapEvent, stamp: InputStamp| -> TapAction {
             detector
                 .with_input_owner(|generation| {
                     match event {
@@ -794,7 +811,10 @@ impl AppKeyboard {
                         TapEvent::Key(_) | TapEvent::Repeat(_) | TapEvent::ControlSpacePressed => {}
                         TapEvent::RemappedCapsRepeat => return TapAction::Consume,
                         TapEvent::NativeCapsToggle => {
-                            keyboard.on_native_caps_toggle();
+                            keyboard.state().physical().caps_toggled(stamp);
+                            if stamp.source_pid == 0 {
+                                keyboard.on_native_caps_toggle();
+                            }
                             return TapAction::Forward;
                         }
                         // Only the input owner rewrites, so two instances never both do.
@@ -802,7 +822,7 @@ impl AppKeyboard {
                         TapEvent::CapsLockRepeated => return TapAction::Consume,
                     };
                     keyboard
-                        .ingest(&queue, generation, event, InputSource::Tap(event_ns))
+                        .ingest(&queue, generation, event, InputSource::Tap(stamp))
                         .into()
                 })
                 .unwrap_or(TapAction::Forward)

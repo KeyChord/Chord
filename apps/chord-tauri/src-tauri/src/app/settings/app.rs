@@ -20,6 +20,9 @@ impl AppSingleton for AppSettings {
         if let Err(error) = self.load_activation_keys() {
             log::warn!("Using the default activation keys: {error:#}");
         }
+        if let Err(error) = self.load_caps_activation() {
+            log::warn!("Using the default Caps Lock activation preference: {error:#}");
+        }
         if let Err(error) = self.refresh_cli_installation() {
             log::warn!("Could not refresh command line installation: {error:#}");
         }

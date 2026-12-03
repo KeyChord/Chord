@@ -4,6 +4,45 @@ use keycode::KeyMappingCode::{self, *};
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
+#[typeshare]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CapsActivationMode {
+    #[default]
+    Automatic,
+    Hold,
+    Timed,
+}
+
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapsActivation {
+    pub mode: CapsActivationMode,
+    pub window_ms: u32,
+}
+
+impl CapsActivation {
+    pub const WINDOW_MS: std::ops::RangeInclusive<u32> = 1..=5000;
+
+    pub fn new(mode: CapsActivationMode, window_ms: u32) -> Result<Self> {
+        ensure!(
+            Self::WINDOW_MS.contains(&window_ms),
+            "The Caps Lock activation window must be between 1 and 5000 ms"
+        );
+        Ok(Self { mode, window_ms })
+    }
+}
+
+impl Default for CapsActivation {
+    fn default() -> Self {
+        Self {
+            mode: CapsActivationMode::Automatic,
+            window_ms: 750,
+        }
+    }
+}
+
 /// The physical keys that start a chord. With no Leader, pressing Push starts it directly.
 #[typeshare]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,6 +201,16 @@ fn activation_key(code: &str, role: &str) -> Result<Key> {
 mod tests {
     use super::*;
     use serde_json::{from_value, json, to_value};
+
+    #[test]
+    fn caps_activation_window_is_positive_and_bounded() {
+        let default = CapsActivation::default();
+        assert_eq!(default.mode, CapsActivationMode::Automatic);
+        assert_eq!(default.window_ms, 750);
+        for invalid in [0, 5001, u32::MAX] {
+            assert!(CapsActivation::new(CapsActivationMode::Automatic, invalid).is_err());
+        }
+    }
 
     #[test]
     fn physical_codes_round_trip_including_push_only() {

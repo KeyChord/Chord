@@ -51,10 +51,10 @@ impl AppController {
                 if chord_mode_manager.is_inserting() {
                     if input.activation_keys == activation && input.activates_chord_mode() {
                         chord_mode_manager.finish_insert(&input.held_modifiers)?;
-                        self.handle
-                            .app_state()
-                            .keyboard()
-                            .on_normal_mode_started(input.activation_keys);
+                        self.handle.app_state().keyboard().on_normal_mode_started(
+                            input.activation_keys,
+                            input.caps_lock_before_leader,
+                        );
                     } else if chord_mode_manager.handle_insert_key_event(key_event)? {
                         self.set_idle_mode()?;
                     }
@@ -70,10 +70,10 @@ impl AppController {
             AppMode::Idle => {
                 if input.activates_chord_mode() {
                     self.set_chord_mode(input.activation_keys, &input.held_modifiers)?;
-                    self.handle
-                        .app_state()
-                        .keyboard()
-                        .on_normal_mode_started(input.activation_keys);
+                    self.handle.app_state().keyboard().on_normal_mode_started(
+                        input.activation_keys,
+                        input.caps_lock_before_leader,
+                    );
                 }
             }
         }

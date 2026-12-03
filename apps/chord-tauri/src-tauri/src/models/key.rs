@@ -27,6 +27,8 @@ pub struct CapturedKeyEvent {
     pub activation_keys: crate::models::ActivationKeys,
     /// The physical modifiers at activation, including modifier keys used as roles.
     pub held_modifiers: Vec<Key>,
+    /// A timed physical Caps tap can finish before the gesture starts.
+    pub(crate) caps_lock_before_leader: Option<bool>,
     pub(crate) activates: bool,
     /// Identifies the gesture even if the controller is several gestures behind.
     pub(crate) gesture: u64,

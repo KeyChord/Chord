@@ -22,6 +22,17 @@ export interface AppPermissionsState {
 	isAccessibilityEnabled?: boolean;
 }
 
+export enum CapsActivationMode {
+	Automatic = "automatic",
+	Hold = "hold",
+	Timed = "timed",
+}
+
+export interface CapsActivation {
+	mode: CapsActivationMode;
+	windowMs: number;
+}
+
 /**
  * The modifier held for Instant Mode: with a global prefix locked, each key pressed
  * while it is held runs the prefix and that key at once. Chosen in Settings.
@@ -49,6 +60,7 @@ export interface AppSettingsState {
 	isSettingsSidebarCollapsed: boolean;
 	defaultGlobalPrefixForPlaceholders: string;
 	activationKeys: ActivationKeys;
+	capsActivation: CapsActivation;
 	/** Held after a global prefix to run each key pressed with it at once. */
 	instantModeModifier: InstantModeModifier;
 }

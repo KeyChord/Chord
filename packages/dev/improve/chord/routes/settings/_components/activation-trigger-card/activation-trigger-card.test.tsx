@@ -2,7 +2,11 @@ import { afterAll, expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@chord/com.npmjs.tanstack__react-query";
 import type { ActivationKeys } from "@chord/dev.improve.chord.lib.state/activation-keys";
-import { InstantModeModifier } from "@chord/dev.improve.chord.lib.typeshare";
+import {
+  CapsActivationMode,
+  InstantModeModifier,
+  type CapsActivation,
+} from "@chord/dev.improve.chord.lib.typeshare";
 import { ShortcutKeys } from "@chord/dev.improve.chord.routes.settings._components.shortcut-keys";
 
 const previousWindow = globalThis.window;
@@ -22,15 +26,23 @@ function render(
     typingSoundsEnabled = false,
     activationKeys,
     controlSpaceEnabled = false,
+    capsActivation = { mode: CapsActivationMode.Automatic, windowMs: 750 },
   }: {
     typingSoundsEnabled?: boolean;
     activationKeys?: ActivationKeys;
     controlSpaceEnabled?: boolean;
+    capsActivation?: CapsActivation;
   } = {},
 ) {
   const client = new QueryClient();
   client.setQueryData(["tauri-observable-states"], {
-    settings: { instantModeModifier, typingSoundsEnabled, activationKeys, controlSpaceEnabled },
+    settings: {
+      instantModeModifier,
+      typingSoundsEnabled,
+      activationKeys,
+      controlSpaceEnabled,
+      capsActivation,
+    },
   });
   client.setQueryData(["voice-over-uses-caps-lock"], true);
   return renderToString(
@@ -71,6 +83,31 @@ test("Caps Lock and Space share one keycap at the start of a shortcut", () => {
   expect(shortcut.match(/<kbd/g)).toHaveLength(3);
   expect(shortcut.match(/>then<\/span>/g)).toHaveLength(2);
   expect(renderToString(<ShortcutKeys shortcut="cmd+space" />)).not.toContain("caps-space-glyph");
+});
+
+test("Caps timing defaults to Automatic and shows the saved window for Caps Leader", () => {
+  const defaultHtml = render(InstantModeModifier.Meta);
+  expect(defaultHtml).toContain('value="automatic" selected=""');
+  expect(defaultHtml).toMatch(/<input[^>]+id="caps-activation-window"[^>]+value="750"/);
+
+  const timedHtml = render(InstantModeModifier.Meta, {
+    activationKeys: { leader: "CapsLock", push: "KeyJ" },
+    capsActivation: { mode: CapsActivationMode.Timed, windowMs: 350 },
+  });
+  expect(timedHtml).toContain('value="timed" selected=""');
+  expect(timedHtml).toContain("How soon J must follow Caps Lock.");
+  expect(timedHtml).toMatch(/<input[^>]+id="caps-activation-window"[^>]+value="350"/);
+});
+
+test("Hold hides the window and a different Leader hides the Caps preference", () => {
+  const hold = render(InstantModeModifier.Meta, {
+    capsActivation: { mode: CapsActivationMode.Hold, windowMs: 750 },
+  });
+  expect(hold).toContain('value="hold" selected=""');
+  expect(hold).not.toContain('id="caps-activation-window"');
+  expect(
+    render(InstantModeModifier.Meta, { activationKeys: { leader: "ControlLeft", push: "Space" } }),
+  ).not.toContain('id="caps-activation"');
 });
 
 test("Control + Space activation is off until enabled", () => {

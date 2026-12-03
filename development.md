@@ -266,10 +266,10 @@ guardian can start up to 10 seconds late after a quick relaunch. Its log is
 `<label>.log` next to the state file. A development launch re-registers the agent
 when the executable path changes.
 
-Only a Caps press made with Caps Lock off can start Chord with Space. With Caps Lock
-on, the press turns it off and a Space that follows is typed, which is how someone
-writing in capitals ends a word. The tap reads the lock state from the flags of the
-press.
+For a held activation, Caps as Leader arms when pressed with Caps Lock off. With
+Caps Lock on, pressing Caps turns it off so someone typing in capitals can end the
+word with a space. The tap reads the lock state from the flags of the press. Timed
+activation can also use that press and restores the prior lock state when Chord ends.
 
 Secure Input hides key presses from every event tap, and a password field, Terminal's
 Secure Keyboard Entry, or an app that forgot to turn it off can have it on for hours.
@@ -301,9 +301,14 @@ pressed within one slice arrive together. To know how close real presses come,
 timestamps, and logs a new shortest gap and a summary every 50 activations and on
 quit (`Caps+Space: Space followed Caps by …`).
 
-A Caps Lock toggle that macOS makes itself (keycode 57 in the tap) means another app
-removed the mapping, and Chord installs it again. UTM's "Caps Lock as key" mode does
-this on launch.
+A Caps Lock toggle from macOS (keycode 57 in the session tap) can mean another app
+removed the mapping. Chord checks the mapping and reinstalls it when needed. UTM's
+"Caps Lock as key" mode can remove it on launch.
+
+When Caps Lock is the Leader, Automatic mode can use an explicit Caps Lock toggle
+as the first event of a timed activation. The next unmodified press must be the
+configured Push key from the same event source and fall within the window. Timed
+mode also accepts a physical Caps tap. Hold mode uses the physical press and release.
 
 Apps learn about Caps Lock changes from `flagsChanged` events. A real toggle sends
 one with keycode 57. `IOHIDSetModifierLockState` instead sends one with keycode 255
