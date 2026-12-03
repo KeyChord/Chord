@@ -18,7 +18,11 @@ import { ChordReposCard } from "@chord/dev.improve.chord.routes.settings._compon
 import { LocalFoldersCard } from "@chord/dev.improve.chord.routes.settings._components.local-folders-card";
 import { PersonalChords } from "@chord/dev.improve.chord.routes.settings._components.personal-chords";
 import { ChevronRight, ListOrdered, Search, X } from "lucide-react";
-import { useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import {
+  SegmentedControl,
+  segmentPanelProps,
+} from "@chord/dev.improve.chord.routes.settings._components.segmented-control";
+import { useId, useMemo, useState } from "react";
 
 export function SettingsChordsPage({ configurePackage }: { configurePackage?: string }) {
   return (
@@ -35,80 +39,6 @@ export function SettingsChordsPage({ configurePackage }: { configurePackage?: st
 }
 
 type View = "packages" | "personal";
-
-const views: { value: View; label: string }[] = [
-  { value: "packages", label: "Packages" },
-  { value: "personal", label: "Local Chords" },
-];
-
-/**
- * A capsule segmented control. Segments share one width, so the control never resizes, a thumb
- * slides to the selected one, and the arrow keys move between them like an AppKit tab view.
- */
-function SegmentedControl({
-  value,
-  onChange,
-  badges,
-  idPrefix,
-}: {
-  value: View;
-  onChange: (value: View) => void;
-  badges: Partial<Record<View, number>>;
-  idPrefix: string;
-}) {
-  const refs = useRef<Partial<Record<View, HTMLButtonElement | null>>>({});
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    if (!step) return;
-    event.preventDefault();
-    const index = views.findIndex((view) => view.value === value);
-    const next = views[(index + step + views.length) % views.length]!.value;
-    onChange(next);
-    refs.current[next]?.focus();
-  }
-  return (
-    <div
-      role="tablist"
-      aria-label="Chords views"
-      className="mac-segmented"
-      style={
-        {
-          "--count": views.length,
-          "--index": views.findIndex((view) => view.value === value),
-        } as CSSProperties
-      }
-      onKeyDown={onKeyDown}
-    >
-      {views.map((view) => {
-        const selected = view.value === value;
-        const badge = badges[view.value];
-        return (
-          <button
-            key={view.value}
-            ref={(node) => {
-              refs.current[view.value] = node;
-            }}
-            type="button"
-            role="tab"
-            id={`${idPrefix}-${view.value}-tab`}
-            aria-controls={`${idPrefix}-${view.value}`}
-            aria-selected={selected}
-            tabIndex={selected ? 0 : -1}
-            className="mac-segment"
-            onClick={() => onChange(view.value)}
-          >
-            {view.label}
-            {badge ? (
-              <span className="mac-segment-badge" aria-label={`${badge} awaiting approval`}>
-                {badge}
-              </span>
-            ) : null}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 export function SettingsChordsPageContent({
   chordPackageManagerData,
@@ -164,22 +94,23 @@ export function SettingsChordsPageContent({
     </div>
   );
 
-  function panel(value: View) {
-    return {
-      role: "tabpanel",
-      id: `${idPrefix}-${value}`,
-      "aria-labelledby": `${idPrefix}-${value}-tab`,
-      hidden: view !== value,
-    } as const;
-  }
+  const panel = (value: View) => segmentPanelProps(idPrefix, value, view);
 
   return (
     <div className="mac-page">
       <div className="mac-toolbar">
         <SegmentedControl
+          label="Chords views"
+          segments={[
+            {
+              value: "packages",
+              label: "Packages",
+              badge: { count: pendingApprovals, label: `${pendingApprovals} awaiting approval` },
+            },
+            { value: "personal", label: "Local Chords" },
+          ]}
           value={view}
           onChange={setView}
-          badges={{ packages: pendingApprovals }}
           idPrefix={idPrefix}
         />
         {view === "packages" && canReorderPackages(shownPackages, search) && (

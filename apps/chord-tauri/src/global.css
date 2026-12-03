@@ -1731,6 +1731,84 @@ a.mac-row {
     monospace;
   color: var(--mac-secondary);
 }
+/*
+ * The named macros table, inside its card's box: small column headings, first lines on one
+ * baseline, and hairlines between rows inset like a list's.
+ */
+.mac-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.mac-table th {
+  padding: 8px 8px 2px;
+  text-align: left;
+  font: 600 11px/14px var(--mac-font);
+  letter-spacing: 0.02em;
+  color: var(--mac-secondary);
+  white-space: nowrap;
+}
+.mac-table td {
+  padding: 8px;
+  vertical-align: baseline;
+}
+.mac-table :is(th, td):first-child {
+  padding-left: 14px;
+}
+.mac-table :is(th, td):last-child {
+  padding-right: 14px;
+}
+.mac-table [data-column="name"] {
+  max-width: 14em;
+  white-space: nowrap;
+}
+.mac-table td[data-column="name"] > code {
+  display: block;
+}
+/* The sequence takes the remaining width and wraps. */
+.mac-table [data-column="sequence"] {
+  width: 100%;
+  max-width: 0;
+}
+.mac-table [data-column="lifetime"] {
+  white-space: nowrap;
+}
+.mac-table td[data-column="actions"] {
+  padding-block: 4px;
+  padding-left: 0;
+  vertical-align: top;
+}
+.mac-table tbody tr + tr > td,
+.mac-table tbody:not(:empty) + tfoot tr > td {
+  background: linear-gradient(var(--settings-separator), var(--settings-separator)) no-repeat left
+    top / 100% 0.5px;
+}
+.mac-table tbody tr + tr > td:first-child,
+.mac-table tbody:not(:empty) + tfoot tr > td:first-child {
+  background-position: right top;
+  background-size: calc(100% - 14px) 0.5px;
+}
+.mac-table tbody tr + tr > td:last-child,
+.mac-table tbody:not(:empty) + tfoot tr > td:last-child {
+  background-size: calc(100% - 14px) 0.5px;
+}
+.mac-table tbody tr + tr > td:only-child,
+.mac-table tbody:not(:empty) + tfoot tr > td:only-child {
+  background-position: center top;
+  background-size: calc(100% - 28px) 0.5px;
+}
+.mac-table tfoot td {
+  padding-block: 10px;
+}
+/* A macro's sequence: monospaced, wrapping, each Enter key press ending its line. */
+.mac-page .mac-sequence {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    400 11.5px/15px "Geist Mono Variable",
+    monospace;
+  color: var(--mac-secondary);
+}
 .mac-card-note {
   min-height: 0;
   padding-top: 8px;

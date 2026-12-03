@@ -989,6 +989,16 @@
         "@types/react-dom": "^19.3.0",
       },
     },
+    "packages/dev/improve/chord/routes/settings/_components/segmented-control": {
+      "name": "@chord/dev.improve.chord.routes.settings._components.segmented-control",
+      "dependencies": {
+        "react": "^19.3.1",
+      },
+      "devDependencies": {
+        "@types/react": "^19.3.0",
+        "@types/react-dom": "^19.3.0",
+      },
+    },
     "packages/dev/improve/chord/routes/settings/_components/shortcut-keys": {
       "name": "@chord/dev.improve.chord.routes.settings._components.shortcut-keys",
       "dependencies": {
@@ -1050,6 +1060,7 @@
         "@chord/dev.improve.chord.routes.settings._components.local-folders-card": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.package-placeholders": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.personal-chords": "workspace:*",
+        "@chord/dev.improve.chord.routes.settings._components.segmented-control": "workspace:*",
         "lucide-react": "^1.57.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
@@ -1147,11 +1158,13 @@
       "name": "@chord/dev.improve.chord.routes.settings.macros.index",
       "dependencies": {
         "@chord/com.npmjs.tanstack__react-query": "workspace:*",
+        "@chord/com.npmjs.tanstack__react-table": "workspace:*",
         "@chord/dev.improve.chord.api.taurpc": "workspace:*",
         "@chord/dev.improve.chord.components.ui.group-card": "workspace:*",
         "@chord/dev.improve.chord.components.ui.kbd": "workspace:*",
         "@chord/dev.improve.chord.lib.state": "workspace:*",
         "@chord/dev.improve.chord.lib.typeshare": "workspace:*",
+        "@chord/dev.improve.chord.routes.settings._components.segmented-control": "workspace:*",
         "lucide-react": "^1.57.0",
         "react": "^19.3.1",
       },
@@ -1388,6 +1401,8 @@
     "@chord/dev.improve.chord.routes.settings._components.relaunch-app-button": ["@chord/dev.improve.chord.routes.settings._components.relaunch-app-button@workspace:packages/dev/improve/chord/routes/settings/_components/relaunch-app-button"],
 
     "@chord/dev.improve.chord.routes.settings._components.reset-chords-card": ["@chord/dev.improve.chord.routes.settings._components.reset-chords-card@workspace:packages/dev/improve/chord/routes/settings/_components/reset-chords-card"],
+
+    "@chord/dev.improve.chord.routes.settings._components.segmented-control": ["@chord/dev.improve.chord.routes.settings._components.segmented-control@workspace:packages/dev/improve/chord/routes/settings/_components/segmented-control"],
 
     "@chord/dev.improve.chord.routes.settings._components.shortcut-keys": ["@chord/dev.improve.chord.routes.settings._components.shortcut-keys@workspace:packages/dev/improve/chord/routes/settings/_components/shortcut-keys"],
 

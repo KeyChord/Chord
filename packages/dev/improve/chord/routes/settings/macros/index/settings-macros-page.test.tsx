@@ -50,3 +50,30 @@ test("named macros show the shortest reference that works when typed and in macr
   expect(html).toContain(">\\=notes=</code>");
   expect(html).toContain(">\\=1temporary=</code>");
 });
+
+test("Macros and Buffers are tabs, with named macros in a table and buffers in their own panel", () => {
+  const html = render([
+    { target: { type: "buffer", value: 3 }, sequence: "abc", persistent: false },
+    { target: { type: "named", value: "size" }, sequence: "1720x864", persistent: true },
+  ]);
+  expect(html).toContain('role="tablist"');
+  expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Macros</);
+  expect(html).toMatch(/role="tab"[^>]*aria-selected="false"[^>]*>Buffers</);
+  const [macros, buffers] = html.split(/(?=<div role="tabpanel")/).slice(1);
+  expect(macros).toMatch(/^<div role="tabpanel"[^>]*>/);
+  expect(macros).not.toMatch(/^<div[^>]*hidden/);
+  expect(macros).toMatch(/<table class="mac-table" aria-label="Named macros">/);
+  expect(macros).toMatch(/<th scope="col" data-column="name">Name<\/th>/);
+  expect(macros).toMatch(/<tr><td data-column="name"><code[^>]*>\\size=<\/code>/);
+  expect(macros).toContain(">Kept</span>");
+  expect(macros).toContain('aria-label="New macro name"');
+  expect(macros).not.toContain("macro-buffer-");
+  expect(buffers).toMatch(/^<div[^>]*hidden/);
+  expect(buffers).toMatch(/<textarea[^>]*id="macro-buffer-3"[^>]*>abc<\/textarea>/);
+});
+
+test("the named macros table has no column headings until there is a macro", () => {
+  const html = render([]);
+  expect(html).not.toContain("<thead>");
+  expect(html).toContain('aria-label="New macro name"');
+});

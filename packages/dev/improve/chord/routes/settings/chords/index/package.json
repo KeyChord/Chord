@@ -21,11 +21,12 @@
     "@chord/dev.improve.chord.components.ui.kbd": "workspace:*",
     "@chord/dev.improve.chord.lib.state": "workspace:*",
     "@chord/dev.improve.chord.lib.typeshare": "workspace:*",
-    "@chord/dev.improve.chord.routes.settings._components.package-placeholders": "workspace:*",
     "@chord/dev.improve.chord.routes.settings._components.chord-monorepos-card": "workspace:*",
     "@chord/dev.improve.chord.routes.settings._components.chord-repos-card": "workspace:*",
     "@chord/dev.improve.chord.routes.settings._components.local-folders-card": "workspace:*",
+    "@chord/dev.improve.chord.routes.settings._components.package-placeholders": "workspace:*",
     "@chord/dev.improve.chord.routes.settings._components.personal-chords": "workspace:*",
+    "@chord/dev.improve.chord.routes.settings._components.segmented-control": "workspace:*",
     "lucide-react": "^1.57.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

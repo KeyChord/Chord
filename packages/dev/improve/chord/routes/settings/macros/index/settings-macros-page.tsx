@@ -1,11 +1,21 @@
 import type { ChordMacroEntry, ChordMacroName } from "@chord/dev.improve.chord.lib.typeshare";
 import { useMutation } from "@chord/com.npmjs.tanstack__react-query";
+import {
+  FlexRender,
+  tableFeatures,
+  useTable,
+  type ColumnDef,
+} from "@chord/com.npmjs.tanstack__react-table";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
 import { GroupCard } from "@chord/dev.improve.chord.components.ui.group-card";
 import { KeyLabel } from "@chord/dev.improve.chord.components.ui.kbd";
 import { StateQueries, useChordMacrosState } from "@chord/dev.improve.chord.lib.state";
+import {
+  SegmentedControl,
+  segmentPanelProps,
+} from "@chord/dev.improve.chord.routes.settings._components.segmented-control";
 import { Braces, Hash, Pencil, Trash2 } from "lucide-react";
-import { Fragment, useState, type ComponentProps } from "react";
+import { Fragment, useId, useMemo, useState, type ComponentProps } from "react";
 import { sequenceLines, sequenceToText, textToSequence } from "#macro-sequence-text";
 
 export function SettingsMacrosPage() {
@@ -16,62 +26,167 @@ export function SettingsMacrosPage() {
   );
 }
 
+type View = "macros" | "buffers";
+
 /**
- * Two cards, like the rest of Settings: named macros, each a row you can edit or delete with
- * a form to add one at the end, and the nine temporary buffers as rows of their own.
+ * Two tabs: Macros, a table of named macros with a form to add one at the end, and Buffers,
+ * the nine temporary buffers as rows you edit in place.
  */
 export function MacrosContent({ entries }: { entries: ChordMacroEntry[] }) {
+  const idPrefix = useId();
+  const [view, setView] = useState<View>("macros");
   const named = entries.filter((entry) => entry.target.type === "named");
+  const panel = (value: View) => segmentPanelProps(idPrefix, value, view);
   return (
     <div className="mac-page">
-      <div className="mac-section">
-        <GroupCard
-          icon={<Braces size={17} strokeWidth={1.6} />}
-          title="Named macros"
-          subtitle={
-            <>
-              Type <code>{"\\name="}</code> while typing a chord to insert one. Names starting with
-              a digit clear when Chord restarts.
-            </>
-          }
-          count={named.length}
-          listLabel="Named macros"
-        >
-          {named.map((entry) => (
-            <NamedMacroRow key={JSON.stringify(entry)} entry={entry} />
-          ))}
-          <div className="mac-row mac-form-row" role="listitem">
-            <NamedMacroEditor />
-          </div>
-        </GroupCard>
+      <div className="mac-toolbar">
+        <SegmentedControl
+          label="Macros views"
+          segments={[
+            { value: "macros", label: "Macros" },
+            { value: "buffers", label: "Buffers" },
+          ]}
+          value={view}
+          onChange={setView}
+          idPrefix={idPrefix}
+        />
       </div>
-      <div className="mac-section">
-        <GroupCard
-          icon={<Hash size={17} strokeWidth={1.6} />}
-          title="Temporary buffers"
-          subtitle={
-            <>
-              Type <code>{"\\1"}</code> to <code>{"\\9"}</code> to insert one. They clear when Chord
-              restarts.
-            </>
-          }
-          listLabel="Temporary buffers"
-        >
-          {Array.from({ length: 9 }, (_, index) => {
-            const digit = index + 1;
-            const entry = entries.find(
-              (candidate) => candidate.target.type === "buffer" && candidate.target.value === digit,
-            );
-            return (
-              <BufferRow key={`${digit}:${entry?.sequence ?? ""}`} digit={digit} entry={entry} />
-            );
-          })}
-          <p className="mac-row mac-row-muted mac-card-note">
-            <EnterHint />
-          </p>
-        </GroupCard>
+      <div {...panel("macros")}>
+        <div className="mac-section">
+          <GroupCard
+            icon={<Braces size={17} strokeWidth={1.6} />}
+            title="Named macros"
+            subtitle={
+              <>
+                Type <code>{"\\name="}</code> while typing a chord to insert one. Names starting
+                with a digit clear when Chord restarts.
+              </>
+            }
+            count={named.length}
+            listLabel="Named macros"
+          >
+            <NamedMacroTable entries={named} />
+          </GroupCard>
+        </div>
+      </div>
+      <div {...panel("buffers")}>
+        <div className="mac-section">
+          <GroupCard
+            icon={<Hash size={17} strokeWidth={1.6} />}
+            title="Temporary buffers"
+            subtitle={
+              <>
+                Type <code>{"\\1"}</code> to <code>{"\\9"}</code> to insert one. They clear when
+                Chord restarts.
+              </>
+            }
+            listLabel="Temporary buffers"
+          >
+            {Array.from({ length: 9 }, (_, index) => {
+              const digit = index + 1;
+              const entry = entries.find(
+                (candidate) =>
+                  candidate.target.type === "buffer" && candidate.target.value === digit,
+              );
+              return (
+                <BufferRow key={`${digit}:${entry?.sequence ?? ""}`} digit={digit} entry={entry} />
+              );
+            })}
+            <p className="mac-row mac-row-muted mac-card-note">
+              <EnterHint />
+            </p>
+          </GroupCard>
+        </div>
       </div>
     </div>
+  );
+}
+
+const features = tableFeatures({});
+
+/** One row per named macro, in Chord's order (by name); a row being edited becomes its form. */
+function NamedMacroTable({ entries }: { entries: ChordMacroEntry[] }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const columns = useMemo<ColumnDef<typeof features, ChordMacroEntry>[]>(
+    () => [
+      {
+        id: "name",
+        header: "Name",
+        cell: ({ row }) => (
+          <code className="mac-row-title font-mono">{reference(row.original.target)}</code>
+        ),
+      },
+      {
+        id: "sequence",
+        header: "Sequence",
+        cell: ({ row }) => <SequencePreview sequence={row.original.sequence} />,
+      },
+      {
+        id: "lifetime",
+        header: "Lifetime",
+        cell: ({ row }) => (
+          <span className="mac-row-detail">
+            {row.original.persistent ? "Kept" : "Until restart"}
+          </span>
+        ),
+      },
+      {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        cell: ({ row }) => <MacroActions entry={row.original} onEdit={() => setEditing(row.id)} />,
+      },
+    ],
+    [],
+  );
+  const table = useTable({
+    features,
+    columns,
+    data: entries,
+    getRowId: (entry) => reference(entry.target),
+  });
+  const columnCount = columns.length;
+  return (
+    <table className="mac-table" aria-label="Named macros">
+      {entries.length > 0 && (
+        <thead>
+          {table.getHeaderGroups().map((group) => (
+            <tr key={group.id}>
+              {group.headers.map((header) => (
+                <th key={header.id} scope="col" data-column={header.column.id}>
+                  <FlexRender header={header} />
+                </th>
+              ))}
+            </tr>
+          ))}
+        </thead>
+      )}
+      <tbody>
+        {table.getRowModel().rows.map((row) =>
+          editing === row.id ? (
+            <tr key={row.id}>
+              <td colSpan={columnCount}>
+                <NamedMacroEditor entry={row.original} onDone={() => setEditing(null)} />
+              </td>
+            </tr>
+          ) : (
+            <tr key={row.id}>
+              {row.getAllCells().map((cell) => (
+                <td key={cell.id} data-column={cell.column.id}>
+                  <FlexRender cell={cell} />
+                </td>
+              ))}
+            </tr>
+          ),
+        )}
+      </tbody>
+      <tfoot>
+        <tr>
+          <td colSpan={columnCount}>
+            <NamedMacroEditor />
+          </td>
+        </tr>
+      </tfoot>
+    </table>
   );
 }
 
@@ -148,24 +263,11 @@ function NamedMacroEditor({ entry, onDone }: { entry?: ChordMacroEntry; onDone?:
   );
 }
 
-function NamedMacroRow({ entry }: { entry: ChordMacroEntry }) {
-  const [editing, setEditing] = useState(false);
+/** Edit and Delete; a failed delete shows as a toast, like other failed actions. */
+function MacroActions({ entry, onEdit }: { entry: ChordMacroEntry; onEdit: () => void }) {
   const remove = useMutation({ mutationFn: () => taurpc.removeChordMacro(entry.target) });
-  if (editing) {
-    return (
-      <div className="mac-row mac-form-row" role="listitem">
-        <NamedMacroEditor entry={entry} onDone={() => setEditing(false)} />
-      </div>
-    );
-  }
   return (
-    <div className="mac-row" role="listitem">
-      <span className="mac-row-text">
-        <code className="mac-row-title font-mono">{reference(entry.target)}</code>
-        <SequencePreview sequence={entry.sequence} />
-        {remove.isError && <MacroError error={remove.error} />}
-      </span>
-      <span className="mac-row-detail">{entry.persistent ? "Kept" : "Until restart"}</span>
+    <span className="flex justify-end">
       <button
         type="button"
         className="mac-button"
@@ -173,7 +275,7 @@ function NamedMacroRow({ entry }: { entry: ChordMacroEntry }) {
         data-borderless
         aria-label={`Edit ${reference(entry.target)}`}
         title="Edit"
-        onClick={() => setEditing(true)}
+        onClick={onEdit}
         disabled={remove.isPending}
       >
         <Pencil size={14} aria-hidden="true" />
@@ -190,7 +292,7 @@ function NamedMacroRow({ entry }: { entry: ChordMacroEntry }) {
       >
         <Trash2 size={14} aria-hidden="true" />
       </button>
-    </div>
+    </span>
   );
 }
 
@@ -294,7 +396,7 @@ function SequenceTextarea({
 function SequencePreview({ sequence }: { sequence: string }) {
   const lines = sequenceLines(sequence);
   return (
-    <p className="mac-row-subtitle whitespace-pre-wrap break-all font-mono">
+    <p className="mac-sequence">
       {sequence === ""
         ? "(empty sequence)"
         : lines.map((line, index) => (

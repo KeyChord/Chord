@@ -11,11 +11,13 @@
   },
   "dependencies": {
     "@chord/com.npmjs.tanstack__react-query": "workspace:*",
+    "@chord/com.npmjs.tanstack__react-table": "workspace:*",
     "@chord/dev.improve.chord.api.taurpc": "workspace:*",
     "@chord/dev.improve.chord.components.ui.group-card": "workspace:*",
     "@chord/dev.improve.chord.components.ui.kbd": "workspace:*",
     "@chord/dev.improve.chord.lib.state": "workspace:*",
     "@chord/dev.improve.chord.lib.typeshare": "workspace:*",
+    "@chord/dev.improve.chord.routes.settings._components.segmented-control": "workspace:*",
     "lucide-react": "^1.57.0",
     "react": "^19.3.1"
   },
