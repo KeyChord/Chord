@@ -31,6 +31,10 @@ where
     // immediately instead of waiting for main-queue work.
     #[cfg(target_os = "macos")]
     let main_loop = MainLoop::new(package_ui, state.clone());
+    #[cfg(target_os = "macos")]
+    if package_ui {
+        chords_lib::raise_package_worker_main_thread();
+    }
 
     let worker = std::thread::spawn({
         let state = state.clone();
