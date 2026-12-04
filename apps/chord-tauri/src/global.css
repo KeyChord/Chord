@@ -177,7 +177,7 @@ html {
     0 1px 0 rgb(0 0 0 / 4%);
 }
 .preferences-page .preference-group {
-  padding: 5px 0;
+  row-gap: 0;
 }
 .preference-row {
   display: flex;
@@ -187,10 +187,10 @@ html {
   margin: 0 16px;
   padding: 9px 0;
 }
-/* A hairline separator that takes up 1px between rows, like a native divider. */
-.preference-row + .preference-row {
+/* Keep the row padding even on either side of a separator. */
+.preference-row + .preference-row,
+.preference-intro + .preference-row {
   border-top: 0.5px solid var(--settings-separator);
-  padding-top: 9.5px;
 }
 .preference-label {
   font: var(--settings-label-font);
@@ -1748,10 +1748,6 @@ a.mac-row {
   font-size: 11px;
   line-height: 15px;
   color: var(--settings-description);
-}
-.preference-intro + .preference-row {
-  border-top: 0.5px solid var(--settings-separator);
-  padding-top: 9.5px;
 }
 
 /*
