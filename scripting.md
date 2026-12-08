@@ -672,7 +672,7 @@ A Chord build's CLI runs a script on the same embedded Bun, with the `chord` mod
 chord bun scripts/run.ts BY_LETTERS f     # from the chords-menu package folder
 ```
 
-Package tests run under `bun test` with the `chord` module mocked by [`@keychord/chordtest`](https://github.com/KeyChord/chords/tree/main/@keychord/chordtest).
+Package tests run under `bun test` with the `chord` module mocked by [`@keychord/chordtest`](https://github.com/KeyChord/chords/tree/trunk/@keychord/chordtest).
 
 ## Troubleshooting
 

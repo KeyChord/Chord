@@ -721,9 +721,9 @@ Chord skips a release whose chords files need a newer Chord (`[meta] chord`) and
 installed commit, so it updates once Chord does. The pins in `default-packages.toml` only decide
 what a new install starts from before its first check.
 
-In `KeyChord/chords`, `main` is development: the Sync workflow mirrors each package from `main`,
+In `KeyChord/chords`, `trunk` is development: the Sync workflow mirrors each package from `trunk`,
 `staging` and `production` to the same branch of its mirror. To release every package, promote
-`main` the same way as Chord's branches below.
+`trunk` the same way as Chord's branches below.
 
 When the defaults gain a package, an existing install gets it once, on its first launch after the
 update; `builtin-packages.json` in the app data folder records which built-in packages it has had,
