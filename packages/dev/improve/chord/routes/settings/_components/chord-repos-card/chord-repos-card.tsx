@@ -21,7 +21,7 @@ import { StateQueries, useGitRepoStoreState } from "@chord/dev.improve.chord.lib
 import { AddRepoButton } from "@chord/dev.improve.chord.routes.settings._components.add-repo-button";
 import { OpenRepoButton } from "@chord/dev.improve.chord.routes.settings._components.open-repo-button";
 import { SyncRepoButton } from "@chord/dev.improve.chord.routes.settings._components.sync-repo-button";
-import { Ellipsis, Link, Trash2 } from "lucide-react";
+import { Ellipsis, FlaskConical, Link, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
@@ -97,6 +97,7 @@ function GitRepoRow({
     url: string;
     linkedLocalPath?: string | null;
     isMonorepo?: boolean;
+    preRelease?: boolean;
   };
 }) {
   const queryClient = useQueryClient();
@@ -127,6 +128,9 @@ function GitRepoRow({
             <p className="truncate font-medium">{repo.slug}</p>
             <Badge variant="secondary">GitHub</Badge>
             {repo.linkedLocalPath && <Badge variant="secondary">Linked locally</Badge>}
+            {repo.preRelease && !repo.linkedLocalPath ? (
+              <Badge variant="outline">Pre-release</Badge>
+            ) : null}
             {repo.pinnedRev && !repo.linkedLocalPath ? (
               <Badge variant="outline">Pinned</Badge>
             ) : null}
@@ -234,7 +238,11 @@ function GitRepoRow({
   );
 }
 
-function RepoActionsMenuButton({ repo }: { repo: { slug: string } }) {
+function RepoActionsMenuButton({
+  repo,
+}: {
+  repo: { slug: string; preRelease?: boolean; linkedLocalPath?: string | null };
+}) {
   const isRequired = repo.slug.toLowerCase() === "keychord/chords-chord";
   const removeGitRepoMutation = useMutation({
     mutationFn: taurpc.removeGitRepo,
@@ -242,8 +250,55 @@ function RepoActionsMenuButton({ repo }: { repo: { slug: string } }) {
       toast.success(`Removed ${repo.slug}.`);
     },
   });
+  const preReleaseMutation = useMutation({
+    mutationFn: (preRelease: boolean) => taurpc.setGitRepoPreRelease(repo.slug, preRelease),
+    onSuccess: (_, preRelease) => {
+      toast.success(
+        preRelease ? `${repo.slug} now gets pre-releases.` : `${repo.slug} now gets releases only.`,
+      );
+    },
+  });
+  const isPending = removeGitRepoMutation.isPending || preReleaseMutation.isPending;
 
-  if (isRequired) return <Badge variant="outline">Required</Badge>;
+  // Pre-releases are a dropdown item, so the required core package still gets the menu.
+  const preReleaseItem = (
+    <DropdownMenuItem
+      disabled={isPending || Boolean(repo.linkedLocalPath)}
+      onSelect={() => {
+        preReleaseMutation.mutate(!repo.preRelease);
+      }}
+    >
+      <FlaskConical />
+      {preReleaseMutation.isPending
+        ? "Switching..."
+        : repo.preRelease
+          ? "Use Releases"
+          : "Use Pre-releases"}
+    </DropdownMenuItem>
+  );
+
+  if (isRequired) {
+    return (
+      <>
+        <Badge variant="outline">Required</Badge>
+        <DropdownMenu>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`More actions for ${repo.slug}`}
+            title="More actions"
+            disabled={isPending}
+          >
+            <Ellipsis />
+          </Button>
+          <DropdownMenuContent align="end" className="w-44">
+            {preReleaseItem}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </>
+    );
+  }
 
   return (
     <DropdownMenu>
@@ -253,15 +308,16 @@ function RepoActionsMenuButton({ repo }: { repo: { slug: string } }) {
         size="icon-sm"
         aria-label={`More actions for ${repo.slug}`}
         title="More actions"
-        disabled={removeGitRepoMutation.isPending}
+        disabled={isPending}
       >
         <Ellipsis />
       </Button>
 
-      <DropdownMenuContent align="end" className="w-40">
+      <DropdownMenuContent align="end" className="w-44">
+        {preReleaseItem}
         <DropdownMenuItem
           variant="destructive"
-          disabled={removeGitRepoMutation.isPending}
+          disabled={isPending}
           onSelect={() => {
             removeGitRepoMutation.mutate(repo.slug);
           }}

@@ -1,10 +1,12 @@
 use super::super::PackageStore;
+use super::{MovedRepo, RELEASE_BRANCHES, UpdateCandidate};
+use crate::app::AppHandleExt;
 use crate::app::state::AppSingleton;
 use crate::git::{
     GitHubRepoRef, materialize_repo_at_revision, materialize_repo_head, repo_head_sha,
 };
 use crate::state::{
-    GitRepo, GitReposObservable, GitReposState, Observable, PackageUpdateCheck, PackageUpdateSource,
+    GitRepo, GitReposObservable, GitReposState, Observable, PackageUpdateCheck, installed_revision,
 };
 use anyhow::{Context, Result};
 use nject::injectable;
@@ -154,7 +156,29 @@ impl GitReposStore {
         let mut repo = materialize_repo_head(&repo_ref, &repos_root)?;
         detect_monorepo(&PackageStore::for_app(&self.handle)?, &mut repo)?;
         self.upsert(repo.clone())?;
-        Ok(repo)
+        Ok(self.install_release(repo))
+    }
+
+    /// A repository just installed at its default branch, moved to its newest release if it has
+    /// one. Without a connection it stays at the default branch until the next update check.
+    fn install_release(&self, repo: GitRepo) -> GitRepo {
+        let release =
+            crate::git::remote_ref_shas(&repo.local_abspath, &repo.url, &RELEASE_BRANCHES).map(
+                |branches| super::release_revision(&branches, repo.pre_release).map(str::to_owned),
+            );
+        match release {
+            Ok(Some(rev)) if installed_revision(&repo).as_deref() != Some(rev.as_str()) => self
+                .move_to_revision(&repo.slug, &rev)
+                .unwrap_or_else(|error| {
+                    log::warn!("Couldn't install the release of {}: {error:#}", repo.slug);
+                    repo
+                }),
+            Ok(_) => repo,
+            Err(error) => {
+                log::warn!("Couldn't look up the releases of {}: {error:#}", repo.slug);
+                repo
+            }
+        }
     }
 
     pub fn add_monorepo(&self, repo_ref: GitHubRepoRef) -> Result<GitRepo> {
@@ -180,21 +204,32 @@ impl GitReposStore {
         )?;
         repo.is_monorepo = true;
         self.upsert(repo.clone())?;
-        Ok(repo)
+        Ok(self.install_release(repo))
     }
 
+    /// Moves a repository to its newest release, or, when it has no release branches, to the
+    /// newest commit on its default branch.
     pub fn sync_repo(&self, repo_ref: GitHubRepoRef) -> Result<GitRepo> {
         let repos_root = self.github_repos_dir()?;
         let state = self.observable.get_state()?;
         let current_repo = state
             .repos
             .get(&repo_ref.slug())
-            .with_context(|| format!("Repository {} has not been added yet", repo_ref.slug()))?;
+            .with_context(|| format!("Repository {} has not been added yet", repo_ref.slug()))?
+            .clone();
         anyhow::ensure!(
             current_repo.linked_local_path.is_none(),
             "Unlink repository {} before syncing",
             repo_ref.slug()
         );
+        let branches = crate::git::remote_ref_shas(
+            &current_repo.local_abspath,
+            &current_repo.url,
+            &RELEASE_BRANCHES,
+        )?;
+        if let Some(rev) = super::release_revision(&branches, current_repo.pre_release) {
+            return self.move_to_revision(&current_repo.slug, rev);
+        }
         anyhow::ensure!(
             current_repo.pinned_rev.is_none(),
             "Pinned repository {} cannot be synced to HEAD",
@@ -203,9 +238,35 @@ impl GitReposStore {
 
         let mut repo = materialize_repo_head(&repo_ref, &repos_root)?;
         repo.is_monorepo = current_repo.is_monorepo;
+        repo.pre_release = current_repo.pre_release;
         detect_monorepo(&PackageStore::for_app(&self.handle)?, &mut repo)?;
         self.upsert(repo.clone())?;
         Ok(repo)
+    }
+
+    /// Switches a repository between releases and pre-releases, and moves it to the newest one
+    /// of those. Returns the repository and whether it moved.
+    pub fn set_pre_release(&self, slug: &str, pre_release: bool) -> Result<(GitRepo, bool)> {
+        let mut repo = self
+            .observable
+            .get_state()?
+            .repos
+            .get(slug)
+            .with_context(|| format!("Repository {slug} has not been added yet"))?
+            .clone();
+        repo.pre_release = pre_release;
+        self.upsert(repo.clone())?;
+        if repo.linked_local_path.is_some() {
+            return Ok((repo, false));
+        }
+        let branches =
+            crate::git::remote_ref_shas(&repo.local_abspath, &repo.url, &RELEASE_BRANCHES)?;
+        let Some(rev) = super::release_revision(&branches, pre_release) else {
+            return Ok((repo, false));
+        };
+        let moved = self.move_to_revision(slug, rev)?;
+        let changed = moved.local_abspath != repo.local_abspath;
+        Ok((moved, changed))
     }
 
     pub fn replace_with_pinned_repos(&self, repos: Vec<PinnedGitRepoSpec>) -> Result<Vec<GitRepo>> {
@@ -260,6 +321,9 @@ impl GitReposStore {
             repo.is_monorepo = current_repos
                 .get(&repo.slug)
                 .is_some_and(|previous| previous.is_monorepo);
+            repo.pre_release = current_repos
+                .get(&repo.slug)
+                .is_some_and(|previous| previous.pre_release);
             detect_monorepo(&PackageStore::for_app(&self.handle)?, &mut repo)?;
             current_repos.insert(repo.slug.clone(), repo);
         }
@@ -280,7 +344,7 @@ impl GitReposStore {
 
     /// Installs the built-in packages this install hasn't had yet, and removes the ones Chord
     /// no longer ships that are still at the commit it installed. Every other installed package
-    /// stays where it is: updating one is up to the user (see `check_updates`).
+    /// moves only to its repository's releases (see `check_updates`).
     pub fn reconcile_default_repos(&self, first_run: bool) -> Result<()> {
         let installed = self
             .observable
@@ -322,15 +386,16 @@ impl GitReposStore {
         Ok(())
     }
 
-    /// Looks for newer commits of the installed packages and lists them in the state. Never
-    /// installs one. Returns at once if another check is running.
-    pub async fn check_updates(&self) -> Result<()> {
+    /// Moves every installed package whose repository has a newer release (see
+    /// `release_revision`) to it, and returns the ones it moved. Returns at once, moving
+    /// nothing, if another check is running.
+    pub async fn check_updates(&self) -> Result<Vec<MovedRepo>> {
         if self
             .checking
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let result = self.run_update_check().await;
         self.checking.store(false, Ordering::SeqCst);
@@ -346,7 +411,7 @@ impl GitReposStore {
         result
     }
 
-    async fn run_update_check(&self) -> Result<()> {
+    async fn run_update_check(&self) -> Result<Vec<MovedRepo>> {
         self.observable.set_state(|prev| GitReposState {
             update_check: PackageUpdateCheck {
                 checking: true,
@@ -354,33 +419,84 @@ impl GitReposStore {
             },
             ..prev
         })?;
-        let repos = self.observable.get_state()?.repos;
-        let plan =
-            super::plan_update_check(&repos, &crate::default_packages::load_default_packages()?);
-        let mut updates = plan.built_in;
-        let mut failed = Vec::new();
-        let lookups = plan
-            .latest
+        let candidates = super::plan_update_check(&self.observable.get_state()?.repos);
+        let lookups = candidates
             .into_iter()
             .map(|candidate| {
                 let checkout = candidate.checkout.clone();
                 let url = candidate.url.clone();
                 let lookup = tauri::async_runtime::spawn_blocking(move || {
-                    crate::git::remote_head_sha(&checkout, &url)
+                    crate::git::remote_ref_shas(&checkout, &url, &RELEASE_BRANCHES)
                 });
                 (candidate, lookup)
             })
             .collect::<Vec<_>>();
+        let mut releases = Vec::<(UpdateCandidate, String)>::new();
+        let mut failed = Vec::new();
         for (candidate, lookup) in lookups {
-            let head = match tokio::time::timeout(REMOTE_HEAD_TIMEOUT, lookup).await {
-                Ok(Ok(head)) => head,
+            let branches = match tokio::time::timeout(REMOTE_HEAD_TIMEOUT, lookup).await {
+                Ok(Ok(branches)) => branches,
                 Ok(Err(error)) => Err(anyhow::anyhow!("{error}")),
                 Err(_) => Err(anyhow::anyhow!("No answer within {REMOTE_HEAD_TIMEOUT:?}")),
             };
-            match head {
-                Ok(head) => updates.extend(candidate.update_to(head)),
+            match branches {
+                Ok(branches) => {
+                    if let Some(rev) = candidate.update_to(&branches) {
+                        releases.push((candidate, rev));
+                    }
+                }
                 Err(error) => {
                     log::warn!("Couldn't check {} for updates: {error:#}", candidate.slug);
+                    failed.push(candidate.slug);
+                }
+            }
+        }
+        let mut moved = Vec::new();
+        for (candidate, rev) in releases {
+            let current = self
+                .observable
+                .get_state()?
+                .repos
+                .get(&candidate.slug)
+                .cloned();
+            // Removed, linked, moved or switched channel while the check ran.
+            if current.as_ref().is_none_or(|repo| {
+                repo.linked_local_path.is_some()
+                    || repo.pre_release != candidate.pre_release
+                    || installed_revision(repo).as_deref() != Some(candidate.installed_rev.as_str())
+            }) {
+                continue;
+            }
+            let slug = candidate.slug.clone();
+            let install = tauri::async_runtime::spawn_blocking({
+                let handle = self.handle.clone();
+                let rev = rev.clone();
+                move || {
+                    handle
+                        .app_state()
+                        .chord_package_manager()
+                        .registry
+                        .git
+                        .git_repos_store
+                        .move_to_revision(&slug, &rev)
+                }
+            });
+            match install
+                .await
+                .map_err(anyhow::Error::from)
+                .and_then(|result| result)
+            {
+                Ok(repo) if repo.local_abspath != candidate.checkout => {
+                    log::info!("Updated {} to {rev}", candidate.slug);
+                    moved.push(MovedRepo {
+                        slug: candidate.slug,
+                        from: candidate.checkout,
+                        to: repo.local_abspath,
+                    });
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    log::warn!("Couldn't update {} to {rev}: {error:#}", candidate.slug);
                     failed.push(candidate.slug);
                 }
             }
@@ -389,60 +505,43 @@ impl GitReposStore {
         let checked_at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_millis() as f64;
-        self.observable.set_state(|prev| {
-            // A package the check couldn't reach keeps the update an earlier check found.
-            let mut next = prev
-                .updates
-                .iter()
-                .filter(|(slug, _)| failed.contains(*slug))
-                .map(|(slug, update)| (slug.clone(), update.clone()))
-                .collect::<HashMap<_, _>>();
-            next.extend(
-                updates
-                    .iter()
-                    .map(|update| (update.slug.clone(), update.clone())),
-            );
-            let repos = prev.repos.clone();
-            GitReposState {
-                updates: next,
-                update_check: PackageUpdateCheck {
-                    checking: false,
-                    checked_at: Some(checked_at),
-                    failed: failed.clone(),
-                },
-                ..prev
-            }
-            // Drops whatever was installed or removed while the check ran.
-            .with_repos(repos)
+        self.observable.set_state(|prev| GitReposState {
+            update_check: PackageUpdateCheck {
+                checking: false,
+                checked_at: Some(checked_at),
+                failed: failed.clone(),
+            },
+            ..prev
         })?;
-        Ok(())
+        Ok(moved)
     }
 
-    /// Moves a package to the commit its listed update found.
-    pub fn install_update(&self, slug: &str) -> Result<GitRepo> {
-        let state = self.observable.get_state()?;
-        let update = state
-            .updates
-            .get(slug)
-            .cloned()
-            .with_context(|| format!("{slug} has no update to install"))?;
-        let current = state
+    /// Moves a package to `rev` and returns it, unless a chords file at `rev` needs a newer
+    /// Chord: then it stays where it is and is returned unchanged, so it updates once Chord does.
+    pub fn move_to_revision(&self, slug: &str, rev: &str) -> Result<GitRepo> {
+        let current = self
+            .observable
+            .get_state()?
             .repos
             .get(slug)
-            .with_context(|| format!("Repository {slug} has not been added yet"))?;
+            .with_context(|| format!("Repository {slug} has not been added yet"))?
+            .clone();
         anyhow::ensure!(
             current.linked_local_path.is_none(),
             "Unlink {slug} before updating it"
         );
         let repo_ref = GitHubRepoRef::parse(slug)?;
-        let rev = crate::git::normalize_revision(&update.rev)?;
+        let rev = crate::git::normalize_revision(rev)?;
         let repos_root = self.github_repos_dir()?;
-        materialize_repo_at_revision(&repo_ref, &repo_ref.local_abspath(&repos_root, &rev), &rev)?;
-        let mut repo = match update.source {
-            PackageUpdateSource::BuiltIn => repo_ref.into_pinned_repo(&repos_root, rev),
-            PackageUpdateSource::Latest => repo_ref.into_repo_at_revision(&repos_root, rev),
-        };
+        let checkout = repo_ref.local_abspath(&repos_root, &rev);
+        materialize_repo_at_revision(&repo_ref, &checkout, &rev)?;
+        if let Some(reason) = super::unmet_chord_requirement(&checkout)? {
+            log::warn!("Keeping {slug} at its installed commit until Chord is updated: {reason}");
+            return Ok(current);
+        }
+        let mut repo = repo_ref.into_repo_at_revision(&repos_root, rev);
         repo.is_monorepo = current.is_monorepo;
+        repo.pre_release = current.pre_release;
         detect_monorepo(&PackageStore::for_app(&self.handle)?, &mut repo)?;
         self.upsert(repo.clone())?;
         Ok(repo)

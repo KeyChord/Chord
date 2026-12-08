@@ -19,8 +19,8 @@ struct DefaultPackageSource {
     rev: String,
 }
 
-/// What Chord does to an install's built-in packages when it starts. It never moves an installed
-/// package to another commit: Browse lists those updates for the user to install.
+/// What Chord does to an install's built-in packages when it starts. Moving an installed package
+/// to a newer commit is the update check's job, which follows each repository's releases.
 #[derive(Debug, Default)]
 pub struct DefaultPackagePlan {
     /// Built-in packages this install hasn't had before.

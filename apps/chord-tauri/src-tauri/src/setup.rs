@@ -213,15 +213,14 @@ async fn load_chord_packages(handle: AppHandle) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Looks for package updates at launch and once a day. Browse lists them; installing one is up
-/// to the user.
+/// Installs packages' new releases at launch and every hour. GitHub can't tell Chord about a
+/// push, so it asks; each check only lists each repository's release branches.
 async fn check_package_updates(handle: AppHandle) {
-    const CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+    const CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60 * 60);
     loop {
         let state = handle.app_state();
-        let store = &state.chord_package_manager().registry.git.git_repos_store;
-        if let Err(error) = store.check_updates().await {
-            log::warn!("Couldn't check for package updates: {error:#}");
+        if let Err(error) = state.chord_package_manager().update_packages().await {
+            log::warn!("Couldn't update packages: {error:#}");
         }
         tokio::time::sleep(CHECK_INTERVAL).await;
     }

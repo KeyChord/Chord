@@ -1,5 +1,6 @@
 use crate::state::GitRepo;
 use anyhow::{Context, Result};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
@@ -99,6 +100,7 @@ impl GitHubRepoRef {
             is_monorepo: false,
             head_short_sha,
             pinned_rev,
+            pre_release: false,
         }
     }
 }
@@ -293,28 +295,42 @@ fn materialize_repo_url_head(repo_label: &str, url: &str, repo_base: &Path) -> R
     materialize_result
 }
 
-/// The commit `url`'s HEAD points to, read over the transport that clones packages without
-/// downloading any objects. Only `checkout`'s configuration is used; it can be any repository.
-pub(crate) fn remote_head_sha(checkout: &Path, url: &str) -> Result<String> {
+/// The commits that `url`'s refs matching `refspecs` point to, by full ref name (`HEAD`,
+/// `refs/heads/production`), read over the transport that clones packages without downloading any
+/// objects. A ref the remote doesn't have is left out. Only `checkout`'s configuration is used; it
+/// can be any repository.
+pub(crate) fn remote_ref_shas(
+    checkout: &Path,
+    url: &str,
+    refspecs: &[&str],
+) -> Result<HashMap<String, String>> {
     let repo = open_repo(checkout)
         .with_context(|| format!("Failed to open repository at {}", checkout.display()))?;
     let remote = repo
         .remote_at(url)?
         .with_fetch_tags(gix::remote::fetch::Tags::None)
-        .with_refspecs(Some("HEAD"), gix::remote::Direction::Fetch)?;
+        .with_refspecs(refspecs.iter().copied(), gix::remote::Direction::Fetch)?;
     let (ref_map, _handshake) = remote
         .connect(gix::remote::Direction::Fetch)?
         .ref_map(gix::progress::Discard, Default::default())?;
-    ref_map
+    Ok(ref_map
         .remote_refs
         .iter()
-        .find_map(|reference| {
+        .filter_map(|reference| {
             let (name, target, peeled) = reference.unpack();
-            (name == "HEAD")
-                .then(|| peeled.or(target))
-                .flatten()
-                .map(|id| id.to_string())
+            let id = peeled.or(target)?;
+            let name = name.to_string();
+            refspecs
+                .contains(&name.as_str())
+                .then(|| (name, id.to_string()))
         })
+        .collect())
+}
+
+/// The commit `url`'s HEAD points to (see `remote_ref_shas`).
+pub(crate) fn remote_head_sha(checkout: &Path, url: &str) -> Result<String> {
+    remote_ref_shas(checkout, url, &["HEAD"])?
+        .remove("HEAD")
         .with_context(|| format!("{url} has no commit at HEAD"))
 }
 
@@ -574,6 +590,32 @@ mod tests {
         );
         assert!(
             remote_head_sha(&checkout, &fixture.root.join("missing").to_string_lossy()).is_err()
+        );
+    }
+
+    #[test]
+    fn reads_only_the_release_branches_the_remote_has() {
+        let fixture = TestRepository::new();
+        let first_rev = fixture.commit("first", "first");
+        let checkout = fixture.root.join("cache").join(&first_rev);
+        materialize_repo_url_at_revision("test/repo", &fixture.source_url(), &checkout, &first_rev)
+            .unwrap();
+        let specs = ["refs/heads/production", "refs/heads/staging"];
+        assert!(
+            remote_ref_shas(&checkout, &fixture.source_url(), &specs)
+                .unwrap()
+                .is_empty()
+        );
+
+        run_git(&fixture.source, &["branch", "production"]);
+        let second_rev = fixture.commit("second", "second");
+        run_git(&fixture.source, &["branch", "staging"]);
+        assert_eq!(
+            remote_ref_shas(&checkout, &fixture.source_url(), &specs).unwrap(),
+            HashMap::from([
+                ("refs/heads/production".to_owned(), first_rev),
+                ("refs/heads/staging".to_owned(), second_rev),
+            ])
         );
     }
 

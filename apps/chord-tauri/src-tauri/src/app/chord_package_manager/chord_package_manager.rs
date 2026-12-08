@@ -701,6 +701,15 @@ impl ChordPackageManager {
         Ok(())
     }
 
+    /// Installs every package's newest release and reloads the chords if any moved.
+    pub async fn update_packages(&self) -> Result<()> {
+        let moved = self.registry.git.git_repos_store.check_updates().await?;
+        if !moved.is_empty() {
+            self.reload_all().await?;
+        }
+        Ok(())
+    }
+
     pub async fn reload_all(&self) -> Result<()> {
         let request = self.reload_requested.fetch_add(1, Ordering::SeqCst) + 1;
         let _reload_guard = self.reload_lock.lock().await;

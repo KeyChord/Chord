@@ -1,5 +1,6 @@
-# Packages Chord installs, at these revisions, on first launch and when chords are reset. An
-# install with one at another revision keeps it until the user chooses to update it.
+# Packages Chord installs, at these revisions, on first launch and when chords are reset. From
+# there each one follows its repository's `production` branch (or `staging`, for pre-releases),
+# so these pins only decide what a new install starts from before its first update check.
 # Pin each to its mirror's commit, and run `vpx _e2e-macos journey --build` after changing one:
 # its last steps fail when a default package has chords this app can't load.
 #

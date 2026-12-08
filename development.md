@@ -705,8 +705,25 @@ an update without releasing, start a release build with `CHORD_UPDATE_ENDPOINT` 
 `latest.json`; what it lists must still carry this repository's updater signature.
 
 Chord installs the packages pinned in `apps/chord-tauri/data/default-packages.toml` on first launch.
-Chord keeps the installed revision until the user updates it. Use **Settings → Chords → Other sources**
-to sync repositories that follow their latest revision.
+
+### Package releases
+
+A package repository releases by pushing its `production` branch, and publishes pre-releases on
+its `staging` branch, like Chord itself. At launch and every hour, Chord lists every installed
+repository's `production` and `staging` branches (without downloading anything) and moves the
+install to the newest release, then reloads the chords. Choosing **Use Pre-releases** in a repo's
+actions menu under **Settings → Chords → Other sources** makes it follow `staging` instead, falling
+back to `production` in a repository without one, like VS Code's pre-release extensions. **Sync**
+on a repo applies the same rule now; a repository with neither branch syncs to its default branch,
+and an automatic check leaves it where it is. A repository linked to a local folder is never moved.
+
+Chord skips a release whose chords files need a newer Chord (`[meta] chord`) and keeps the
+installed commit, so it updates once Chord does. The pins in `default-packages.toml` only decide
+what a new install starts from before its first check.
+
+In `KeyChord/chords`, `main` is development: the Sync workflow mirrors each package from `main`,
+`staging` and `production` to the same branch of its mirror. To release every package, promote
+`main` the same way as Chord's branches below.
 
 When the defaults gain a package, an existing install gets it once, on its first launch after the
 update; `builtin-packages.json` in the app data folder records which built-in packages it has had,
