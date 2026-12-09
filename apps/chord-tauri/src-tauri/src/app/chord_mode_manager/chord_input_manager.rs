@@ -7,9 +7,9 @@ use crate::app::AppHandleExt;
 use crate::app::chord_runner::{ChordActionTask, release_chord_sequences};
 use crate::app::state::AppSingleton;
 use crate::models::{
-    ActivationKeys, ChordEventTrigger, ChordInputEvent, ChordKeyboardEvent, ChordMacroName,
-    ChordMacros, ChordTaskAction, InstantModeModifier, Key, KeyEvent, MetaChordCommand,
-    expand_typed_reference, has_pending_escape, select_escape,
+    ActivationKeys, CapturedKeyEvent, ChordEventTrigger, ChordInputEvent, ChordKeyboardEvent,
+    ChordMacroName, ChordMacros, ChordTaskAction, InstantModeModifier, Key, KeyEvent,
+    MetaChordCommand, expand_typed_reference, has_pending_escape, select_escape,
 };
 use crate::state::{
     ChordExecutionObservable, ChordInputObservable, ChordInputState, ChordMacrosObservable,
@@ -166,6 +166,15 @@ impl ChordInputManager {
         if self.handle.app_state().settings().typing_sounds_enabled() {
             self.typing_sound.prepare();
         }
+    }
+
+    /// Before each key event of the chord: the session takes the modifiers the physical
+    /// keyboard holds (see `SessionKeys::follow_modifiers`).
+    pub fn follow_held_modifiers(&self, input: &CapturedKeyEvent) {
+        self.sequence
+            .lock()
+            .keys
+            .follow_modifiers(&input.held_modifiers, &input.event);
     }
 
     // Called only while Chord mode is active.

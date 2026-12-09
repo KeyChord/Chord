@@ -10,7 +10,7 @@ use crate::app::dev_lockfile_detector::DevLockfileDetector;
 use crate::app::permissions::InputPermissions;
 use crate::models::{
     ActivationKeys, AppKeyboardState, CapsActivation, CapturedKeyEvent, InputStamp, Key, KeyEvent,
-    KeyEventAction, LeaderEvidence,
+    KeyEventAction, LeaderEvidence, ModifiersUp,
 };
 use crate::scheduling::{ThreadPriority, raise_current_thread, raise_current_thread_and_report};
 use anyhow::Result;
@@ -32,7 +32,35 @@ pub const SUPERVISOR_INTERVAL: Duration = Duration::from_millis(250);
 enum InputSource {
     Tap(InputStamp),
     Hotkey,
-    KeyWindow,
+    /// With what the event's modifier flags show (see `ModifiersUp`).
+    KeyWindow(ModifiersUp),
+}
+
+impl InputSource {
+    /// What the event shows about the modifiers. A hotkey has no event of its own.
+    fn modifiers_up(self) -> ModifiersUp {
+        match self {
+            Self::Tap(stamp) => stamp.modifiers_up,
+            Self::KeyWindow(up) => up,
+            Self::Hotkey => ModifiersUp::UNKNOWN,
+        }
+    }
+}
+
+impl TapEvent {
+    /// The key this event is about, whose change it reports itself.
+    fn key(&self) -> Option<Key> {
+        match self {
+            Self::Key(KeyEvent::Press(key) | KeyEvent::Release(key)) | Self::Repeat(key) => {
+                Some(*key)
+            }
+            Self::CapsPressed { .. } | Self::RemappedCapsRepeat => {
+                Some(Key(KeyMappingCode::CapsLock))
+            }
+            Self::ControlSpacePressed => Some(Key(KeyMappingCode::Space)),
+            Self::NativeCapsToggle | Self::CapsLockChanged | Self::CapsLockRepeated => None,
+        }
+    }
 }
 
 /// The singletons the event tap consults for every key, looked up once. Tauri finds
@@ -99,6 +127,9 @@ enum InputMessage {
     Key(CapturedKeyEvent),
     /// Ends Chord mode, in order with the keys queued before it.
     CancelChord(&'static str),
+    /// Modifiers released because a key event showed them up (see `ModifiersUp`),
+    /// to log on this thread rather than the listener's.
+    UnseenReleases(Vec<Key>),
 }
 
 type InputQueue = SyncSender<(u64, InputMessage)>;
@@ -609,6 +640,13 @@ impl AppKeyboard {
                                     .physical()
                                     .processed(&event, chord, inserting);
                             }
+                            InputMessage::UnseenReleases(keys) => {
+                                let keys: Vec<_> = keys.iter().map(ToString::to_string).collect();
+                                log::warn!(
+                                    "Chord still had {} held, but the next key event showed it up: a release Chord never received. Released it before reading that key",
+                                    keys.join(", ")
+                                );
+                            }
                             InputMessage::CancelChord(reason) => {
                                 if !state.app_controller().app_mode().is_chord() {
                                     return;
@@ -763,7 +801,35 @@ impl AppKeyboard {
         self.handle
             .app_state()
             .dev_lockfile_detector()
-            .with_input_owner(|generation| self.ingest(&queue, generation, event, source))
+            .with_input_owner(|generation| {
+                self.release_unseen_modifiers(&queue, generation, source, event.key());
+                self.ingest(&queue, generation, event, source)
+            })
+    }
+
+    /// Before an event is read: releases the modifiers it shows up that Chord still has
+    /// as held, having never received their release (see `ModifiersUp`). They reach the
+    /// controller ahead of the event, so neither the event nor any key after it is read
+    /// with a modifier that is no longer down. Runs on the listener threads.
+    fn release_unseen_modifiers(
+        &self,
+        queue: &InputQueue,
+        generation: u64,
+        source: InputSource,
+        event_key: Option<Key>,
+    ) {
+        let mut physical = self.keyboard_state.physical();
+        let released = physical.release_unseen_modifiers(source.modifiers_up(), event_key);
+        if released.keys.is_empty() {
+            return;
+        }
+        physical.enqueue(
+            queue,
+            (generation, InputMessage::UnseenReleases(released.keys)),
+        );
+        for input in released.inputs {
+            physical.enqueue(queue, (generation, InputMessage::Key(input)));
+        }
     }
 
     /// Ends the chord in progress, in order with the keys already queued.
@@ -789,6 +855,14 @@ impl AppKeyboard {
         let sink = move |event: TapEvent, stamp: InputStamp| -> TapAction {
             detector
                 .with_input_owner(|generation| {
+                    // Every event, including the ones handled below without the
+                    // controller: macOS can report a modifier's release on any of them.
+                    keyboard.release_unseen_modifiers(
+                        &queue,
+                        generation,
+                        InputSource::Tap(stamp),
+                        event.key(),
+                    );
                     match event {
                         // A key that went down as a hotkey must come up as one: macOS
                         // keeps a hotkey pressed until it sees the release, and reports
@@ -980,8 +1054,12 @@ impl AppKeyboard {
 
     /// A key that reached Chord's key window (see `key_catcher`). Called on the main
     /// thread.
-    pub(super) fn handle_caught_event(&self, event: TapEvent) -> KeyEventAction {
-        self.ingest_as_owner(event, InputSource::KeyWindow)
+    pub(super) fn handle_caught_event(
+        &self,
+        event: TapEvent,
+        modifiers_up: ModifiersUp,
+    ) -> KeyEventAction {
+        self.ingest_as_owner(event, InputSource::KeyWindow(modifiers_up))
             .unwrap_or(KeyEventAction::Forward)
     }
 

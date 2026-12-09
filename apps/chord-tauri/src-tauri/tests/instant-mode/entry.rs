@@ -579,6 +579,24 @@ impl Controller {
         action
     }
 
+    /// What the tap does before each event: releases the modifiers its flags show up.
+    fn release_unseen(
+        &self,
+        physical: &mut PhysicalKeyboard,
+        up: crate::keyboard_state::ModifiersUp,
+        event: &KeyEvent,
+    ) {
+        let (KeyEvent::Press(key) | KeyEvent::Release(key)) = event;
+        for input in physical.release_unseen_modifiers(up, Some(*key)).inputs {
+            self.handle_key_event(&input).unwrap();
+            physical.processed(
+                &input,
+                self.app_mode() == AppMode::Chord,
+                self.handle.0.is_inserting(),
+            );
+        }
+    }
+
     fn event(&self, event: KeyEvent, activation_keys: ActivationKeys, activates: bool) {
         self.handle_key_event(&CapturedKeyEvent {
             event,
@@ -697,6 +715,42 @@ fn physical_gestures_keep_insert_capture_when_backspace_reopens_a_quote() {
     send(Release(Key(F6)));
     assert_eq!(controller.app_mode(), AppMode::Idle);
     assert_eq!(ran(manager), ["''"]);
+}
+
+#[test]
+fn a_lost_modifier_release_does_not_turn_the_next_chords_keys_into_shortcuts() {
+    use crate::keyboard_state::ModifiersUp;
+    use KeyEvent::{Press, Release};
+    // 2026-12-09: Fn's release never reached Chord. Every chord after it read its keys
+    // as Fn shortcuts, which match nothing, so Chord opened and launched nothing.
+    let controller = Controller::default();
+    let manager = &controller.handle.0;
+    let mut physical = PhysicalKeyboard::default();
+    let activation = ActivationKeys {
+        leader: None,
+        push: Key(F6),
+    };
+    physical.set_activation_keys(activation);
+    let all_up = ModifiersUp::from_keys(Key::modifiers());
+    // macOS sets Fn on function keys whether or not it is down.
+    let all_but_fn_up =
+        ModifiersUp::from_keys(Key::modifiers().into_iter().filter(|key| key.0 != Fn));
+    controller.capture(&mut physical, Press(Key(Fn)), false);
+    for (event, up) in [
+        (Press(Key(F6)), all_but_fn_up),
+        (Press(Key(KeyA)), all_up),
+        (Release(Key(KeyA)), all_up),
+        (Release(Key(F6)), all_but_fn_up),
+    ] {
+        controller.release_unseen(&mut physical, up, &event);
+        let typed_a = event == Press(Key(KeyA));
+        controller.capture(&mut physical, event, false);
+        if typed_a {
+            assert_eq!(input(manager).input, keys("a"));
+        }
+    }
+    assert_eq!(controller.app_mode(), AppMode::Idle);
+    assert_eq!(ran(manager), ["a"]);
 }
 
 #[test]

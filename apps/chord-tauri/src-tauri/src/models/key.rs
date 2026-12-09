@@ -25,7 +25,9 @@ pub enum KeyEvent {
 pub struct CapturedKeyEvent {
     pub event: KeyEvent,
     pub activation_keys: crate::models::ActivationKeys,
-    /// The physical modifiers at activation, including modifier keys used as roles.
+    /// The modifiers held once this event is applied, including modifier keys used as
+    /// roles: what the physical keyboard holds, which the chord follows (see
+    /// `SessionKeys::follow_modifiers`).
     pub held_modifiers: Vec<Key>,
     /// A timed physical Caps tap can finish before the gesture starts.
     pub(crate) caps_lock_before_leader: Option<bool>,
@@ -129,21 +131,21 @@ impl Key {
         label
     }
 
+    /// The modifier keys, for code that must not allocate (see `modifiers`).
+    pub const MODIFIERS: [Self; 9] = [
+        Key(ShiftLeft),
+        Key(ShiftRight),
+        Key(ControlLeft),
+        Key(ControlRight),
+        Key(MetaLeft),
+        Key(MetaRight),
+        Key(AltLeft),
+        Key(AltRight),
+        Key(Fn),
+    ];
+
     pub fn modifiers() -> Vec<Self> {
-        vec![
-            ShiftLeft,
-            ShiftRight,
-            ControlLeft,
-            ControlRight,
-            MetaLeft,
-            MetaRight,
-            AltLeft,
-            AltRight,
-            Fn,
-        ]
-        .into_iter()
-        .map(Key)
-        .collect()
+        Self::MODIFIERS.to_vec()
     }
 
     pub fn non_shift_modifiers() -> Vec<Self> {

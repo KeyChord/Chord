@@ -13,7 +13,7 @@
 //!
 //! Everything here runs on the main thread.
 
-use super::tap::{SYNTHETIC_EVENT_USER_DATA, decode_tap_event};
+use super::tap::{SYNTHETIC_EVENT_USER_DATA, decode_tap_event, modifiers_up};
 use crate::app::AppHandleExt;
 use anyhow::{Context, Result, ensure};
 use block2::RcBlock;
@@ -235,6 +235,14 @@ fn take_event(handle: &AppHandle, event: &NSEvent) -> bool {
     // Asking a flagsChanged event whether it repeats raises an exception.
     let autorepeat = kind == CGEventType::KeyDown && event.isARepeat();
     let previous = PREVIOUS_FLAGS.replace(Some(flags));
+    let modifiers_up = event
+        .CGEvent()
+        .map_or(crate::models::ModifiersUp::UNKNOWN, |event| {
+            modifiers_up(
+                flags,
+                CGEvent::integer_value_field(Some(&event), CGEventField::EventSourceUnixProcessID),
+            )
+        });
     if let Some(decoded) = decode_tap_event(
         keyboard.owns_caps_remap(),
         kind,
@@ -243,7 +251,9 @@ fn take_event(handle: &AppHandle, event: &NSEvent) -> bool {
         autorepeat,
         previous,
     ) {
-        if keyboard.handle_caught_event(decoded) == crate::models::KeyEventAction::Forward {
+        if keyboard.handle_caught_event(decoded, modifiers_up)
+            == crate::models::KeyEventAction::Forward
+        {
             if let Some(event) = event.CGEvent() {
                 pass_on_to_front_app(&event);
             }

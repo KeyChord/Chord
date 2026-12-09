@@ -9,7 +9,7 @@
 use super::caps_remap::REMAPPED_KEYCODE;
 use super::caps_space_gap::event_time_ns;
 use super::health::{InputHealth, STALL_THRESHOLD};
-use crate::models::{InputStamp, Key, KeyEvent, KeyEventAction};
+use crate::models::{InputStamp, Key, KeyEvent, KeyEventAction, ModifiersUp};
 use crate::scheduling::{ThreadPriority, current_thread_priority, raise_current_thread_and_report};
 use anyhow::{Context, Result, anyhow};
 use keycode::KeyMappingCode;
@@ -215,17 +215,17 @@ impl TapContext {
         } else {
             flags
         };
+        let source_pid =
+            CGEvent::integer_value_field(Some(event), CGEventField::EventSourceUnixProcessID);
         let action = (self.sink)(
             decoded,
             InputStamp {
                 arrived: Instant::now(),
                 event_ns: (timestamp != 0).then_some(event_ns),
-                source_pid: CGEvent::integer_value_field(
-                    Some(event),
-                    CGEventField::EventSourceUnixProcessID,
-                ),
+                source_pid,
                 // macOS sets the Fn bit on arrows even with Fn physically up.
                 modified: modifiers & (HELD_STATE_MASK & !NX_ALPHASHIFTMASK) != 0,
+                modifiers_up: modifiers_up(flags, source_pid),
             },
         );
         self.note_if_stalled(event_ns, now_ticks);
@@ -414,12 +414,11 @@ pub(super) fn decode_flags_changed(keycode: i64, flags: u64) -> Option<KeyEvent>
     })
 }
 
-/// The modifier keys held according to modifier flags, for a listener that starts
-/// partway through and never saw them go down.
-pub(super) fn held_modifier_keys(flags: u64) -> Vec<Key> {
+/// Each modifier with a key on either side: its generic flag, then each side's
+/// device-dependent flag and key.
+const SIDED_MODIFIERS: [(u64, u64, KeyMappingCode, u64, KeyMappingCode); 4] = {
     use KeyMappingCode::*;
-    // Generic bit, then each side's device bit and key.
-    let modifiers = [
+    [
         (
             NX_SHIFTMASK,
             NX_DEVICELSHIFTKEYMASK,
@@ -448,9 +447,47 @@ pub(super) fn held_modifier_keys(flags: u64) -> Vec<Key> {
             NX_DEVICERCMDKEYMASK,
             MetaRight,
         ),
-    ];
+    ]
+};
+
+/// The modifier keys an event's flags show are up (see `ModifiersUp`), for an event
+/// from a keyboard: one another process posted (`source_pid` not 0) carries the flags
+/// that process chose, and says nothing about the keyboard.
+pub(super) fn modifiers_up(flags: u64, source_pid: i64) -> ModifiersUp {
+    use KeyMappingCode::Fn;
+    if source_pid != 0 {
+        return ModifiersUp::UNKNOWN;
+    }
+    // Runs for every key on the tap thread: no allocation.
+    let mut up = ModifiersUp::UNKNOWN;
+    for (generic, left_bit, left, right_bit, right) in SIDED_MODIFIERS {
+        if flags & (left_bit | right_bit) != 0 {
+            // The side bits say which of the two are down.
+            if flags & left_bit == 0 {
+                up = up.with(Key(left));
+            }
+            if flags & right_bit == 0 {
+                up = up.with(Key(right));
+            }
+        } else if flags & generic == 0 {
+            up = up.with(Key(left)).with(Key(right));
+        }
+        // Otherwise one is down, and virtual keyboards may not say which.
+    }
+    // macOS sets Fn on arrows and function keys with Fn up, but on every key while Fn
+    // is down: only a clear bit tells.
+    if flags & NX_SECONDARYFNMASK == 0 {
+        up = up.with(Key(Fn));
+    }
+    up
+}
+
+/// The modifier keys held according to modifier flags, for a listener that starts
+/// partway through and never saw them go down.
+pub(super) fn held_modifier_keys(flags: u64) -> Vec<Key> {
+    use KeyMappingCode::Fn;
     let mut held = Vec::new();
-    for (generic, left_bit, left, right_bit, right) in modifiers {
+    for (generic, left_bit, left, right_bit, right) in SIDED_MODIFIERS {
         if flags & left_bit != 0 {
             held.push(Key(left));
         }
@@ -1024,6 +1061,45 @@ mod tests {
             held_modifier_keys(NX_SECONDARYFNMASK),
             [key(KeyMappingCode::Fn)]
         );
+    }
+
+    #[test]
+    fn a_keyboard_event_shows_which_modifiers_are_up() {
+        use KeyMappingCode::*;
+        let up = |flags| {
+            Key::MODIFIERS
+                .into_iter()
+                .filter(|key| modifiers_up(flags, 0).contains(*key))
+                .map(|key| key.0)
+                .collect::<Vec<_>>()
+        };
+        let all = [
+            ShiftLeft,
+            ShiftRight,
+            ControlLeft,
+            ControlRight,
+            MetaLeft,
+            MetaRight,
+            AltLeft,
+            AltRight,
+            Fn,
+        ];
+        assert_eq!(up(OFF), all);
+        assert_eq!(up(ON), all, "Caps Lock is not a held key");
+        // An arrow or function key, Caps's F20 among them, has the Fn bit with Fn up.
+        assert!(!up(OFF | NX_SECONDARYFNMASK).contains(&Fn));
+        // The side bits say which Shift is down.
+        let shift = up(NX_SHIFTMASK | NX_DEVICERSHIFTKEYMASK);
+        assert!(shift.contains(&ShiftLeft) && !shift.contains(&ShiftRight));
+        // Without them, either may be.
+        let either = up(NX_CONTROLMASK);
+        assert!(!either.contains(&ControlLeft) && !either.contains(&ControlRight));
+        assert!(either.contains(&MetaLeft) && either.contains(&Fn));
+    }
+
+    #[test]
+    fn a_posted_event_says_nothing_about_the_keyboard() {
+        assert_eq!(modifiers_up(OFF, 812), ModifiersUp::UNKNOWN);
     }
 
     #[test]

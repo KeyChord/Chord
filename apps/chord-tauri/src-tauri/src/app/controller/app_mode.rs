@@ -48,6 +48,9 @@ impl AppController {
             AppMode::Chord => {
                 let chord_mode_manager = self.handle.app_state().chord_mode_manager();
                 let activation = chord_mode_manager.activation_keys();
+                // Each key is read with the modifiers that are down, never with one
+                // whose release the chord did not see.
+                chord_mode_manager.follow_held_modifiers(input);
                 if chord_mode_manager.is_inserting() {
                     if input.activation_keys == activation && input.activates_chord_mode() {
                         chord_mode_manager.finish_insert(&input.held_modifiers)?;

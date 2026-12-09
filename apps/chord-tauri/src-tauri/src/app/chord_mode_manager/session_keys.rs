@@ -53,6 +53,25 @@ impl SessionKeys {
         self.carried.clear();
     }
 
+    /// Takes the modifiers as the physical keyboard holds them, `held`, before `event`
+    /// is tracked. The physical keyboard has the last word on what is down (see
+    /// `PhysicalKeyboard::release_unseen_modifiers`); a session that kept its own count
+    /// could go on reading every key as a shortcut after a lost release. `event`'s own
+    /// key is left for `track`, which tells a repeat from a fresh press.
+    pub fn follow_modifiers(&mut self, held: &[Key], event: &KeyEvent) {
+        let (KeyEvent::Press(own) | KeyEvent::Release(own)) = event;
+        for key in Key::MODIFIERS {
+            if key == *own {
+                continue;
+            }
+            if held.contains(&key) {
+                self.held.insert(key);
+            } else if self.held.remove(&key) {
+                self.carried.remove(&key);
+            }
+        }
+    }
+
     pub fn is_activation_key(&self, key: &Key) -> bool {
         Some(*key) == self.activation.leader || *key == self.activation.push
     }
@@ -158,6 +177,40 @@ mod tests {
     use super::*;
     use KeyEvent::{Press, Release};
     use keycode::KeyMappingCode::*;
+
+    #[test]
+    fn the_session_drops_a_modifier_the_keyboard_no_longer_holds() {
+        // The chord began with an Fn whose release was lost on the way to Chord.
+        let mut session = SessionKeys::new(
+            ActivationKeys::default(),
+            &[Key(Fn)],
+            InstantModeModifier::Meta,
+        );
+        assert!(session.chord_keys().any(|key| key.0 == Fn));
+        // The keyboard holds no modifier when A is pressed.
+        session.follow_modifiers(&[], &Press(Key(KeyA)));
+        session.chord_event(&Press(Key(KeyA)));
+        assert_eq!(
+            session.chord_keys().copied().collect::<Vec<_>>(),
+            [Key(KeyA)]
+        );
+    }
+
+    #[test]
+    fn following_the_keyboard_leaves_the_events_own_key_to_tell_a_fresh_press() {
+        let mut session =
+            SessionKeys::new(ActivationKeys::default(), &[], InstantModeModifier::Meta);
+        session.follow_modifiers(&[Key(ShiftLeft)], &Press(Key(ShiftLeft)));
+        assert!(!session.chord_event(&Press(Key(ShiftLeft))).repeat);
+        session.follow_modifiers(&[Key(ShiftLeft)], &Press(Key(KeyG)));
+        assert!(session.chord_event(&Press(Key(KeyG))).shift_key);
+        // A quote ignores the keys held when it opened, until they are released.
+        session.open_quote();
+        session.follow_modifiers(&[], &Press(Key(KeyH)));
+        let mut text = String::new();
+        session.type_into_quote(&mut text, &Press(Key(KeyH)), false);
+        assert_eq!(text, "h");
+    }
 
     #[test]
     fn carried_role_modifiers_do_not_block_text_but_fresh_shift_still_capitalizes() {

@@ -34,12 +34,68 @@ pub(crate) enum LeaderEvidence {
     BlindCaps,
 }
 
+/// The modifier keys an input event shows are up.
+///
+/// Chord learns that a modifier is held from its press and that it is free again from
+/// its release. A release can fail to arrive: a keyboard disconnects with the key
+/// down, a virtual keyboard drops a report, Secure Input or another event tap hides
+/// it, or macOS reports the change on an event that names no modifier key. The
+/// modifier would then stay held for Chord alone, and every key after it would mean
+/// a shortcut to Chord and an ordinary key to every other app. But macOS stamps every
+/// event from a keyboard with the modifiers held at that moment, so the next event
+/// shows the release Chord missed (see `PhysicalKeyboard::release_unseen_modifiers`).
+///
+/// It only ever says a modifier is up, never that one is down: a phantom modifier
+/// cannot come from here. macOS sets the Fn flag on arrows and function keys with Fn
+/// up, and flags another process posts describe no keyboard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ModifiersUp(u16);
+
+impl ModifiersUp {
+    /// The event says nothing about the modifiers.
+    pub(crate) const UNKNOWN: Self = Self(0);
+
+    pub(crate) fn from_keys(keys: impl IntoIterator<Item = Key>) -> Self {
+        keys.into_iter().fold(Self::UNKNOWN, Self::with)
+    }
+
+    /// Also shows `key` up. A key that is not a modifier is left out.
+    pub(crate) fn with(self, key: Key) -> Self {
+        match Key::MODIFIERS.iter().position(|modifier| *modifier == key) {
+            Some(index) => Self(self.0 | 1 << index),
+            None => self,
+        }
+    }
+
+    pub(crate) fn contains(self, key: Key) -> bool {
+        Key::MODIFIERS
+            .iter()
+            .position(|modifier| *modifier == key)
+            .is_some_and(|index| self.0 & 1 << index != 0)
+    }
+}
+
+fn is_modifier(key: Key) -> bool {
+    Key::MODIFIERS.contains(&key)
+}
+
+/// What `PhysicalKeyboard::release_unseen_modifiers` did.
+#[derive(Default)]
+pub(crate) struct UnseenReleases {
+    /// The modifiers it released.
+    pub(crate) keys: Vec<Key>,
+    /// What the releases hand the controller, to queue in this order before the event.
+    pub(crate) inputs: Vec<CapturedKeyEvent>,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct InputStamp {
     pub(crate) arrived: Instant,
     pub(crate) event_ns: Option<u64>,
     pub(crate) source_pid: i64,
     pub(crate) modified: bool,
+    /// What the event's own modifier flags say (see `ModifiersUp`).
+    pub(crate) modifiers_up: ModifiersUp,
 }
 
 impl InputStamp {
@@ -78,6 +134,30 @@ pub(crate) struct PhysicalKeyboard {
 }
 
 impl PhysicalKeyboard {
+    /// Releases the modifiers held here that `up` shows were released while Chord could
+    /// not see it (see `ModifiersUp`), except `event_key`, whose own event reports its
+    /// change. Call it before capturing the event that carries `up`, so the event and
+    /// every key after it are read with the modifiers macOS says are held.
+    pub(crate) fn release_unseen_modifiers(
+        &mut self,
+        up: ModifiersUp,
+        event_key: Option<Key>,
+    ) -> UnseenReleases {
+        // Allocates only when there is something to release.
+        let mut keys: Vec<Key> = self
+            .held
+            .keys()
+            .copied()
+            .filter(|key| Some(*key) != event_key && up.contains(*key))
+            .collect();
+        keys.sort_by_key(|key| Key::MODIFIERS.iter().position(|modifier| modifier == key));
+        let inputs = keys
+            .iter()
+            .filter_map(|key| self.capture(KeyEvent::Release(*key), false, None).1)
+            .collect();
+        UnseenReleases { keys, inputs }
+    }
+
     pub(crate) fn set_activation_keys(&mut self, keys: ActivationKeys) {
         self.configured = keys;
         self.pending_caps = None;
@@ -235,6 +315,7 @@ impl PhysicalKeyboard {
                 event_ns: None,
                 source_pid: 0,
                 modified,
+                modifiers_up: ModifiersUp::UNKNOWN,
             },
         )
     }
@@ -278,7 +359,6 @@ impl PhysicalKeyboard {
         };
         let was_active = self.active();
         let mut activates = false;
-        let mut held_modifiers = Vec::new();
         let (consume, deliver) = match event {
             KeyEvent::Press(_) => {
                 if let Some(&press) = self.held.get(&key) {
@@ -355,10 +435,6 @@ impl PhysicalKeyboard {
                                 }
                             }
                         }
-                        held_modifiers = Key::modifiers()
-                            .into_iter()
-                            .filter(|key| self.held.contains_key(key))
-                            .collect();
                     }
                     (consume, consume)
                 }
@@ -378,12 +454,15 @@ impl PhysicalKeyboard {
                 let owner = down.and_then(|press| press.owner);
                 let consumed = owner.is_some();
                 // Forward the OS release of a leader/modifier held before activation,
-                // and tell the controller it is up as well.
+                // and tell the controller it is up as well. The chord counts every
+                // modifier held when it began, including one an earlier gesture took,
+                // so it hears each of their releases.
                 (
                     consumed,
                     owner == Some(self.gesture)
                         || (consumed && key == Key(CapsLock))
-                        || (was_active && down.is_some_and(|press| press.owner.is_none())),
+                        || (was_active
+                            && down.is_some_and(|press| press.owner.is_none() || is_modifier(key))),
                 )
             }
         };
@@ -404,10 +483,14 @@ impl PhysicalKeyboard {
         } else {
             KeyEventAction::Forward
         };
-        let input = deliver.then_some(CapturedKeyEvent {
+        let input = deliver.then(|| CapturedKeyEvent {
             event,
             activation_keys: keys,
-            held_modifiers,
+            // Allocates only while a modifier is down.
+            held_modifiers: Key::MODIFIERS
+                .into_iter()
+                .filter(|key| self.held.contains_key(key))
+                .collect(),
             caps_lock_before_leader: timed_caps.and_then(|caps| caps.prior_lock),
             activates,
             gesture: self.gesture,
@@ -570,7 +653,94 @@ mod tests {
             event_ns: Some(ms * 1_000_000),
             source_pid,
             modified: false,
+            modifiers_up: ModifiersUp::UNKNOWN,
         }
+    }
+
+    /// What an event shows when every modifier but `held` is up.
+    fn up_except(held: &[KeyMappingCode]) -> ModifiersUp {
+        ModifiersUp::from_keys(
+            Key::modifiers()
+                .into_iter()
+                .filter(|key| !held.contains(&key.0)),
+        )
+    }
+
+    #[test]
+    fn a_modifier_whose_release_never_arrived_is_released_by_the_next_key() {
+        // 2026-12-09: Fn went down, its release never reached Chord, and every chord
+        // after that read its keys as Fn shortcuts until Chord restarted.
+        let mut keyboard = PhysicalKeyboard::default();
+        keyboard.down(Fn);
+        // macOS sets Fn on function keys such as Caps's F20 even with Fn up, so that
+        // press shows every other modifier up but not Fn.
+        assert!(
+            keyboard
+                .release_unseen_modifiers(up_except(&[Fn]), Some(Key(CapsLock)))
+                .keys
+                .is_empty()
+        );
+        keyboard.down(CapsLock);
+        // Space carries the real state.
+        let released = keyboard.release_unseen_modifiers(up_except(&[]), Some(Key(Space)));
+        assert_eq!(released.keys, [Key(Fn)]);
+        assert!(
+            released.inputs.is_empty(),
+            "nothing to tell the controller outside a chord"
+        );
+        let start = keyboard.down(Space).1.unwrap();
+        assert!(start.activates_chord_mode());
+        assert_eq!(start.held_modifiers, []);
+    }
+
+    #[test]
+    fn the_chord_hears_a_release_it_missed_before_the_key_that_shows_it() {
+        let mut keyboard = PhysicalKeyboard::default();
+        keyboard.down(CapsLock);
+        assert!(keyboard.down(Space).1.unwrap().activates_chord_mode());
+        // Control pressed during the chord, its release lost.
+        assert_eq!(keyboard.down(ControlLeft).0, Consume);
+        let released = keyboard
+            .release_unseen_modifiers(up_except(&[]), Some(Key(KeyF)))
+            .inputs;
+        assert_eq!(released.len(), 1);
+        assert_eq!(released[0].event, KeyEvent::Release(Key(ControlLeft)));
+        let typed = keyboard.down(KeyF);
+        assert_eq!(typed.0, Consume);
+        assert_eq!(typed.1.unwrap().event, KeyEvent::Press(Key(KeyF)));
+    }
+
+    #[test]
+    fn a_modifier_held_before_the_chord_is_released_to_it_even_if_an_earlier_gesture_took_it() {
+        let mut keyboard = PhysicalKeyboard::default();
+        keyboard.down(CapsLock);
+        assert!(keyboard.down(Space).1.unwrap().activates_chord_mode());
+        // Shift goes down during this chord, which takes it.
+        assert_eq!(keyboard.down(ShiftLeft).0, Consume);
+        keyboard.up(Space);
+        // Still down when the next chord starts, which counts it as held.
+        let start = keyboard.down(Space).1.unwrap();
+        assert!(start.activates_chord_mode());
+        assert_eq!(start.held_modifiers, [Key(ShiftLeft)]);
+        let release = keyboard.up(ShiftLeft).1;
+        assert_eq!(
+            release.map(|input| input.event),
+            Some(KeyEvent::Release(Key(ShiftLeft)))
+        );
+    }
+
+    #[test]
+    fn an_event_never_releases_its_own_key_or_a_modifier_it_shows_held() {
+        let mut keyboard = PhysicalKeyboard::default();
+        keyboard.down(ShiftLeft);
+        keyboard.down(MetaRight);
+        let mut released = |up, key| keyboard.release_unseen_modifiers(up, Some(Key(key))).keys;
+        // A Command release: its own event reports it.
+        assert_eq!(released(up_except(&[ShiftLeft]), MetaRight), []);
+        assert_eq!(released(up_except(&[ShiftLeft, MetaRight]), KeyA), []);
+        assert_eq!(released(ModifiersUp::UNKNOWN, KeyA), []);
+        assert!(keyboard.held.contains_key(&Key(ShiftLeft)));
+        assert!(keyboard.held.contains_key(&Key(MetaRight)));
     }
 
     fn press_at(

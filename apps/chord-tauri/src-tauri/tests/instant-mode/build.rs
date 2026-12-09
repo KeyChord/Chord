@@ -45,6 +45,7 @@ fn main() {
         "pub fn activation_keys(",
         "pub fn is_inserting(",
         "pub fn finish_insert(",
+        "pub fn follow_held_modifiers(",
         "pub fn handle_insert_key_event(",
         "pub fn handle_key_event(",
         "fn should_execute_key_buffer_on_release(",

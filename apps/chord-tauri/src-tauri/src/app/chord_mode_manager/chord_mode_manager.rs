@@ -2,7 +2,7 @@
 use super::{NativeSurfaceRect, PanelExtent};
 use crate::app::AppHandleExt;
 use crate::app::chord_mode_manager::{ChordInputManager, ChordModePanel};
-use crate::models::{ActivationKeys, Key, KeyEvent};
+use crate::models::{ActivationKeys, CapturedKeyEvent, Key, KeyEvent};
 use crate::state::{
     ChordInputObservable, ChordInputState, ChordPanelObservable, ChordPanelState, Observable,
 };
@@ -65,6 +65,10 @@ impl ChordModeManager {
             );
         }
         Ok(())
+    }
+
+    pub fn follow_held_modifiers(&self, input: &CapturedKeyEvent) {
+        self.input_manager.follow_held_modifiers(input);
     }
 
     pub fn handle_key_event(&self, key_event: &KeyEvent) -> Result<()> {
