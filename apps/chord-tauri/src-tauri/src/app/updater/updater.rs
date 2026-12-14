@@ -1,6 +1,9 @@
 //! Keeps Chord up to date. Each release publishes `latest.json` beside its signed app archives.
 //! Chord reads it at launch, once a day, and on demand. It offers anything newer in Settings and
 //! the tray menu. Downloading, signature checks and replacing the app are `tauri-plugin-updater`'s job.
+//!
+//! Stable releases are read from the endpoint in tauri.conf.json. With beta updates on (Settings ›
+//! Experiments), Chord also reads the beta channel's manifest and offers whichever is newer.
 
 use crate::app::{AppHandleExt, AppSingleton};
 use crate::state::{AppUpdateObservable, AppUpdateState, Observable};
@@ -19,6 +22,15 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 /// Points Chord at another `latest.json`, for testing an update. Whatever it lists must still be
 /// signed with the key whose public half is in tauri.conf.json, so it can't install anything else.
 const ENDPOINT_ENV: &str = "CHORD_UPDATE_ENDPOINT";
+
+/// The rolling `beta` release always holds the newest beta's manifest.
+const BETA_ENDPOINT: &str = "https://github.com/KeyChord/Chord/releases/download/beta/latest.json";
+
+/// Whether this build was published on the beta channel. Release CI sets `CHORD_RELEASE_CHANNEL`.
+/// A beta keeps getting betas until someone turns beta updates off.
+pub fn is_beta_build() -> bool {
+    option_env!("CHORD_RELEASE_CHANNEL") == Some("beta")
+}
 
 #[provider]
 pub struct AppUpdaterProvider {
@@ -72,6 +84,26 @@ impl AppUpdater {
         let Ok(_checking) = self.checking.try_lock() else {
             return Ok(None);
         };
+        self.check_locked().await
+    }
+
+    /// Checks again after the update channel changed. A check already running may have read the
+    /// old channel, so this one waits for it rather than being skipped.
+    pub fn check_after_change(&self) {
+        if cfg!(debug_assertions) {
+            return;
+        }
+        let handle = self.handle.clone();
+        tauri::async_runtime::spawn(async move {
+            let updater = handle.app_state().app_updater();
+            let _checking = updater.checking.lock().await;
+            if let Err(error) = updater.check_locked().await {
+                log::warn!("Couldn't check for a Chord update: {error:#}");
+            }
+        });
+    }
+
+    async fn check_locked(&self) -> Result<Option<AppUpdateState>> {
         let state = self.state()?;
         if state.is_applying() {
             return Ok(Some(state));
@@ -128,15 +160,43 @@ impl AppUpdater {
         });
     }
 
-    /// Reads `latest.json`: the newest release, if it's newer than this build.
+    /// Reads `latest.json`: the newest release, if it's newer than this build. With beta updates
+    /// on, that's the newer of the stable and beta releases, so a stable release that overtakes
+    /// the last beta is still offered.
     async fn fetch(&self) -> Result<Option<Update>> {
-        let mut builder = self.handle.updater_builder();
         if let Some(endpoint) = std::env::var(ENDPOINT_ENV)
             .ok()
             .filter(|value| !value.is_empty())
         {
             log::info!("Checking for updates at {endpoint}");
-            builder = builder.endpoints(vec![Url::parse(&endpoint)?])?;
+            return self.fetch_from(Some(Url::parse(&endpoint)?)).await;
+        }
+        if !self.handle.app_state().settings().beta_updates_enabled() {
+            return self.fetch_from(None).await;
+        }
+        let (stable, beta) = tokio::join!(
+            self.fetch_from(None),
+            self.fetch_from(Some(Url::parse(BETA_ENDPOINT)?))
+        );
+        match (stable, beta) {
+            (Ok(stable), Ok(beta)) => Ok(newest(stable, beta)),
+            (Ok(stable), Err(error)) => {
+                log::warn!("Couldn't check for a beta update: {error:#}");
+                Ok(stable)
+            }
+            (Err(error), Ok(beta)) => {
+                log::warn!("Couldn't check for a stable update: {error:#}");
+                Ok(beta)
+            }
+            (Err(error), Err(_)) => Err(error),
+        }
+    }
+
+    /// `None` reads the endpoint in tauri.conf.json.
+    async fn fetch_from(&self, endpoint: Option<Url>) -> Result<Option<Update>> {
+        let mut builder = self.handle.updater_builder();
+        if let Some(endpoint) = endpoint {
+            builder = builder.endpoints(vec![endpoint])?;
         }
         Ok(tokio::time::timeout(CHECK_TIMEOUT, builder.build()?.check()).await??)
     }
@@ -312,6 +372,31 @@ impl AppUpdater {
     }
 }
 
+/// The higher version of two offers. Stable wins a tie: a version on both channels was promoted
+/// from beta to stable, so it's the same commit either way.
+fn newest(stable: Option<Update>, beta: Option<Update>) -> Option<Update> {
+    match (stable, beta) {
+        (Some(stable), Some(beta)) => {
+            if is_newer(&beta.version, &stable.version) {
+                Some(beta)
+            } else {
+                Some(stable)
+            }
+        }
+        (stable, beta) => stable.or(beta),
+    }
+}
+
+fn is_newer(candidate: &str, than: &str) -> bool {
+    match (
+        semver::Version::parse(candidate),
+        semver::Version::parse(than),
+    ) {
+        (Ok(candidate), Ok(than)) => candidate > than,
+        _ => false,
+    }
+}
+
 /// Turns the updater's chunk sizes into a whole percentage. It reports only changes, because a
 /// download arrives in thousands of chunks and each report reaches every open window.
 #[derive(Default)]
@@ -335,7 +420,15 @@ impl DownloadProgress {
 
 #[cfg(test)]
 mod tests {
-    use super::DownloadProgress;
+    use super::{DownloadProgress, is_newer};
+
+    #[test]
+    fn a_beta_is_offered_only_when_it_is_ahead_of_stable() {
+        assert!(is_newer("0.4.6", "0.4.5"));
+        assert!(!is_newer("0.4.5", "0.4.5"));
+        assert!(!is_newer("0.4.4", "0.4.5"));
+        assert!(!is_newer("not a version", "0.4.5"));
+    }
 
     #[test]
     fn reports_each_whole_percent_once() {

@@ -16,6 +16,7 @@ import { Route as SettingsChordsIndexRouteImport } from './routes/settings/chord
 import { Route as SettingsCommandLineIndexRouteImport } from './routes/settings/command-line/index'
 import { Route as SettingsConfigureIndexRouteImport } from './routes/settings/configure/index'
 import { Route as SettingsDangerIndexRouteImport } from './routes/settings/danger/index'
+import { Route as SettingsExperimentsIndexRouteImport } from './routes/settings/experiments/index'
 import { Route as SettingsGeneralIndexRouteImport } from './routes/settings/general/index'
 import { Route as SettingsGlobalShortcutsIndexRouteImport } from './routes/settings/global-shortcuts/index'
 import { Route as SettingsLogIndexRouteImport } from './routes/settings/log/index'
@@ -68,6 +69,12 @@ const SettingsDangerIndexRoute = SettingsDangerIndexRouteImport.update({
   path: '/danger/',
   getParentRoute: () => SettingsRouteRoute,
 } as any)
+const SettingsExperimentsIndexRoute =
+  SettingsExperimentsIndexRouteImport.update({
+    id: '/experiments/',
+    path: '/experiments/',
+    getParentRoute: () => SettingsRouteRoute,
+  } as any)
 const SettingsGeneralIndexRoute = SettingsGeneralIndexRouteImport.update({
   id: '/general/',
   path: '/general/',
@@ -105,6 +112,7 @@ export interface FileRoutesByFullPath {
   '/settings/command-line/': typeof SettingsCommandLineIndexRoute
   '/settings/configure/': typeof SettingsConfigureIndexRoute
   '/settings/danger/': typeof SettingsDangerIndexRoute
+  '/settings/experiments/': typeof SettingsExperimentsIndexRoute
   '/settings/general/': typeof SettingsGeneralIndexRoute
   '/settings/global-shortcuts/': typeof SettingsGlobalShortcutsIndexRoute
   '/settings/log/': typeof SettingsLogIndexRoute
@@ -120,6 +128,7 @@ export interface FileRoutesByTo {
   '/settings/command-line': typeof SettingsCommandLineIndexRoute
   '/settings/configure': typeof SettingsConfigureIndexRoute
   '/settings/danger': typeof SettingsDangerIndexRoute
+  '/settings/experiments': typeof SettingsExperimentsIndexRoute
   '/settings/general': typeof SettingsGeneralIndexRoute
   '/settings/global-shortcuts': typeof SettingsGlobalShortcutsIndexRoute
   '/settings/log': typeof SettingsLogIndexRoute
@@ -137,6 +146,7 @@ export interface FileRoutesById {
   '/settings/command-line/': typeof SettingsCommandLineIndexRoute
   '/settings/configure/': typeof SettingsConfigureIndexRoute
   '/settings/danger/': typeof SettingsDangerIndexRoute
+  '/settings/experiments/': typeof SettingsExperimentsIndexRoute
   '/settings/general/': typeof SettingsGeneralIndexRoute
   '/settings/global-shortcuts/': typeof SettingsGlobalShortcutsIndexRoute
   '/settings/log/': typeof SettingsLogIndexRoute
@@ -155,6 +165,7 @@ export interface FileRouteTypes {
     | '/settings/command-line/'
     | '/settings/configure/'
     | '/settings/danger/'
+    | '/settings/experiments/'
     | '/settings/general/'
     | '/settings/global-shortcuts/'
     | '/settings/log/'
@@ -170,6 +181,7 @@ export interface FileRouteTypes {
     | '/settings/command-line'
     | '/settings/configure'
     | '/settings/danger'
+    | '/settings/experiments'
     | '/settings/general'
     | '/settings/global-shortcuts'
     | '/settings/log'
@@ -186,6 +198,7 @@ export interface FileRouteTypes {
     | '/settings/command-line/'
     | '/settings/configure/'
     | '/settings/danger/'
+    | '/settings/experiments/'
     | '/settings/general/'
     | '/settings/global-shortcuts/'
     | '/settings/log/'
@@ -265,6 +278,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsDangerIndexRouteImport
       parentRoute: typeof SettingsRouteRoute
     }
+    '/settings/experiments/': {
+      id: '/settings/experiments/'
+      path: '/experiments'
+      fullPath: '/settings/experiments/'
+      preLoaderRoute: typeof SettingsExperimentsIndexRouteImport
+      parentRoute: typeof SettingsRouteRoute
+    }
     '/settings/general/': {
       id: '/settings/general/'
       path: '/general'
@@ -309,6 +329,7 @@ interface SettingsRouteRouteChildren {
   SettingsCommandLineIndexRoute: typeof SettingsCommandLineIndexRoute
   SettingsConfigureIndexRoute: typeof SettingsConfigureIndexRoute
   SettingsDangerIndexRoute: typeof SettingsDangerIndexRoute
+  SettingsExperimentsIndexRoute: typeof SettingsExperimentsIndexRoute
   SettingsGeneralIndexRoute: typeof SettingsGeneralIndexRoute
   SettingsGlobalShortcutsIndexRoute: typeof SettingsGlobalShortcutsIndexRoute
   SettingsLogIndexRoute: typeof SettingsLogIndexRoute
@@ -322,6 +343,7 @@ const SettingsRouteRouteChildren: SettingsRouteRouteChildren = {
   SettingsCommandLineIndexRoute: SettingsCommandLineIndexRoute,
   SettingsConfigureIndexRoute: SettingsConfigureIndexRoute,
   SettingsDangerIndexRoute: SettingsDangerIndexRoute,
+  SettingsExperimentsIndexRoute: SettingsExperimentsIndexRoute,
   SettingsGeneralIndexRoute: SettingsGeneralIndexRoute,
   SettingsGlobalShortcutsIndexRoute: SettingsGlobalShortcutsIndexRoute,
   SettingsLogIndexRoute: SettingsLogIndexRoute,

@@ -25,6 +25,8 @@ pub struct AppSettingsState {
     pub caps_activation: CapsActivation,
     /// Held after a global prefix to run each key pressed with it at once.
     pub instant_mode_modifier: InstantModeModifier,
+    /// Offer beta releases as updates as well as stable ones.
+    pub beta_updates_enabled: bool,
 }
 
 impl Default for AppSettingsState {
@@ -49,6 +51,7 @@ impl Default for AppSettingsState {
             activation_keys: ActivationKeys::default(),
             caps_activation: CapsActivation::default(),
             instant_mode_modifier: InstantModeModifier::default(),
+            beta_updates_enabled: crate::app::updater::is_beta_build(),
         }
     }
 }

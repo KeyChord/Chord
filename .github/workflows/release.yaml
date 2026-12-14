@@ -1,11 +1,12 @@
 name: release
 
 # Every push to `staging` or `production` publishes a new versioned release: `v<version>-beta`
-# is a prerelease built with the beta identity, and `v<version>` is the latest
-# release built with the production identity from tauri.conf.json. Raise the app
-# version before each release on a channel. Published releases and their assets
-# are never replaced. The rolling `beta` release only keeps existing beta download
-# and updater URLs working. Promoting a build means pushing its commit to `production`.
+# is a prerelease and `v<version>` is the latest release. Both are the same app, with the
+# identity from tauri.conf.json; a stable install gets betas once Settings › Experiments ›
+# Beta updates is on, and `CHORD_RELEASE_CHANNEL` turns that on by default in a beta build.
+# Raise the app version before each release on a channel. Published releases and their
+# assets are never replaced. The rolling `beta` release holds the beta download links and the
+# beta updater manifest. Promoting a build means pushing its commit to `production`.
 #
 # Signing: each Apple / Tauri signing step is gated on its secret (these live at
 # the org level). With them present the build is Developer ID signed and
@@ -26,6 +27,10 @@ on:
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  # Read at compile time: a beta build starts with beta updates on.
+  CHORD_RELEASE_CHANNEL: ${{ github.ref == 'refs/heads/staging' && 'beta' || 'production' }}
 
 jobs:
   build:
@@ -149,9 +154,8 @@ jobs:
         run: bun install --frozen-lockfile
 
       # tauri.conf.json points `bundle.macOS.frameworks` at the local rbun
-      # checkout. tauri.conf.json carries the production identity and the
-      # checked-in beta config overrides it for beta; this generated overlay
-      # only points the build at the downloaded dylib.
+      # checkout. This generated overlay only points the build at the
+      # downloaded dylib.
       - name: Build CI framework config
         id: cfg
         run: |
@@ -225,13 +229,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          channel_config=""
-          if [ "$GITHUB_REF" = refs/heads/staging ]; then
-            channel_config="src-tauri/tauri.beta.conf.json"
-          fi
           bun tauri build \
             --target ${{ matrix.target }} \
-            ${channel_config:+--config "$channel_config"} \
             --config ${{ steps.cfg.outputs.config }} \
             --bundles ${{ steps.bundles.outputs.bundles }}
 
@@ -384,11 +383,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          args=()
-          if [ "$GITHUB_REF" = refs/heads/staging ]; then
-            args+=(--config src-tauri/tauri.beta.conf.json)
-          fi
-          bun tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} "${args[@]}"
+          bun tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
       - name: Smoke-test the bundled Bun runtime
         env:
           CHORD_BUILD_TARGET: ${{ matrix.target }}
@@ -558,8 +553,8 @@ jobs:
           gh release edit "$tag" --draft=false --title "$title" --notes "$notes" "${flags[@]}"
 
           if [ "$GITHUB_REF" = refs/heads/staging ]; then
-            # Existing beta apps have this endpoint compiled in. Its manifest now
-            # points to the versioned release; leave all its older archives alone.
+            # Chord reads beta updates from this endpoint. Its manifest points to the
+            # versioned release; leave all its older archives alone.
             if ! gh release view beta >/dev/null 2>&1; then
               gh release create beta --target "$GITHUB_SHA" \
                 --title "Chord Beta downloads" --notes "Downloads and updater endpoint for the latest versioned beta release." \

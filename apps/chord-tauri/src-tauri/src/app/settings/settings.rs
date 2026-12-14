@@ -227,6 +227,26 @@ impl AppSettings {
         })
     }
 
+    pub fn beta_updates_enabled(&self) -> bool {
+        self.observable
+            .get_state()
+            .map(|state| state.beta_updates_enabled)
+            .unwrap_or_else(|_| crate::app::updater::is_beta_build())
+    }
+
+    /// Writes only its own key, then checks again, so a beta on offer goes away when this is
+    /// turned off and one appears when it's turned on.
+    pub fn set_beta_updates_enabled(&self, enabled: bool) -> anyhow::Result<()> {
+        self.observable.try_set_state(|mut state| {
+            self.save_preference(BETA_UPDATES_ENABLED_KEY, enabled.into())
+                .context("failed to save the beta updates preference")?;
+            state.beta_updates_enabled = enabled;
+            Ok(state)
+        })?;
+        self.handle.app_state().app_updater().check_after_change();
+        Ok(())
+    }
+
     pub fn load_settings_sidebar(&self) -> anyhow::Result<()> {
         let collapsed = Self::read_bool_setting(
             &self.handle,
@@ -369,6 +389,10 @@ impl AppSettings {
             .get(INSTANT_MODE_MODIFIER_KEY)
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default();
+        let beta_updates_enabled = store
+            .get(BETA_UPDATES_ENABLED_KEY)
+            .and_then(|value| value.as_bool())
+            .unwrap_or(defaults.beta_updates_enabled);
         self.observable.set_state(|state| AppSettingsState {
             show_menu_bar_icon,
             show_dock_icon,
@@ -377,6 +401,7 @@ impl AppSettings {
             control_space_enabled,
             default_global_prefix_for_placeholders,
             instant_mode_modifier,
+            beta_updates_enabled,
             ..state
         })
     }
@@ -433,6 +458,7 @@ const ONBOARDING_COMPLETE_KEY: &str = "onboardingComplete";
 const SETTINGS_SIDEBAR_COLLAPSED_KEY: &str = "settingsSidebarCollapsed";
 const DEFAULT_GLOBAL_PREFIX_FOR_PLACEHOLDERS_KEY: &str = "defaultGlobalPrefixForPlaceholders";
 const INSTANT_MODE_MODIFIER_KEY: &str = "instantModeModifier";
+const BETA_UPDATES_ENABLED_KEY: &str = "betaUpdatesEnabled";
 const ACTIVATION_KEYS_KEY: &str = "activationKeys";
 const CAPS_ACTIVATION_KEY: &str = "capsActivation";
 

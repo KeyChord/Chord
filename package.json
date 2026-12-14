@@ -83,6 +83,7 @@
     "@chord/dev.improve.chord.routes.settings.command-line.index": "workspace:*",
     "@chord/dev.improve.chord.routes.settings.configure.index": "workspace:*",
     "@chord/dev.improve.chord.routes.settings.danger.index": "workspace:*",
+    "@chord/dev.improve.chord.routes.settings.experiments.index": "workspace:*",
     "@chord/dev.improve.chord.routes.settings.general.index": "workspace:*",
     "@chord/dev.improve.chord.routes.settings.global-shortcuts.index": "workspace:*",
     "@chord/dev.improve.chord.routes.settings.log.index": "workspace:*",

@@ -670,13 +670,13 @@ which builds the app for Apple Silicon, Intel Macs, Linux x86-64, and Windows x8
 Production releases are tagged `v<version>` and titled `Chord <version>`; beta prereleases are
 tagged `v<version>-beta` and titled `Chord <version> Beta`. Each gets its own publication date and
 retains its downloads. Production is marked as the repository's latest release, so
-`https://github.com/KeyChord/Chord/releases/latest` always serves production. Beta uses
-the `com.leonsilicon.chord.beta` application identifier, while local development uses
-`com.leonsilicon.chord.development` and production uses `com.leonsilicon.chord`. This keeps each
-channel's settings, packages, caches, logs, and other application-scoped data separate. Production
+`https://github.com/KeyChord/Chord/releases/latest` always serves production. Beta and
+production are the same app, `com.leonsilicon.chord`, so switching channels keeps settings,
+packages and permissions; local development uses `com.leonsilicon.chord.development`. (Until
+0.4.4, beta was a separate `com.leonsilicon.chord.beta` app named "Chord (Beta)".) Production
 download links stay stable through `releases/latest/download/<asset>`. The rolling `beta` release
-keeps its disk images and `latest.json` current for existing links and installed beta apps; the
-manifest points at archives on the new versioned prerelease. The old rolling `prod` release and
+keeps its disk images and `latest.json` current for download links and beta updates; the manifest
+points at archives on the new versioned prerelease. The old rolling `prod` release and
 all older updater archives remain available for pending downloads.
 
 After publication, the `deploy-website` job dispatches `deploy.yaml` in `KeyChord/trychord.app`.
@@ -690,7 +690,10 @@ rerun the failed job to retry the deploy.
 
 Installed copies find updates in `latest.json`, which the publish job writes beside the signed
 `.app.tar.gz` archives. They check at launch and once a day, and offer a higher version on a card
-in the bottom left of Settings and in the tray menu. Nothing downloads until someone clicks Update,
+in the bottom left of Settings and in the tray menu. With **Settings → Experiments → Beta updates**
+on, they also read the rolling `beta` release's `latest.json` and offer whichever release is newer;
+a build from `staging` (compiled with `CHORD_RELEASE_CHANNEL=beta`) starts with it on, and turning
+it off waits for the next stable release rather than going back. Nothing downloads until someone clicks Update,
 which checks again first and installs the newest release; the new build takes over on Restart or
 the next launch. Each archive is named after its version and a hash of its contents, such as
 `Chord-0.2.9-aarch64-<hash>.app.tar.gz`, and is never replaced or deleted: a copy that can't check

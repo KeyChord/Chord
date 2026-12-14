@@ -22,6 +22,7 @@ import {
   Command,
   ChevronRight,
   ExternalLink,
+  FlaskConical,
   Keyboard,
   Braces,
   Settings2,
@@ -81,6 +82,12 @@ const navigationGroups = [
         to: "/settings/log",
         icon: Terminal,
         description: "What Chord has been doing, for tracking down problems.",
+      },
+      {
+        label: "Experiments",
+        to: "/settings/experiments",
+        icon: FlaskConical,
+        description: "Try features and releases before they're ready for everyone.",
       },
       {
         label: "Danger Zone",

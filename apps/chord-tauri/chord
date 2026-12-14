@@ -68,12 +68,8 @@ run_chord_executable() {
     "$script_dir/src-tauri/target/release/chord" \
     "/Applications/Chord.app/Contents/MacOS/chord" \
     "/Applications/Chord.app/Contents/MacOS/"* \
-    "/Applications/Chord (Beta).app/Contents/MacOS/chord" \
-    "/Applications/Chord (Beta).app/Contents/MacOS/"* \
     "${HOME:-}/Applications/Chord.app/Contents/MacOS/chord" \
-    "${HOME:-}/Applications/Chord.app/Contents/MacOS/"* \
-    "${HOME:-}/Applications/Chord (Beta).app/Contents/MacOS/chord" \
-    "${HOME:-}/Applications/Chord (Beta).app/Contents/MacOS/"*
+    "${HOME:-}/Applications/Chord.app/Contents/MacOS/"*
   do
     if [ -n "$executable" ] && [ -x "$executable" ]; then
       exec "$executable" "$@"

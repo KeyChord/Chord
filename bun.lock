@@ -81,6 +81,7 @@
         "@chord/dev.improve.chord.routes.settings.command-line.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.configure.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.danger.index": "workspace:*",
+        "@chord/dev.improve.chord.routes.settings.experiments.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.general.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.global-shortcuts.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.log.index": "workspace:*",
@@ -120,6 +121,7 @@
         "@chord/dev.improve.chord.routes.settings.command-line.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.configure.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.danger.index": "workspace:*",
+        "@chord/dev.improve.chord.routes.settings.experiments.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.general.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.global-shortcuts.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.log.index": "workspace:*",
@@ -1102,6 +1104,23 @@
         "@types/react-dom": "^19.3.0",
       },
     },
+    "packages/dev/improve/chord/routes/settings/experiments/index": {
+      "name": "@chord/dev.improve.chord.routes.settings.experiments.index",
+      "dependencies": {
+        "@chord/com.npmjs.tanstack__react-query": "workspace:*",
+        "@chord/dev.improve.chord.api.taurpc": "workspace:*",
+        "@chord/dev.improve.chord.components.ui.card": "workspace:*",
+        "@chord/dev.improve.chord.components.ui.label": "workspace:*",
+        "@chord/dev.improve.chord.components.ui.switch": "workspace:*",
+        "@chord/dev.improve.chord.lib.state": "workspace:*",
+        "react": "^19.3.1",
+      },
+      "devDependencies": {
+        "@types/react": "^19.3.0",
+        "@types/react-dom": "^19.3.0",
+        "react-dom": "^19.3.1",
+      },
+    },
     "packages/dev/improve/chord/routes/settings/general/index": {
       "name": "@chord/dev.improve.chord.routes.settings.general.index",
       "dependencies": {
@@ -1417,6 +1436,8 @@
     "@chord/dev.improve.chord.routes.settings.configure.index": ["@chord/dev.improve.chord.routes.settings.configure.index@workspace:packages/dev/improve/chord/routes/settings/configure/index"],
 
     "@chord/dev.improve.chord.routes.settings.danger.index": ["@chord/dev.improve.chord.routes.settings.danger.index@workspace:packages/dev/improve/chord/routes/settings/danger/index"],
+
+    "@chord/dev.improve.chord.routes.settings.experiments.index": ["@chord/dev.improve.chord.routes.settings.experiments.index@workspace:packages/dev/improve/chord/routes/settings/experiments/index"],
 
     "@chord/dev.improve.chord.routes.settings.general.index": ["@chord/dev.improve.chord.routes.settings.general.index@workspace:packages/dev/improve/chord/routes/settings/general/index"],
 

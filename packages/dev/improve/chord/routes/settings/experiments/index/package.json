@@ -1,0 +1,25 @@
+{
+  "name": "@chord/dev.improve.chord.routes.settings.experiments.index",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#settings-experiments-page": "./settings-experiments-page.tsx"
+  },
+  "exports": {
+    ".": "./+.ts"
+  },
+  "dependencies": {
+    "@chord/com.npmjs.tanstack__react-query": "workspace:*",
+    "@chord/dev.improve.chord.api.taurpc": "workspace:*",
+    "@chord/dev.improve.chord.components.ui.card": "workspace:*",
+    "@chord/dev.improve.chord.components.ui.label": "workspace:*",
+    "@chord/dev.improve.chord.components.ui.switch": "workspace:*",
+    "@chord/dev.improve.chord.lib.state": "workspace:*",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "react-dom": "^19.3.1"
+  }
+}

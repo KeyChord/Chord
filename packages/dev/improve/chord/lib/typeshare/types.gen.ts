@@ -63,6 +63,8 @@ export interface AppSettingsState {
 	capsActivation: CapsActivation;
 	/** Held after a global prefix to run each key pressed with it at once. */
 	instantModeModifier: InstantModeModifier;
+	/** Offer beta releases as updates as well as stable ones. */
+	betaUpdatesEnabled: boolean;
 }
 
 export enum BuiltinChordKind {
