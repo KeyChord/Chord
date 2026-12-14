@@ -59,12 +59,6 @@ pub trait Api {
     async fn voice_over_uses_caps_lock() -> bool;
     async fn open_voice_over_utility();
     async fn add_git_repo(repo: String) -> AppResult<GitRepo>;
-    async fn add_git_monorepo(repo: String) -> AppResult<GitRepo>;
-    async fn list_monorepo_packages(source: String) -> AppResult<Vec<(String, bool)>>;
-    async fn set_monorepo_packages(source: String, names: Vec<String>) -> AppResult<()>;
-    async fn list_local_chord_monorepos() -> AppResult<Vec<String>>;
-    async fn add_local_chord_monorepo(path: String) -> AppResult<()>;
-    async fn remove_local_chord_monorepo(path: String) -> AppResult<()>;
     async fn reset_default_chords() -> AppResult<()>;
     async fn remove_git_repo(repo: String) -> AppResult<()>;
     async fn sync_git_repo(repo: String) -> AppResult<GitRepo>;
@@ -72,7 +66,6 @@ pub trait Api {
     async fn check_package_updates() -> AppResult<()>;
     /// Makes a repository (slug) follow pre-releases or releases, and installs the newest one.
     async fn set_git_repo_pre_release(repo: String, pre_release: bool) -> AppResult<GitRepo>;
-    async fn set_git_repo_local_link(repo: String, path: Option<String>) -> AppResult<GitRepo>;
     async fn reload_chords() -> AppResult<()>;
     async fn set_package_approvals(identities: Vec<String>, approved: bool) -> AppResult<()>;
     // Ranks installed and built-in packages by name, highest first. Installed packages still

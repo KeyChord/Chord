@@ -3,21 +3,21 @@ import {
   canReorderPackages,
   ChordLibrary,
   listLibraryPackages,
+  withPackageSources,
 } from "#chord-library";
 import { useMutation } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
-import { PackageApprovals } from "#package-approvals";
+import { PendingApprovals } from "#package-approvals";
 import {
   StateQueries,
   useChordPackageManagerState,
   useDesktopAppManagerState,
+  useGitRepoStoreState,
   useSettingsState,
 } from "@chord/dev.improve.chord.lib.state";
-import { ChordMonoreposCard } from "@chord/dev.improve.chord.routes.settings._components.chord-monorepos-card";
-import { ChordReposCard } from "@chord/dev.improve.chord.routes.settings._components.chord-repos-card";
 import { LocalFoldersCard } from "@chord/dev.improve.chord.routes.settings._components.local-folders-card";
 import { PersonalChords } from "@chord/dev.improve.chord.routes.settings._components.personal-chords";
-import { ChevronRight, ListOrdered, Search, X } from "lucide-react";
+import { ChevronRight, FolderDown, ListOrdered, Search, X } from "lucide-react";
 import {
   SegmentedControl,
   segmentPanelProps,
@@ -26,11 +26,14 @@ import { useId, useMemo, useState } from "react";
 
 export function SettingsChordsPage({ configurePackage }: { configurePackage?: string }) {
   return (
-    <StateQueries queries={[useChordPackageManagerState(), useDesktopAppManagerState()]}>
-      {(chordPackageManagerData, desktopAppManagerData) => (
+    <StateQueries
+      queries={[useChordPackageManagerState(), useDesktopAppManagerState(), useGitRepoStoreState()]}
+    >
+      {(chordPackageManagerData, desktopAppManagerData, gitReposData) => (
         <SettingsChordsPageContent
           chordPackageManagerData={chordPackageManagerData}
           desktopAppManagerData={desktopAppManagerData}
+          gitReposData={gitReposData}
           configurePackage={configurePackage}
         />
       )}
@@ -43,10 +46,12 @@ type View = "packages" | "personal";
 export function SettingsChordsPageContent({
   chordPackageManagerData,
   desktopAppManagerData,
+  gitReposData,
   configurePackage,
 }: {
   chordPackageManagerData: NonNullable<ReturnType<typeof useChordPackageManagerState>["data"]>;
   desktopAppManagerData?: NonNullable<ReturnType<typeof useDesktopAppManagerState>["data"]>;
+  gitReposData?: NonNullable<ReturnType<typeof useGitRepoStoreState>["data"]>;
   configurePackage?: string;
 }) {
   const idPrefix = useId();
@@ -55,21 +60,37 @@ export function SettingsChordsPageContent({
   // Local Chords keeps its own query, so switching tabs doesn't carry a search across.
   const [localSearch, setLocalSearch] = useState("");
   const [editingOrder, setEditingOrder] = useState(false);
-  const { packages, personalPackages } = chordPackageManagerData;
+  const { packages, personalPackages, errors, packageRepos } = chordPackageManagerData;
+  const thirdPartyPackages = useMemo(
+    () => chordPackageManagerData.thirdPartyPackages ?? [],
+    [chordPackageManagerData.thirdPartyPackages],
+  );
   const apps = useMemo(
     () => desktopAppManagerData?.appsMetadata ?? {},
     [desktopAppManagerData?.appsMetadata],
   );
+  const personalNames = useMemo(
+    () => new Set(personalPackages.flatMap((state) => (state.name ? [state.name] : []))),
+    [personalPackages],
+  );
   const libraryPackages = useMemo(() => {
-    const personalNames = new Set(
-      personalPackages.flatMap((state) => (state.name ? [state.name] : [])),
+    return withPackageSources(
+      listLibraryPackages(
+        packages.filter((pkg) => !personalNames.has(pkg.name)),
+        personalNames,
+        apps,
+      ),
+      { repos: gitReposData?.repos, packageRepos, thirdParty: thirdPartyPackages, errors },
     );
-    return listLibraryPackages(
-      packages.filter((pkg) => !personalNames.has(pkg.name)),
-      personalNames,
-      apps,
-    );
-  }, [packages, personalPackages, apps]);
+  }, [
+    packages,
+    personalNames,
+    apps,
+    gitReposData?.repos,
+    packageRepos,
+    thirdPartyPackages,
+    errors,
+  ]);
   const {
     mutate: setPackageOrder,
     variables: savingOrder,
@@ -85,13 +106,15 @@ export function SettingsChordsPageContent({
     savingPackageOrder && savingOrder
       ? applyPackageOrder(libraryPackages, savingOrder)
       : libraryPackages;
-  const thirdPartyPackages = chordPackageManagerData.thirdPartyPackages ?? [];
-  const pendingApprovals = thirdPartyPackages.filter((pkg) => !pkg.approved).length;
-
-  const thirdParty = (
-    <div className="mac-third-party">
-      <PackageApprovals packages={thirdPartyPackages} errors={chordPackageManagerData.errors} />
-    </div>
+  // Third-party packages are listed with the others: one waiting for approval comes first, with
+  // nothing loaded from it until it's approved.
+  const pending = thirdPartyPackages.filter((pkg) => !pkg.approved);
+  // An approved one that failed to load stays listed, with why, so it can still be revoked.
+  const failed = thirdPartyPackages.filter(
+    (pkg) =>
+      pkg.approved &&
+      !personalNames.has(pkg.name) &&
+      !packages.some((loaded) => loaded.name === pkg.name),
   );
 
   const panel = (value: View) => segmentPanelProps(idPrefix, value, view);
@@ -105,7 +128,7 @@ export function SettingsChordsPageContent({
             {
               value: "packages",
               label: "Packages",
-              badge: { count: pendingApprovals, label: `${pendingApprovals} awaiting approval` },
+              badge: { count: pending.length, label: `${pending.length} awaiting approval` },
             },
             { value: "personal", label: "Local Chords" },
           ]}
@@ -154,14 +177,12 @@ export function SettingsChordsPageContent({
       </div>
 
       <div {...panel("packages")}>
-        {/*
-         * Third-party packages live among the others, not in a tab of their own: at the top
-         * while one waits for approval, so it's seen, and at the end otherwise.
-         */}
-        {pendingApprovals > 0 && thirdParty}
+        <PendingApprovals packages={pending} />
         {/* Opening Chords to configure a package discloses that package in place. */}
         <ChordLibrary
           packages={shownPackages}
+          unloaded={[...pending, ...failed]}
+          errors={errors}
           apps={apps}
           search={search}
           initiallyExpanded={configurePackage}
@@ -174,7 +195,6 @@ export function SettingsChordsPageContent({
           </p>
         )}
         <DefaultGlobalPrefixSetting />
-        {pendingApprovals === 0 && thirdParty}
         <OtherSources />
       </div>
       <div {...panel("personal")}>
@@ -185,8 +205,8 @@ export function SettingsChordsPageContent({
 }
 
 /**
- * Packages from places besides Chord's own catalog: a local folder, a GitHub repository or a
- * local monorepo. Folded away, since most people never need it.
+ * Packages from places besides Chord's own catalog: a local folder, or a folder (or link) in
+ * `~/.chord/packages`. Folded away, since most people never need it.
  */
 function OtherSources() {
   return (
@@ -194,12 +214,23 @@ function OtherSources() {
       <summary className="mac-section-header other-sources-summary">
         <ChevronRight size={13} aria-hidden="true" className="other-sources-chevron" />
         <span className="mac-section-title">Other sources</span>
-        <span className="mac-section-subtitle">Local folders and GitHub repositories</span>
+        <span className="mac-section-subtitle">Local folders and third-party packages</span>
       </summary>
       <div className="space-y-5 pt-2">
         <LocalFoldersCard />
-        <ChordReposCard />
-        <ChordMonoreposCard />
+        <div className="mac-list">
+          <p className="mac-row mac-row-muted mac-install-row">
+            <span className="mac-icon" aria-hidden="true">
+              <FolderDown size={16} strokeWidth={1.6} />
+            </span>
+            <span className="min-w-0 flex-1">
+              Install a third-party package: extract it into{" "}
+              <code>~/.chord/packages/&lt;name&gt;</code>, or link a folder there, then restart
+              Chord. A link to a folder of <code>chords-*</code> packages, such as a monorepo
+              checkout, adds each of them. They appear with your packages, waiting for review.
+            </span>
+          </p>
+        </div>
       </div>
     </details>
   );

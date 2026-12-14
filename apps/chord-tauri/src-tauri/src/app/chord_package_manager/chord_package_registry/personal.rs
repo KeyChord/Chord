@@ -87,6 +87,10 @@ pub struct ChordsFileProblem {
 /// The user's own chord packages: every folder in `~/.chord/packages`. They load after every
 /// other source, so they override packages of the same name, and their chords take precedence
 /// in each scope.
+///
+/// A folder there that is not a package itself but holds `chords-*` packages, usually a link to
+/// a checkout of a package monorepo, adds each of those packages. They are listed with the
+/// other installed packages rather than as the user's own.
 #[injectable]
 pub struct PersonalPackageRegistry {
     handle: AppHandle,
@@ -202,6 +206,20 @@ fn package_dirnames(dir: &Path) -> anyhow::Result<Vec<String>> {
     Ok(dirnames)
 }
 
+/// The packages a folder in `~/.chord/packages` holds when it is not a package itself, such as a
+/// link to a monorepo checkout. `None` for a package, including an empty one.
+fn collection_packages(root: &Path) -> Option<Vec<PathBuf>> {
+    if super::is_package_root(root) {
+        return None;
+    }
+    super::discover_monorepo_packages(root)
+        .inspect_err(|error| {
+            log::warn!("Cannot look for packages in {}: {error:#}", root.display())
+        })
+        .ok()
+        .filter(|paths| !paths.is_empty())
+}
+
 /// A folder that fails to import is reported and skipped; it never keeps the others from
 /// loading. When two folders load under the same name, the first in priority order wins.
 fn import_packages(dir: &Path) -> (HashMap<String, RawChordPackage>, Vec<PersonalPackageState>) {
@@ -215,10 +233,34 @@ fn import_packages(dir: &Path) -> (HashMap<String, RawChordPackage>, Vec<Persona
             return (packages, states);
         }
     };
+    let store = PackageStore::new(dir.to_path_buf());
     for dirname in dirnames {
-        let (name, error) = match PackageStore::new(dir.to_path_buf())
-            .import_package(&dir.join(&dirname))
-        {
+        if let Some(paths) = collection_packages(&dir.join(&dirname)) {
+            for path in paths {
+                match store.import_package(&path) {
+                    Ok(package) => {
+                        let name = package.package_name();
+                        if let Some(first) = loaded_from.get(&name) {
+                            log::warn!(
+                                "Skipping {}: {name} is already loaded from {first}",
+                                path.display()
+                            );
+                        } else {
+                            loaded_from.insert(name.clone(), path.display().to_string());
+                            packages.insert(name, package);
+                        }
+                    }
+                    Err(error) => {
+                        log::warn!(
+                            "Error importing chord package {}: {error:#}, skipping",
+                            path.display()
+                        );
+                    }
+                }
+            }
+            continue;
+        }
+        let (name, error) = match store.import_package(&dir.join(&dirname)) {
             Ok(package) => {
                 let name = package.package_name();
                 if let Some(first) = loaded_from.get(&name) {
@@ -253,10 +295,10 @@ fn import_packages(dir: &Path) -> (HashMap<String, RawChordPackage>, Vec<Persona
 fn list(dir: &Path) -> anyhow::Result<PersonalPackages> {
     let mut packages = Vec::new();
     for dirname in package_dirnames(dir)? {
-        if dirname.starts_with('@') {
+        let root = dir.join(&dirname);
+        if dirname.starts_with('@') || collection_packages(&root).is_some() {
             continue;
         }
-        let root = dir.join(&dirname);
         packages.push(PersonalPackageFiles {
             files: chords_files(&root)?,
             path: root.display().to_string(),
@@ -616,6 +658,53 @@ mod tests {
         assert_eq!(states[0].dirname, "default");
         assert_eq!(list(&dir).unwrap().packages.len(), 1);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_monorepo_adds_each_of_its_packages_but_no_personal_folder() {
+        let dir = temporary_dir();
+        create_package(&dir, "default").unwrap();
+        let checkout = temporary_dir();
+        for (folder, name) in [
+            ("@keychord/chords-one", "@keychord/chords-one"),
+            ("group/chords-two", "@test/two"),
+            ("chords-clash", "@keychord/chords-one"),
+        ] {
+            fs::create_dir_all(checkout.join(folder).join("chords")).unwrap();
+            fs::write(
+                checkout.join(folder).join("package.json"),
+                serde_json::json!({ "name": name }).to_string(),
+            )
+            .unwrap();
+        }
+        fs::create_dir_all(checkout.join("node_modules/chords-dependency/chords")).unwrap();
+        std::os::unix::fs::symlink(&checkout, dir.join("development")).unwrap();
+        // An empty folder is still the user's own package, waiting for its first chords file.
+        fs::create_dir_all(dir.join("empty")).unwrap();
+
+        let (packages, states) = import_packages(&dir);
+        let dirnames: Vec<_> = states.iter().map(|state| state.dirname.as_str()).collect();
+        assert_eq!(dirnames, ["default", "empty"]);
+        assert_eq!(packages.len(), 4);
+        // Read through the link, so the package is found in `~/.chord/packages`.
+        assert_eq!(
+            packages["@keychord/chords-one"].root,
+            dir.join("development/@keychord/chords-one")
+        );
+        assert_eq!(
+            packages["@test/two"].root,
+            dir.join("development/group/chords-two")
+        );
+        let listed: Vec<_> = list(&dir)
+            .unwrap()
+            .packages
+            .into_iter()
+            .map(|package| package.dirname)
+            .collect();
+        assert_eq!(listed, ["default", "empty"]);
+        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(checkout).unwrap();
     }
 
     #[test]

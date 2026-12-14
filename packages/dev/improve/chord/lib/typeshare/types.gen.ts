@@ -347,6 +347,8 @@ export interface ChordPackageManagerState {
 	personalPackages: PersonalPackageState[];
 	/** Packages outside the official namespace, including those blocked pending approval. */
 	thirdPartyPackages: ThirdPartyPackage[];
+	/** The GitHub repository (slug) each package installed from one came from, by package name. */
+	packageRepos: Record<string, string>;
 }
 
 export interface ChordPackageStoreState {
@@ -402,8 +404,6 @@ export interface GitRepo {
 	slug: string;
 	url: string;
 	localAbspath: string;
-	linkedLocalPath?: string;
-	isMonorepo?: boolean;
 	headShortSha?: string;
 	pinnedRev?: string;
 	/**

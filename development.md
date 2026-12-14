@@ -354,7 +354,7 @@ The project tool versions are declared in [`.prototools`](./.prototools). Rust i
 Native macOS Open/Save panels temporarily give `com.apple.finder` chords priority
 over the foreground app's chords, followed by global chords. The real app ID is
 preserved for handlers and shortcut delivery, and the Hint Panel shows the same
-Finder bindings. The Finder package must be installed or loaded from a monorepo.
+Finder bindings. The Finder package must be installed or linked into `~/.chord/packages`.
 
 An Accessibility observer listens for window/sheet creation, focus changes and
 destruction. Workspace activation/lifecycle notifications maintain observers for
@@ -386,16 +386,17 @@ at `apps/chord-tauri/data/chords-chord/chords/com/leonsilicon/chord/macos.toml`
 in sync; builds without the sibling checkout embed that copy. The core file is
 always loaded globally and cannot be disabled or replaced by another package source.
 
-In Settings → Chords, choose **Link Local Folder** on an installed chord repo and
-enter the absolute path to your local checkout. Its `package.json` name must match
-the installed package. Links also work for pinned default packages and persist across
-app restarts.
+To run a local checkout instead of an installed package, link it into `~/.chord/packages`:
 
-Chord creates a symlink under `~/.chord/packages/.linked` and loads the checkout
-through that path. After editing chords or JavaScript, click
-**Reload** on the repo (or use the tray reload action) to reload configs and rebuild
-the JS runtime. Sync is disabled while linked. **Unlink** restores the cached
-version without changing your local files.
+```sh
+ln -s ~/Developer/github/KeyChord/chords/@keychord/chords-menu ~/.chord/packages/chords-menu
+```
+
+Folders in `~/.chord/packages` load after every other source, so a package there replaces an
+installed package with the same `package.json` name. Link a whole package monorepo the same way
+(see [Package monorepos](#package-monorepos)). Approve the linked packages in Settings → Chords,
+then reload with `0,r` (or the tray reload action) after editing chords or JavaScript. Removing
+the link restores the installed version without changing your local files.
 
 All runtime package reads, including manifests, chords, JavaScript and native-file
 resolution, start in `~/.chord/packages`. The layout is:
@@ -404,13 +405,13 @@ resolution, start in `~/.chord/packages`. The layout is:
   mounted below `@keychord/.managed/<source-id>/<original-folder-name>`; this keeps
   revisions distinct while retaining the backing checkouts below `.sources/`.
 - Other visible folders (including manually added symlinks and scoped packages)
-  require approval in Chords → Packages → Third-Party Packages before their chords
-  or handlers load. Chord approves packages it creates through Local Chords, including
+  require approval in Chords → Packages, where they are listed with the other packages
+  as awaiting approval, before their chords or handlers load. Chord approves packages it creates through Local Chords, including
   a newly created default package. Existing folders are never approved implicitly.
 - `.sources/github.com/<owner>/<repo>/<full-commit>/` contains downloaded checkouts.
   GitHub names are case-insensitive. Different owners, repositories and commits
   have separate paths; syncing or resetting never overwrites another revision.
-- `.linked/<source-id>/<original-folder-name>` mounts local packages and monorepos.
+- `.linked/<source-id>/<original-folder-name>` mounts local folders.
   The source ID uses the complete canonical checkout path, so equal folder names
   in different locations remain distinct. Editing the original checkout works as before.
 - `.sources/config/<source-id>` contains legacy config packages, scoped by their
@@ -418,10 +419,9 @@ resolution, start in `~/.chord/packages`. The layout is:
 - `.core` contains the protected core bindings, scoped by build contents and,
   for development, source checkout.
 
-The source stores still select active repositories and monorepo packages; retained
-downloads and old revisions are not automatically activated. At startup, existing
-downloaded checkouts move from the app cache into this store, preserving pinned
-revisions and local overrides. Legacy config packages also migrate on reload.
+The source stores still select active repositories; retained downloads and old
+revisions are not automatically activated. At startup, existing downloaded checkouts
+move from the app cache into this store, preserving pinned revisions. Legacy config packages also migrate on reload.
 Neither path has a fallback loader outside `~/.chord/packages`.
 
 Approvals live in the app's `package-trust.json` store, outside package contents,
@@ -430,38 +430,37 @@ name does not confer trust; changing a linked package's target requires approval
 again. Revoke Approval removes its chords and runtime registrations immediately,
 even if a subsequent reload fails. Local overrides of official repositories also
 require approval. New third-party packages must be downloaded and extracted
-manually; Add Repo accepts official repositories only.
+manually; **Add to Chord** links accept official repositories only.
 
-## Chord monorepos
+## Package monorepos
 
-In Settings → Chords → **Chord Monorepos**, add a GitHub repository or enter an
-absolute local monorepo path and click the link icon. A GitHub monorepo can also
-be linked to a local checkout using its link icon. **Add Repo** automatically
-detects a monorepo when it contains `chords-*` directories. Chord discovers these
-folders directly below the root or nested in other folders; no `packages/`
-directory is required. Each matching folder is its own package, named by
-its `package.json` name or, when absent, its folder name. Only the packages ticked
-under **Packages to use** in the monorepo's entry are loaded; `@keychord/chords-chord`
-is always ticked, and an empty selection loads nothing. A matching folder must
-contain `package.json` or a `chords/`, `js/`, or `bin/` directory; empty folders
-and leftover build folders are ignored. Discovery stops at each package and
-skips hidden directories (including `.git`, `.jj`, `.moon`, and `.build`),
-`node_modules`, and `target`, so vendored dependencies and build outputs are
-not treated as separate packages. Repos with their own root `chords/` folder
-continue to load as standalone packages.
+A folder in `~/.chord/packages` that is not a package itself (no `package.json`, `chords/`,
+`js/` or `bin/`) but holds `chords-*` packages adds each of them, usually through a link to a
+monorepo checkout:
 
-Local links persist across restarts. **Reload** rescans the monorepo, including
-new or removed packages, and rebuilds the JS runtime. **Unlink** stops loading a
-standalone local monorepo or restores the cached GitHub source for a linked repo;
-it leaves local files intact.
+```sh
+ln -s ~/Developer/github/KeyChord/chords ~/.chord/packages/chords-development
+```
 
-Packages with the same name are overridden in this order (last wins): default
-config packages, cached GitHub sources, standalone local monorepos, locally
-linked GitHub sources, and individual local folders. All local sources therefore
-take precedence over remote GitHub packages. Paths and repo slugs are sorted within each group for
-consistent results, so a GitHub monorepo such as `KeyChord/chords` does not replace the pinned
-default `KeyChord/chords-menu` or `KeyChord/chords-com.apple` repos; remove those repos to use
-the monorepo's copies. Duplicate package names within one monorepo are rejected.
+Chord discovers `chords-*` folders directly below the root or nested in other folders; no
+`packages/` directory is required. Each matching folder is its own package, named by its
+`package.json` name or, when absent, its folder name. A matching folder must contain
+`package.json` or a `chords/`, `js/`, or `bin/` directory; empty folders and leftover build
+folders are ignored. Discovery stops at each package and skips hidden directories (including
+`.git`, `.jj`, `.moon`, and `.build`), `node_modules`, and `target`, so vendored dependencies
+and build outputs are not treated as separate packages. When two of them share a name, the
+first by path loads.
+
+The packages appear in Settings → Chords → Packages, each awaiting approval like any other
+folder in `~/.chord/packages`; approving one is what enables it, and **Approve all** reviews
+every waiting package at once. Chord's core `0` bindings stay protected whichever folder
+provides `@keychord/chords-chord`. A reload
+rescans the monorepo, including new or removed packages.
+
+Packages with the same name are overridden in this order (last wins): default config
+packages, GitHub sources, local folders, and the folders in `~/.chord/packages` (including
+monorepos linked there). Repo slugs and paths are sorted within each group for consistent
+results.
 
 ## Browse catalog
 
@@ -714,11 +713,11 @@ Chord installs the packages pinned in `apps/chord-tauri/data/default-packages.to
 A package repository releases by pushing its `production` branch, and publishes pre-releases on
 its `staging` branch, like Chord itself. At launch and every hour, Chord lists every installed
 repository's `production` and `staging` branches (without downloading anything) and moves the
-install to the newest release, then reloads the chords. Choosing **Use Pre-releases** in a repo's
-actions menu under **Settings → Chords → Other sources** makes it follow `staging` instead, falling
-back to `production` in a repository without one, like VS Code's pre-release extensions. **Sync**
-on a repo applies the same rule now; a repository with neither branch syncs to its default branch,
-and an automatic check leaves it where it is. A repository linked to a local folder is never moved.
+install to the newest release, then reloads the chords. Choosing **Use Pre-releases** in a
+package's actions menu under **Settings → Chords → Packages** makes it follow `staging` instead,
+falling back to `production` in a repository without one, like VS Code's pre-release extensions.
+**Update** on a package applies the same rule now; a repository with neither branch updates to its
+default branch, and an automatic check leaves it where it is.
 
 Chord skips a release whose chords files need a newer Chord (`[meta] chord`) and keeps the
 installed commit, so it updates once Chord does. The pins in `default-packages.toml` only decide

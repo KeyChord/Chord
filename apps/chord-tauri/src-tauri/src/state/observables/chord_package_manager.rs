@@ -24,6 +24,8 @@ pub struct ChordPackageManagerState {
     pub personal_packages: Vec<PersonalPackageState>,
     /// Packages outside the official namespace, including those blocked pending approval.
     pub third_party_packages: Vec<ThirdPartyPackage>,
+    /// The GitHub repository (slug) each package installed from one came from, by package name.
+    pub package_repos: HashMap<String, String>,
 }
 
 define_observable! {

@@ -468,32 +468,12 @@ fn validate_chords_imports(root: &Path, files: &HashMap<PathBuf, ParsedChordsFil
     Ok(())
 }
 
-fn ensure_selected_packages_loaded(
-    names: &[String],
-    package_errors: &HashMap<String, Vec<String>>,
-) -> Result<()> {
-    let mut errors = Vec::new();
-    for name in names {
-        match package_errors.get(name) {
-            Some(details) if details.is_empty() => {}
-            Some(details) => {
-                let mut details = details.clone();
-                details.sort();
-                errors.push(format!("Cannot enable {name}:\n{}", details.join("\n\n")));
-            }
-            None => errors.push(format!("Cannot enable {name}: package was not loaded")),
-        }
-    }
-    anyhow::ensure!(errors.is_empty(), "{}", errors.join("\n\n"));
-    Ok(())
-}
-
 #[cfg(test)]
 mod package_selection_tests {
     use super::*;
 
     #[test]
-    fn duplicate_chord_keys_report_the_file_and_reject_selection() {
+    fn duplicate_chord_keys_report_the_file() {
         let path = Path::new("chords/com/apple/systempreferences/macos.toml");
         let contents = r#"
 name = "System Preferences"
@@ -507,15 +487,6 @@ name = "System Preferences"
         assert!(details.contains(&path.display().to_string()));
         assert!(details.contains("duplicate key"));
         assert!(details.contains("'gwa'"));
-        let name = "@keychord/chords-com.apple".to_owned();
-        let error = ensure_selected_packages_loaded(
-            std::slice::from_ref(&name),
-            &HashMap::from([(name.clone(), vec![details])]),
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(error.contains(&format!("Cannot enable {name}")));
-        assert!(error.contains("duplicate key"));
     }
 
     #[test]
@@ -534,36 +505,6 @@ file = 42
         );
         assert!(error.contains("chords/macos.toml"));
         assert!(error.contains("handler must have the file key"));
-    }
-
-    #[test]
-    fn compilation_failures_reject_only_newly_selected_packages() {
-        let healthy = "@test/healthy".to_owned();
-        let broken = "@test/broken".to_owned();
-        let package_errors = HashMap::from([
-            (healthy.clone(), Vec::new()),
-            (
-                broken.clone(),
-                vec!["Failed to compile chords/macos.toml: JS default export did not resolve to a function: undefined".to_owned()],
-            ),
-        ]);
-        ensure_selected_packages_loaded(&[healthy], &package_errors).unwrap();
-        // Removing a broken package and ordinary reloads must remain possible.
-        ensure_selected_packages_loaded(&[], &package_errors).unwrap();
-        let error = ensure_selected_packages_loaded(&[broken], &package_errors)
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("@test/broken"));
-        assert!(error.contains("chords/macos.toml"));
-        assert!(error.contains("JS default export"));
-    }
-
-    #[test]
-    fn missing_packages_cannot_be_accepted_as_loaded() {
-        let error = ensure_selected_packages_loaded(&["@test/missing".to_owned()], &HashMap::new())
-            .unwrap_err()
-            .to_string();
-        assert_eq!(error, "Cannot enable @test/missing: package was not loaded");
     }
 
     #[test]
@@ -668,39 +609,6 @@ impl ChordPackageManager {
             .configure_meta_commands(hints, halt_template)
     }
 
-    pub async fn set_monorepo_packages(&self, source: &str, names: Vec<String>) -> Result<()> {
-        // Keep selection changes and their rollback serialized with every other reload.
-        let _reload_guard = self.reload_lock.lock().await;
-        let previous = self
-            .registry
-            .local
-            .set_monorepo_packages(source, names.clone())?;
-        let newly_selected = names
-            .into_iter()
-            .filter(|name| !previous.as_ref().is_some_and(|names| names.contains(name)))
-            .collect::<Vec<_>>();
-
-        if let Err(error) = self.reload_once(&newly_selected).await {
-            self.registry
-                .local
-                .save_monorepo_packages(source, previous)
-                .map_err(|restore_error| {
-                    anyhow::anyhow!(
-                        "{error:#}\n\nFailed to restore package selection: {restore_error:#}"
-                    )
-                })?;
-            // Compilation can register JS handlers and lifecycle callbacks. Rebuild the old
-            // selection to clean up those registrations as well as package roots.
-            self.reload_once(&[]).await.map_err(|restore_error| {
-                anyhow::anyhow!(
-                    "{error:#}\n\nFailed to reload previous package selection: {restore_error:#}"
-                )
-            })?;
-            return Err(error);
-        }
-        Ok(())
-    }
-
     /// Installs every package's newest release and reloads the chords if any moved.
     pub async fn update_packages(&self) -> Result<()> {
         let moved = self.registry.git.git_repos_store.check_updates().await?;
@@ -722,7 +630,7 @@ impl ChordPackageManager {
         // during the reload will be handled by one trailing caller instead of creating a queue of
         // complete reloads.
         let generation = self.reload_requested.load(Ordering::SeqCst);
-        let result = self.reload_once(&[]).await;
+        let result = self.reload_once().await;
         *self.last_reload_error.lock() = result.as_ref().err().map(|error| format!("{error:#}"));
         self.reload_completed.store(generation, Ordering::SeqCst);
         result
@@ -792,7 +700,7 @@ impl ChordPackageManager {
                 state
             })?;
         }
-        self.reload_once(&[]).await
+        self.reload_once().await
     }
 
     fn last_reload_result(&self) -> Result<()> {
@@ -802,12 +710,13 @@ impl ChordPackageManager {
         }
     }
 
-    async fn reload_once(&self, required_packages: &[String]) -> Result<()> {
+    async fn reload_once(&self) -> Result<()> {
         self.handle.app_state().chord_mode_manager().stop_loops()?;
         let ImportedPackages {
             packages: raw_chord_packages,
             personal: personal_packages,
             third_party: third_party_packages,
+            repos: package_repos,
         } = self.registry.import_all_packages()?;
         let previous_roots = self.package_roots.read().clone();
 
@@ -928,21 +837,6 @@ impl ChordPackageManager {
             }
         }
 
-        // Ordinary reloads retain usable files from partially broken packages. A newly
-        // selected package must load completely before its selection can be accepted.
-        // Selecting a source is distinct from trusting its executable code. Keep newly
-        // selected third-party packages visible for approval without compiling them.
-        let required = required_packages
-            .iter()
-            .filter(|name| {
-                package_errors.contains_key(*name)
-                    || !third_party_packages
-                        .iter()
-                        .any(|package| &package.name == *name && !package.approved)
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        ensure_selected_packages_loaded(&required, &package_errors)?;
         let core = chord_packages
             .get(CORE_CHORD_PACKAGE)
             .context("Chord's core package must remain loaded")?;
@@ -965,6 +859,7 @@ impl ChordPackageManager {
             errors: package_errors,
             personal_packages,
             third_party_packages,
+            package_repos,
             builtin_packages: builtin_packages().into_iter().collect(),
         });
 

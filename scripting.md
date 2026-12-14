@@ -10,7 +10,7 @@ On Linux and Windows, Chord launches its bundled Bun executable in a separate pa
 
 A chord package is a folder with chord files in `chords/` and, optionally, JavaScript handlers. To start one, follow the quick start in [create-chord-package](https://github.com/KeyChord/create-chord-package). Packages build their handlers with [`@keychord/config`](https://github.com/KeyChord/config) and get typings for the `chord` module from [`@keychord/types`](https://github.com/KeyChord/types-monorepo). The packages in [KeyChord/chords](https://github.com/KeyChord/chords) are working examples.
 
-While you work on a package, load its folder in **Settings → Chords → Local Folders**, or use **Link Local Folder** on an installed repo, and reload with `0,r` after each build.
+While you work on a package, load its folder in **Settings → Chords → Other sources → Local Folders**, or link it into `~/.chord/packages` (a link there replaces an installed package of the same name), and reload with `0,r` after each build.
 
 ## Recommended Packages
 

@@ -1845,16 +1845,18 @@ ul.mac-group-list > li > .mac-card-editor {
   left: 48px;
 }
 
-/* Third-party packages on the Packages tab: set apart from the cards above or below them. */
-.mac-third-party:first-child {
-  margin-bottom: 20px;
+/* A package card's actions: Open, Update and the menu, right-aligned in one width. */
+.mac-package-actions {
+  display: flex;
+  min-width: 136px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
-.mac-third-party:not(:first-child) {
-  margin-top: 20px;
-}
-.mac-third-party .mac-list-tools:first-child,
-.mac-third-party .mac-card-list:first-child {
-  margin-top: 0;
+
+/* Packages waiting for approval, above the package list, approved together. */
+.mac-pending-approvals {
+  margin-bottom: 10px;
 }
 
 /*
@@ -1907,15 +1909,11 @@ ul.mac-group-list > li > .mac-card-editor {
   margin-top: 2px;
 }
 
-/* The third-party card: Select all in its header, then bulk actions and the install note. */
+/* Checkboxes and labels in a card's header, and the third-party install note. */
 .mac-group-actions .checkbox,
 .mac-group-actions label:not(.mac-search) {
   font: var(--settings-label-font);
   color: var(--mac-secondary);
-}
-.mac-bulk-row {
-  min-height: 44px;
-  gap: 8px;
 }
 .mac-install-row {
   align-items: flex-start;
@@ -1949,7 +1947,7 @@ ul.mac-group-list > li > .mac-card-editor {
   display: none;
 }
 
-/* The third-party card is yellow throughout, header and rows, as a standing trust warning. */
+/* A package awaiting approval is yellow throughout, header and rows, as a trust warning. */
 .mac-group.mac-group-warning {
   background: var(--mac-warning-bg);
   box-shadow: inset 0 0 0 1px var(--mac-warning-edge);

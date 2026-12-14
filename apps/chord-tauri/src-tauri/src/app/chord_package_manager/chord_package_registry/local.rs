@@ -17,7 +17,6 @@ use walkdir::WalkDir;
 
 pub const CHORD_SOURCES_STORE_PATH: &str = "chord-sources.json";
 pub const LOCAL_FOLDERS_KEY: &str = "localFolders";
-pub const LOCAL_MONOREPOS_KEY: &str = "localMonorepos";
 
 const MAX_SOURCE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_PACKAGE_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
@@ -114,131 +113,6 @@ pub struct LocalPackageRegistry {
 impl LocalPackageRegistry {
     pub fn package_store(&self) -> anyhow::Result<super::PackageStore> {
         super::PackageStore::for_app(&self.handle)
-    }
-
-    pub fn monorepo_selections(&self) -> anyhow::Result<HashMap<String, Vec<String>>> {
-        self.sources_store()?
-            .get("monorepoSelections")
-            .map(serde_json::from_value)
-            .transpose()
-            .map(|value| value.unwrap_or_default())
-            .context("Failed to read monorepo package selections")
-    }
-
-    pub fn monorepo_root(&self, source: &str) -> anyhow::Result<PathBuf> {
-        if self.list_monorepos()?.iter().any(|path| path == source) {
-            return Ok(PathBuf::from(source));
-        }
-        let store = self
-            .handle
-            .app_state()
-            .chord_package_manager()
-            .registry
-            .git
-            .git_repos_store
-            .store()?;
-        let repos = super::git::load_repos(&store)?;
-        let repo = repos
-            .get(source)
-            .filter(|repo| repo.is_monorepo)
-            .context("Monorepo is not linked")?;
-        Ok(repo
-            .linked_local_path
-            .as_ref()
-            .unwrap_or(&repo.local_abspath)
-            .clone())
-    }
-
-    pub fn set_monorepo_packages(
-        &self,
-        source: &str,
-        names: Vec<String>,
-    ) -> anyhow::Result<Option<Vec<String>>> {
-        let root = self.monorepo_root(source)?;
-        let available = super::import_monorepo_packages(&self.package_store()?, &root)?;
-        super::core::ensure_core_selected(&available, &names)?;
-        anyhow::ensure!(
-            names.iter().all(|name| available.contains_key(name)),
-            "Unknown monorepo package"
-        );
-        self.save_monorepo_packages(source, Some(names))
-    }
-
-    /// Restore the exact saved selection even if a package disappeared during a failed reload.
-    pub(in crate::app::chord_package_manager) fn save_monorepo_packages(
-        &self,
-        source: &str,
-        names: Option<Vec<String>>,
-    ) -> anyhow::Result<Option<Vec<String>>> {
-        let mut selections = self.monorepo_selections()?;
-        let previous = match names {
-            Some(names) => selections.insert(source.to_owned(), names),
-            None => selections.remove(source),
-        };
-        let store = self.sources_store()?;
-        let previous_value = store.get("monorepoSelections");
-        store.set("monorepoSelections", serde_json::to_value(selections)?);
-        if let Err(error) = store.save() {
-            // A failed save must not leave the picker reading an uncommitted selection.
-            match previous_value {
-                Some(value) => store.set("monorepoSelections", value),
-                None => {
-                    store.delete("monorepoSelections");
-                }
-            }
-            return Err(error.into());
-        }
-        Ok(previous)
-    }
-
-    pub fn list_monorepos(&self) -> anyhow::Result<Vec<String>> {
-        let value = self.sources_store()?.get(LOCAL_MONOREPOS_KEY);
-        let mut paths: Vec<String> = value
-            .map(serde_json::from_value)
-            .transpose()?
-            .unwrap_or_default();
-        paths.sort();
-        Ok(paths)
-    }
-
-    pub fn add_monorepo(&self, path: &str) -> anyhow::Result<()> {
-        let root = super::validate_monorepo_path(&self.package_store()?, path)?
-            .display()
-            .to_string();
-        let mut paths = self.list_monorepos()?;
-        if !paths.contains(&root) {
-            paths.push(root);
-            paths.sort();
-            self.write_monorepos(&paths)?;
-        }
-        Ok(())
-    }
-
-    pub fn remove_monorepo(&self, path: &str) -> anyhow::Result<()> {
-        // Use the saved path so a missing/moved checkout can still be unlinked.
-        let mut paths = self.list_monorepos()?;
-        paths.retain(|saved| saved != path);
-        self.write_monorepos(&paths)
-    }
-
-    fn write_monorepos(&self, paths: &[String]) -> anyhow::Result<()> {
-        let store = self.sources_store()?;
-        store.set(LOCAL_MONOREPOS_KEY, serde_json::to_value(paths)?);
-        store.save()?;
-        Ok(())
-    }
-
-    pub fn import_monorepos(&self) -> anyhow::Result<HashMap<String, RawChordPackage>> {
-        let mut packages = HashMap::new();
-        let selections = self.monorepo_selections()?;
-        for path in self.list_monorepos()? {
-            packages.extend(super::import_selected_monorepo_packages(
-                &self.package_store()?,
-                Path::new(&path),
-                selections.get(&path).map(Vec::as_slice).unwrap_or_default(),
-            )?);
-        }
-        Ok(packages)
     }
 
     pub fn list_package_paths(&self) -> anyhow::Result<Vec<PathBuf>> {

@@ -24,11 +24,14 @@ pub struct ImportedPackages {
     /// The folders in `~/.chord/packages`, in priority order.
     pub personal: Vec<PersonalPackageState>,
     pub third_party: Vec<super::ThirdPartyPackage>,
+    /// The repository (slug) each package installed from GitHub came from, unless a package
+    /// from a later source replaced it.
+    pub repos: HashMap<String, String>,
 }
 
 impl ChordPackageRegistry {
-    /// Default config packages have the lowest priority, followed by GitHub, local sources, and
-    /// finally the user's personal packages in `~/.chord/packages`.
+    /// Default config packages have the lowest priority, followed by GitHub, local folders, and
+    /// finally the folders in `~/.chord/packages`, including links to other folders there.
     pub fn import_all_packages(&self) -> anyhow::Result<ImportedPackages> {
         let mut packages = HashMap::new();
         let store = self.local.package_store()?;
@@ -40,9 +43,12 @@ impl ChordPackageRegistry {
             Ok(())
         };
         merge(self.config.import_all_packages()?)?;
-        merge(self.git.import_packages(false)?)?;
-        merge(self.local.import_monorepos()?)?;
-        merge(self.git.import_packages(true)?)?;
+        let (git_packages, mut repos) = self.git.import_packages()?;
+        let git_roots = git_packages
+            .iter()
+            .map(|(name, package)| (name.clone(), package.root.clone()))
+            .collect::<HashMap<_, _>>();
+        merge(git_packages)?;
         merge(self.local.import_all_packages()?)?;
         let (personal_packages, personal) = self.personal.import_packages()?;
         merge(personal_packages)?;
@@ -50,7 +56,17 @@ impl ChordPackageRegistry {
         third_party.dedup_by(|a, b| a.identity == b.identity);
 
         super::core::protect_core_package(&mut packages, &self.local.package_store()?)?;
+        repos.retain(|name, _| {
+            packages
+                .get(name)
+                .is_some_and(|package| git_roots.get(name) == Some(&package.root))
+        });
 
-        Ok(ImportedPackages { packages, personal, third_party })
+        Ok(ImportedPackages {
+            packages,
+            personal,
+            third_party,
+            repos,
+        })
     }
 }

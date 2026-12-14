@@ -8,9 +8,15 @@ import type {
   Chord,
   ChordPackage,
   DesktopAppMetadata,
+  GitRepo,
+  ThirdPartyPackage,
 } from "@chord/dev.improve.chord.lib.typeshare";
 import { useActivationKeys } from "@chord/dev.improve.chord.lib.state";
-import { activationKeysLabel, DEFAULT_ACTIVATION_KEYS, type ActivationKeys } from "@chord/dev.improve.chord.lib.state/activation-keys";
+import {
+  activationKeysLabel,
+  DEFAULT_ACTIVATION_KEYS,
+  type ActivationKeys,
+} from "@chord/dev.improve.chord.lib.state/activation-keys";
 import { GroupCard } from "@chord/dev.improve.chord.components.ui.group-card";
 import { ActivationKeyLabel } from "@chord/dev.improve.chord.components.ui.kbd";
 import {
@@ -19,7 +25,9 @@ import {
   placeholderNeedsKeys,
   type PlaceholderEntry,
 } from "@chord/dev.improve.chord.routes.settings._components.package-placeholders";
-import { GripVertical, Keyboard, Package } from "lucide-react";
+import { GripVertical, Keyboard, Package, ShieldAlert } from "lucide-react";
+import { ApproveDialog, displayPackagePath } from "#package-approvals";
+import { PackageActions } from "#package-actions";
 import {
   useEffect,
   useId,
@@ -88,6 +96,38 @@ export interface LibraryPackage {
   fileCount: number;
   appLabels: string[];
   appId?: string;
+  /** The GitHub repository the package was installed from. */
+  repo?: GitRepo;
+  /** Set for a package from outside the official namespace, which the user approved. */
+  thirdParty?: ThirdPartyPackage;
+  /** Problems from the last reload: files that didn't load. */
+  errors?: string[];
+}
+
+/** Where each package came from and what went wrong loading it, for the cards' actions. */
+export function withPackageSources(
+  packages: LibraryPackage[],
+  {
+    repos = {},
+    packageRepos = {},
+    thirdParty = [],
+    errors = {},
+  }: {
+    repos?: Record<string, GitRepo>;
+    packageRepos?: Record<string, string>;
+    thirdParty?: ThirdPartyPackage[];
+    errors?: Record<string, string[]>;
+  },
+): LibraryPackage[] {
+  return packages.map((entry) => {
+    const slug = packageRepos[entry.name];
+    return {
+      ...entry,
+      repo: slug ? repos[slug] : undefined,
+      thirdParty: thirdParty.find((pkg) => pkg.name === entry.name && pkg.approved),
+      errors: errors[entry.name],
+    };
+  });
 }
 
 /** Keep the registry's package order. */
@@ -274,7 +314,9 @@ export function ChordKeys({
   const shortcut = `${activation}, then ${pressed}`;
   return (
     <kbd className="mac-keycap" title={shortcut} aria-label={shortcut}>
-      <span className="mr-1" aria-hidden="true"><ActivationKeyLabel label={activation} /></span>
+      <span className="mr-1" aria-hidden="true">
+        <ActivationKeyLabel label={activation} />
+      </span>
       {tokens.map((token, index) => (
         <span
           key={index}
@@ -384,6 +426,15 @@ export function PackageContents({
   const resolve = useMemo(() => placeholderKeys(entry.placeholders), [entry.placeholders]);
   return (
     <>
+      {entry.errors?.map((message) => (
+        <p
+          key={message}
+          role="alert"
+          className="mac-row mac-row-subtitle wrap-anywhere whitespace-pre-wrap text-destructive"
+        >
+          {message}
+        </p>
+      ))}
       {/* Inside the package's card, small headings mark each part. */}
       {entry.placeholders.length > 0 && (
         <>
@@ -408,16 +459,76 @@ export function PackageContents({
   );
 }
 
-function matchesSearch(entry: LibraryPackage, search: string) {
+function matchesSearch(labels: string[], search: string) {
   const query = search.trim().toLocaleLowerCase();
+  return !query || labels.some((label) => label.toLocaleLowerCase().includes(query));
+}
+
+/**
+ * A third-party package with nothing loaded: one waiting for approval, tinted as a warning, or
+ * an approved one that failed to load, with its errors.
+ */
+function UnloadedPackageCard({ pkg, errors = [] }: { pkg: ThirdPartyPackage; errors?: string[] }) {
+  const path = <span title={pkg.path}>{displayPackagePath(pkg.path)}</span>;
+  if (!pkg.approved) {
+    return (
+      <GroupCard
+        className="mac-group-warning"
+        rootProps={{ "data-pending": pkg.identity }}
+        icon={<ShieldAlert size={17} strokeWidth={1.7} />}
+        title={pkg.name}
+        subtitle={
+          <>
+            <span className="text-amber-700 dark:text-amber-300">Awaiting approval</span>
+            {" · "}
+            {path}
+          </>
+        }
+        actions={
+          <ApproveDialog
+            packages={[pkg]}
+            label="Review…"
+            ariaLabel={`Review ${pkg.name} for approval`}
+          />
+        }
+      />
+    );
+  }
   return (
-    !query ||
-    [entry.name, ...entry.appLabels].some((label) => label.toLocaleLowerCase().includes(query))
+    <GroupCard
+      icon={<Package size={17} strokeWidth={1.6} />}
+      title={pkg.name}
+      subtitle={
+        <>
+          <span className="text-destructive">Approved · didn&apos;t load</span>
+          {" · "}
+          {path}
+        </>
+      }
+      headerLabel={`Show why ${pkg.name} didn't load`}
+      actions={<PackageActions name={pkg.name} thirdParty={pkg} />}
+    >
+      {errors.length > 0 ? (
+        errors.map((message) => (
+          <p
+            key={message}
+            role="alert"
+            className="mac-row mac-row-subtitle wrap-anywhere whitespace-pre-wrap text-destructive"
+          >
+            {message}
+          </p>
+        ))
+      ) : (
+        <p className="mac-row mac-row-muted">Reload Chord to try loading it again.</p>
+      )}
+    </GroupCard>
   );
 }
 
 export function ChordLibrary({
   packages,
+  unloaded = [],
+  errors = {},
   apps,
   search = "",
   initiallyExpanded,
@@ -425,6 +536,13 @@ export function ChordLibrary({
   onReorder,
 }: {
   packages: LibraryPackage[];
+  /**
+   * Third-party packages with nothing loaded, listed first: those waiting for approval, and
+   * approved ones that failed to load. They have no chords and don't reorder.
+   */
+  unloaded?: ThirdPartyPackage[];
+  /** Problems from the last reload, by package name. */
+  errors?: Record<string, string[]>;
   apps: Record<string, DesktopAppMetadata>;
   search?: string;
   /** A package to show disclosed and scrolled into view, such as one opened to configure. */
@@ -457,8 +575,18 @@ export function ChordLibrary({
   const [dragging, setDragging] = useState<{ name: string; drop?: Drop } | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const visible = useMemo(
-    () => packages.filter((entry) => matchesSearch(entry, search)),
+    () => packages.filter((entry) => matchesSearch([entry.name, ...entry.appLabels], search)),
     [packages, search],
+  );
+  // Waiting for approval first, then failed; alphabetical within each.
+  const visibleUnloaded = useMemo(
+    () =>
+      unloaded
+        .filter((pkg) => matchesSearch([pkg.name, pkg.path], search))
+        .toSorted(
+          (a, b) => Number(a.approved) - Number(b.approved) || a.name.localeCompare(b.name),
+        ),
+    [unloaded, search],
   );
   const preview = useMemo(
     () => (dragging?.drop ? applyPackageOrder(visible, dragging.drop.order) : visible),
@@ -674,6 +802,19 @@ export function ChordLibrary({
           subtitle={
             <>
               {entry.version ?? "No version"} · <span title={entry.name}>{entry.name}</span>
+              {entry.repo && (
+                <span title={entry.repo.url}>
+                  {" · "}
+                  {entry.repo.slug}
+                  {entry.repo.preRelease ? " (pre-release)" : ""}
+                </span>
+              )}
+              {entry.thirdParty && (
+                <span title={entry.thirdParty.path}> · Third-party, approved</span>
+              )}
+              {entry.errors && entry.errors.length > 0 && (
+                <span className="text-destructive"> · some files didn&apos;t load</span>
+              )}
               {needsKeys && (
                 <span className="text-amber-700 dark:text-amber-300"> · needs keys</span>
               )}
@@ -686,7 +827,7 @@ export function ChordLibrary({
           dragging={dragging?.name === entry.name}
           onOpenChange={() => toggle(entry.name)}
           actions={
-            reordering && (
+            reordering ? (
               // The shared Button drops `title` and handles presses itself.
               <button
                 type="button"
@@ -699,6 +840,8 @@ export function ChordLibrary({
               >
                 <GripVertical size={15} strokeWidth={1.8} aria-hidden="true" />
               </button>
+            ) : (
+              <PackageActions name={entry.name} repo={entry.repo} thirdParty={entry.thirdParty} />
             )
           }
         >
@@ -711,7 +854,7 @@ export function ChordLibrary({
   return (
     <section aria-label="Chord packages">
       <p className="sr-only" role="status">
-        {plural(visible.length, "package")}
+        {plural(visible.length + visibleUnloaded.length, "package")}
       </p>
       {canReorder && (
         <p id={hintId} className="sr-only">
@@ -722,7 +865,7 @@ export function ChordLibrary({
       <p className="sr-only" aria-live="polite">
         {announcement}
       </p>
-      {visible.length > 0 ? (
+      {visible.length + visibleUnloaded.length > 0 ? (
         <table
           ref={listRef}
           aria-label="Packages"
@@ -730,6 +873,14 @@ export function ChordLibrary({
           data-dragging={isDragging || undefined}
         >
           <tbody className="[&>tr+tr>td]:pt-2.5">
+            {!reordering &&
+              visibleUnloaded.map((pkg) => (
+                <tr key={`unloaded:${pkg.identity}`}>
+                  <td className="p-0">
+                    <UnloadedPackageCard pkg={pkg} errors={errors[pkg.name]} />
+                  </td>
+                </tr>
+              ))}
             {table.getRowModel().rows.map((row) => (
               <tr key={row.id}>
                 <td className="p-0">{renderCard(row.original)}</td>
@@ -741,9 +892,13 @@ export function ChordLibrary({
         <div className="mac-list">
           <div className="px-4 py-8 text-center">
             <Package className="mx-auto mb-3 size-7 opacity-40" strokeWidth={1.4} />
-            <p>{packages.length === 0 ? "Your package library is empty" : "No packages found"}</p>
+            <p>
+              {packages.length + unloaded.length === 0
+                ? "Your package library is empty"
+                : "No packages found"}
+            </p>
             <p className="mac-row-subtitle mt-1">
-              {packages.length === 0
+              {packages.length + unloaded.length === 0
                 ? "Use Browse Chords to find a package."
                 : "Try a different package name or app."}
             </p>

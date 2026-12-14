@@ -168,7 +168,9 @@ To install a third-party package, first manually download and extract it into a 
 
 Then, you need to quit and restart Chord, and manually approve it in the Chords tab.
 
-In **Chords → Packages → Third-Party Packages**, choose **Review…**, review the package path and warning, then choose **Approve and Enable**. Until you approve it, Chord does not enable any of its chords or load its handlers. Approval persists across restarts; open **Approved packages** and choose **Revoke** to disable it again.
+In **Chords → Packages**, the package is listed with the others as awaiting approval. Choose **Review…** on it, review the package path and warning, then choose **Approve and Enable**. Until you approve it, Chord does not enable any of its chords or load its handlers. Approval persists across restarts; choose **Revoke Approval** in the package's actions menu to disable it again.
+
+A folder in `~/.chord/packages` can also be a symlink, such as a link to a package you are developing. A link to a folder that holds several `chords-*` packages, like a checkout of [KeyChord/chords](https://github.com/KeyChord/chords), adds each of them for review.
 
 Official packages live under `~/.chord/packages/@keychord/` and do not require this approval. Every package outside that folder is untrusted by default, even if its `package.json` claims an `@keychord` name. Chord approves personal packages when you create them through **Local Chords**; existing folders require approval.
 

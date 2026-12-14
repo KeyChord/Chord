@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@chord/com.npmjs.tanstack__rea
 import type {
   ChordPackage,
   ChordPackageManagerState,
+  GitRepo,
   ThirdPartyPackage,
 } from "@chord/dev.improve.chord.lib.typeshare";
 
@@ -62,13 +63,15 @@ function render(
   packages: ChordPackage[],
   thirdPartyPackages: ThirdPartyPackage[] = [],
   configurePackage?: string,
+  { repos = [], errors = {} }: { repos?: GitRepo[]; errors?: Record<string, string[]> } = {},
 ) {
   const state: ChordPackageManagerState = {
     packages,
-    errors: {},
+    errors,
     thirdPartyPackages,
     builtinPackages: [],
     personalPackages: [{ dirname: "work", name: "@me/work" }],
+    packageRepos: Object.fromEntries(repos.map((repo) => [`@keychord/${repo.name}`, repo.slug])),
   };
   const client = new QueryClient();
   client.setQueryData(["tauri-observable-states"], {
@@ -85,6 +88,10 @@ function render(
     <QueryClientProvider client={client}>
       <SettingsChordsPageContent
         chordPackageManagerData={state}
+        gitReposData={{
+          repos: Object.fromEntries(repos.map((repo) => [repo.slug, repo])),
+          updateCheck: { checking: false, failed: [] },
+        }}
         configurePackage={configurePackage}
       />
     </QueryClientProvider>,
@@ -160,7 +167,7 @@ test("an empty personal package stays editable in Local Chords", () => {
   expect(html).toContain("Add File");
 });
 
-test("blocked packages are reviewable in the Chords tab without appearing as enabled chords", () => {
+test("a package awaiting approval is listed first among the others, with nothing loaded", () => {
   const html = render(
     [pkg("@keychord/finder")],
     [
@@ -172,25 +179,28 @@ test("blocked packages are reviewable in the Chords tab without appearing as ena
       },
     ],
   );
-  expect(html).toContain('aria-label="Third-party packages"');
-  expect(html).toContain("1 awaiting approval");
+  // No section of its own: it's a card in the package list.
+  expect(html).not.toContain('aria-label="Third-party packages"');
+  expect(html).toContain("Awaiting approval");
   expect(html).toContain('aria-label="Review @untrusted/test for approval"');
   expect(html).toContain('title="/Users/me/.chord/packages/downloaded"');
   expect(html).toContain("~/.chord/packages/downloaded");
-  expect(html).toContain("Install a third-party package");
   expect(html).not.toContain('aria-label="Show @untrusted/test chords"');
-  expect(html).not.toContain('aria-label="Select @untrusted/test"');
-  expect(html).not.toContain('aria-label="Search third-party packages"');
+  // One package alone needs no Approve All.
+  expect(html).not.toContain("Approve All");
   // The Packages segment flags packages waiting for review, and they come first on its tab.
   expect(html).toMatch(/role="tab"[^>]*>Packages<span[^>]*aria-label="1 awaiting approval"/);
-  expect(html.indexOf('aria-label="Third-party packages"')).toBeLessThan(
-    html.indexOf('aria-label="Chord packages"'),
+  const list = html.indexOf('aria-label="Packages"');
+  expect(list).toBeGreaterThan(-1);
+  expect(html.indexOf('data-pending="location-identity"')).toBeGreaterThan(list);
+  expect(html.indexOf('data-pending="location-identity"')).toBeLessThan(
+    html.indexOf('aria-label="Show @keychord/finder chords"'),
   );
 });
 
-test("approved third-party packages follow the others on the Packages tab with Revoke", () => {
+test("an approved third-party package is an ordinary card with Revoke Approval in its menu", () => {
   const html = render(
-    [],
+    [pkg("test")],
     [
       {
         name: "test",
@@ -200,53 +210,71 @@ test("approved third-party packages follow the others on the Packages tab with R
       },
     ],
   );
-  // Each package is a row of the one third-party card, marked approved.
-  expect(html).toContain(">Third-party packages<");
-  expect(html).toContain("Approved · ");
-  expect(html).toContain('aria-label="Revoke approval for test"');
-  // Nothing awaits approval, so there's no warning and no badge, and they come last.
+  expect(html).toContain('aria-label="Show test chords"');
+  expect(html).toContain("Third-party, approved");
+  expect(html).toContain('aria-label="More actions for test"');
   expect(html).not.toContain("awaiting approval");
-  expect(html).not.toContain('role="note"');
-  expect(html.indexOf("Default global prefix")).toBeLessThan(
-    html.indexOf('aria-label="Third-party packages"'),
-  );
-  expect(html.indexOf('aria-label="Chord packages"')).toBeLessThan(
-    html.indexOf("Default global prefix"),
-  );
+  expect(html).not.toContain("mac-group-warning");
 });
 
-test("blocked packages stay alphabetized and longer approval queues expose search and selection", () => {
+test("an approved third-party package that didn't load stays listed with why", () => {
   const html = render(
     [],
-    [
-      { name: "approved", path: "/p/approved", identity: "approved", approved: true },
-      ...["zeta", "gamma", "alpha", "delta", "beta"].map((name) => ({
-        name,
-        path: `/p/${name}`,
-        identity: name,
-        approved: false,
-      })),
-    ],
+    [{ name: "broken", path: "/p/broken", identity: "broken", approved: true }],
+    undefined,
+    { errors: { broken: ["Failed to read chords/macos.toml"] } },
   );
-  expect(html).toContain("5 awaiting approval");
-  expect(html).toContain('aria-label="Search third-party packages"');
-  expect(html).toContain('aria-label="Select all visible third-party packages"');
+  expect(html).toContain("Approved · didn&#x27;t load");
+  expect(html).toContain('aria-label="More actions for broken"');
+});
+
+test("packages awaiting approval stay alphabetized and can be approved together", () => {
+  const html = render(
+    [pkg("@keychord/finder")],
+    ["zeta", "gamma", "alpha", "delta", "beta"].map((name) => ({
+      name,
+      path: `/p/${name}`,
+      identity: name,
+      approved: false,
+    })),
+  );
+  expect(html).toContain("5 packages await approval");
+  expect(html).toContain("Approve All…");
   const order = ["alpha", "beta", "delta", "gamma", "zeta"].map((name) =>
-    html.indexOf(`aria-label="Select ${name}"`),
+    html.indexOf(`aria-label="Review ${name} for approval"`),
   );
   expect(order.every((index) => index >= 0)).toBe(true);
   expect(order).toEqual(order.toSorted((a, b) => a - b));
-  // Approved packages are listed after the queue.
-  expect(html.indexOf('aria-label="Select approved"')).toBeGreaterThan(order.at(-1)!);
-  expect(html).not.toContain('aria-label="Bulk actions"');
+  expect(html.indexOf("Approve All…")).toBeLessThan(order[0]!);
 });
 
-test("empty approval queues keep the installation instructions available", () => {
+test("a package installed from GitHub opens its repository and updates from its card", () => {
+  const repo: GitRepo = {
+    owner: "KeyChord",
+    name: "chords-finder",
+    slug: "KeyChord/chords-finder",
+    url: "https://github.com/KeyChord/chords-finder",
+    localAbspath: "/Users/me/.chord/packages/.sources/github.com/keychord/chords-finder/abc",
+    headShortSha: "abc1234",
+    preRelease: true,
+  };
+  const html = render([pkg("@keychord/chords-finder"), pkg("@keychord/local")], [], undefined, {
+    repos: [repo],
+  });
+  expect(html).toContain('aria-label="Open KeyChord/chords-finder on GitHub"');
+  expect(html).toContain('aria-label="Update @keychord/chords-finder"');
+  expect(html).toContain('aria-label="More actions for @keychord/chords-finder"');
+  expect(html).toContain("KeyChord/chords-finder (pre-release)");
+  // A package from elsewhere has nothing to open, update or remove.
+  expect(html).not.toContain('aria-label="Update @keychord/local"');
+  expect(html).not.toContain('aria-label="More actions for @keychord/local"');
+});
+
+test("with nothing to review, the installation instructions stay under Other sources", () => {
   const html = render([]);
-  // With no third-party packages there's nothing to warn about.
-  expect(html).not.toContain('role="note"');
+  expect(html).not.toContain("Approve All");
   expect(html).toContain("Install a third-party package");
-  expect(html).not.toContain('aria-label="Select all visible third-party packages"');
+  expect(html).toContain("~/.chord/packages/&lt;name&gt;");
 });
 
 test("each package aggregates its files, chord count, and app scopes", () => {
@@ -457,10 +485,12 @@ test("placeholders are configured inside their package, not in a separate sectio
   expect(html).not.toContain("Edit Order");
 });
 
-test("Packages keeps the original sources: local folders, GitHub repositories and monorepos", () => {
+test("Other sources keeps local folders, without separate repository or monorepo lists", () => {
   const html = render([pkg("@keychord/finder")]);
   expect(html).toContain("Other sources");
-  expect(html).toContain("Local folders and GitHub repositories");
+  expect(html).toContain("Local folders and third-party packages");
+  expect(html).not.toContain("Chord Repos");
+  expect(html).not.toContain("Monorepos");
 });
 
 test("library keycaps name the configured activation before the chord sequence", () => {

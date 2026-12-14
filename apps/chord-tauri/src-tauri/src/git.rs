@@ -96,8 +96,6 @@ impl GitHubRepoRef {
             slug,
             url,
             local_abspath,
-            linked_local_path: None,
-            is_monorepo: false,
             head_short_sha,
             pinned_rev,
             pre_release: false,
@@ -419,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn package_store_migration_preserves_distinct_revisions_and_local_overrides() {
+    fn package_store_migration_preserves_distinct_revisions() {
         use crate::app::chord_package_manager::{PackageStore, git::migrate_checkout};
         let fixture = TestRepository::new();
         let first = fixture.commit("first", "first");
@@ -439,14 +437,12 @@ mod tests {
             let mut repo = reference
                 .clone()
                 .into_pinned_repo(&legacy, revision.clone());
-            repo.linked_local_path = Some(fixture.source.clone());
             let old_state = repo.clone();
             assert!(migrate_checkout(&mut repo, &store.github_dir(), revision).unwrap());
             assert!(!old.exists());
             assert!(store.contains(&repo.local_abspath));
             assert_eq!(repo_head_sha(&repo.local_abspath).unwrap(), *revision);
             assert_eq!(repo.pinned_rev.as_ref(), Some(revision));
-            assert_eq!(repo.linked_local_path.as_ref(), Some(&fixture.source));
             assert!(!migrate_checkout(&mut repo, &store.github_dir(), revision).unwrap());
             assert_eq!(
                 crate::app::chord_package_manager::git::stored_checkout_revision(

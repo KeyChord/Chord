@@ -41,13 +41,12 @@ impl UpdateCandidate {
     }
 }
 
-/// Every installed repository, except one linked to a local folder, which runs from that folder.
+/// Every installed repository.
 pub fn plan_update_check(repos: &HashMap<String, GitRepo>) -> Vec<UpdateCandidate> {
     let mut repos = repos.values().collect::<Vec<_>>();
     repos.sort_by(|a, b| a.slug.cmp(&b.slug));
     repos
         .into_iter()
-        .filter(|repo| repo.linked_local_path.is_none())
         .filter_map(|repo| {
             Some(UpdateCandidate {
                 slug: repo.slug.clone(),
@@ -154,12 +153,10 @@ mod tests {
     }
 
     #[test]
-    fn every_unlinked_repository_is_checked_including_pinned_built_in_ones() {
-        let mut linked = repo("chords-linked", 'a', false);
-        linked.linked_local_path = Some("/my checkout".into());
+    fn every_repository_is_checked_including_pinned_built_in_ones() {
         let mut pinned = repo("chords-menu", 'a', false);
         pinned.pinned_rev = Some(rev('a'));
-        let repos = [pinned, repo("chords-raycast", 'b', true), linked]
+        let repos = [pinned, repo("chords-raycast", 'b', true)]
             .into_iter()
             .map(|repo| (repo.slug.clone(), repo))
             .collect();

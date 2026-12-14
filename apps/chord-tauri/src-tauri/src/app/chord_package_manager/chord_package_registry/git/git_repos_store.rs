@@ -62,11 +62,6 @@ impl GitReposStore {
                     continue;
                 }
             }
-            let was_monorepo = repo.is_monorepo;
-            if let Err(error) = detect_monorepo(&PackageStore::for_app(&self.handle)?, repo) {
-                log::warn!("Unable to detect packages in {}: {error}", repo.slug);
-            }
-            changed |= repo.is_monorepo != was_monorepo;
         }
 
         if changed {
@@ -153,8 +148,7 @@ impl GitReposStore {
             return Ok(repo.clone());
         }
         let repos_root = self.github_repos_dir()?;
-        let mut repo = materialize_repo_head(&repo_ref, &repos_root)?;
-        detect_monorepo(&PackageStore::for_app(&self.handle)?, &mut repo)?;
+        let repo = materialize_repo_head(&repo_ref, &repos_root)?;
         self.upsert(repo.clone())?;
         Ok(self.install_release(repo))
     }
@@ -181,32 +175,6 @@ impl GitReposStore {
         }
     }
 
-    pub fn add_monorepo(&self, repo_ref: GitHubRepoRef) -> Result<GitRepo> {
-        let repo_ref = GitHubRepoRef::parse(&repo_ref.slug())?;
-        ensure_official_install(&repo_ref)?;
-        if let Some(existing) = self
-            .observable
-            .get_state()?
-            .repos
-            .values()
-            .find(|repo| repo.slug.eq_ignore_ascii_case(&repo_ref.slug()))
-        {
-            anyhow::ensure!(
-                existing.is_monorepo,
-                "This repository is already added as a single package. Remove it before adding it as a monorepo."
-            );
-            return Ok(existing.clone());
-        }
-        let mut repo = materialize_repo_head(&repo_ref, &self.github_repos_dir()?)?;
-        super::super::validate_monorepo_path(
-            &PackageStore::for_app(&self.handle)?,
-            &repo.local_abspath.to_string_lossy(),
-        )?;
-        repo.is_monorepo = true;
-        self.upsert(repo.clone())?;
-        Ok(self.install_release(repo))
-    }
-
     /// Moves a repository to its newest release, or, when it has no release branches, to the
     /// newest commit on its default branch.
     pub fn sync_repo(&self, repo_ref: GitHubRepoRef) -> Result<GitRepo> {
@@ -217,11 +185,6 @@ impl GitReposStore {
             .get(&repo_ref.slug())
             .with_context(|| format!("Repository {} has not been added yet", repo_ref.slug()))?
             .clone();
-        anyhow::ensure!(
-            current_repo.linked_local_path.is_none(),
-            "Unlink repository {} before syncing",
-            repo_ref.slug()
-        );
         let branches = crate::git::remote_ref_shas(
             &current_repo.local_abspath,
             &current_repo.url,
@@ -237,9 +200,7 @@ impl GitReposStore {
         );
 
         let mut repo = materialize_repo_head(&repo_ref, &repos_root)?;
-        repo.is_monorepo = current_repo.is_monorepo;
         repo.pre_release = current_repo.pre_release;
-        detect_monorepo(&PackageStore::for_app(&self.handle)?, &mut repo)?;
         self.upsert(repo.clone())?;
         Ok(repo)
     }
@@ -256,9 +217,6 @@ impl GitReposStore {
             .clone();
         repo.pre_release = pre_release;
         self.upsert(repo.clone())?;
-        if repo.linked_local_path.is_some() {
-            return Ok((repo, false));
-        }
         let branches =
             crate::git::remote_ref_shas(&repo.local_abspath, &repo.url, &RELEASE_BRANCHES)?;
         let Some(rev) = super::release_revision(&branches, pre_release) else {
@@ -283,8 +241,7 @@ impl GitReposStore {
             spec.rev = crate::git::normalize_revision(&spec.rev)?;
             let repo_path = spec.repo_ref.local_abspath(&repos_root, &spec.rev);
             materialize_repo_at_revision(&spec.repo_ref, &repo_path, &spec.rev)?;
-            let mut repo = spec.repo_ref.into_pinned_repo(&repos_root, spec.rev);
-            detect_monorepo(&PackageStore::for_app(&self.handle)?, &mut repo)?;
+            let repo = spec.repo_ref.into_pinned_repo(&repos_root, spec.rev);
             next_repos.insert(repo.slug.clone(), repo);
         }
 
@@ -315,16 +272,9 @@ impl GitReposStore {
             let repo_path = spec.repo_ref.local_abspath(&repos_root, &spec.rev);
             materialize_repo_at_revision(&spec.repo_ref, &repo_path, &spec.rev)?;
             let mut repo = spec.repo_ref.into_pinned_repo(&repos_root, spec.rev);
-            repo.linked_local_path = current_repos
-                .get(&repo.slug)
-                .and_then(|previous| previous.linked_local_path.clone());
-            repo.is_monorepo = current_repos
-                .get(&repo.slug)
-                .is_some_and(|previous| previous.is_monorepo);
             repo.pre_release = current_repos
                 .get(&repo.slug)
                 .is_some_and(|previous| previous.pre_release);
-            detect_monorepo(&PackageStore::for_app(&self.handle)?, &mut repo)?;
             current_repos.insert(repo.slug.clone(), repo);
         }
 
@@ -459,10 +409,9 @@ impl GitReposStore {
                 .repos
                 .get(&candidate.slug)
                 .cloned();
-            // Removed, linked, moved or switched channel while the check ran.
+            // Removed, moved or switched channel while the check ran.
             if current.as_ref().is_none_or(|repo| {
-                repo.linked_local_path.is_some()
-                    || repo.pre_release != candidate.pre_release
+                repo.pre_release != candidate.pre_release
                     || installed_revision(repo).as_deref() != Some(candidate.installed_rev.as_str())
             }) {
                 continue;
@@ -526,10 +475,6 @@ impl GitReposStore {
             .get(slug)
             .with_context(|| format!("Repository {slug} has not been added yet"))?
             .clone();
-        anyhow::ensure!(
-            current.linked_local_path.is_none(),
-            "Unlink {slug} before updating it"
-        );
         let repo_ref = GitHubRepoRef::parse(slug)?;
         let rev = crate::git::normalize_revision(rev)?;
         let repos_root = self.github_repos_dir()?;
@@ -540,37 +485,7 @@ impl GitReposStore {
             return Ok(current);
         }
         let mut repo = repo_ref.into_repo_at_revision(&repos_root, rev);
-        repo.is_monorepo = current.is_monorepo;
         repo.pre_release = current.pre_release;
-        detect_monorepo(&PackageStore::for_app(&self.handle)?, &mut repo)?;
-        self.upsert(repo.clone())?;
-        Ok(repo)
-    }
-
-    pub fn set_local_link(&self, slug: &str, path: Option<String>) -> Result<GitRepo> {
-        let mut repo = self
-            .observable
-            .get_state()?
-            .repos
-            .get(slug)
-            .with_context(|| format!("Repository {slug} has not been added yet"))?
-            .clone();
-        repo.linked_local_path = path
-            .map(|path| {
-                if repo.is_monorepo {
-                    super::super::validate_monorepo_path(
-                        &PackageStore::for_app(&self.handle)?,
-                        &path,
-                    )
-                } else {
-                    validate_local_link(
-                        &PackageStore::for_app(&self.handle)?,
-                        &repo.local_abspath,
-                        &path,
-                    )
-                }
-            })
-            .transpose()?;
         self.upsert(repo.clone())?;
         Ok(repo)
     }
@@ -666,37 +581,6 @@ mod core_protection_tests {
     }
 }
 
-fn detect_monorepo(store: &PackageStore, repo: &mut GitRepo) -> Result<()> {
-    // A standalone package owns its root chords/ tree, including any vendored packages.
-    if repo.is_monorepo
-        || (!repo.local_abspath.join("chords").is_dir()
-            && !super::super::discover_monorepo_packages(&repo.local_abspath)?.is_empty())
-    {
-        super::super::validate_monorepo_path(store, &repo.local_abspath.to_string_lossy())?;
-        repo.is_monorepo = true;
-    }
-    Ok(())
-}
-
-fn validate_local_link(
-    store: &PackageStore,
-    cached_path: &std::path::Path,
-    path: &str,
-) -> Result<PathBuf> {
-    anyhow::ensure!(!path.trim().is_empty(), "Folder path cannot be empty");
-    let path = fs::canonicalize(path.trim()).context("Failed to access linked folder")?;
-    anyhow::ensure!(path.is_dir(), "{} is not a folder", path.display());
-    let original = store.import_package(cached_path)?;
-    let linked = store.import_package(&path)?;
-    anyhow::ensure!(
-        original.package_name() == linked.package_name(),
-        "Expected package {}, but this folder contains {}. Use a checkout with the same package.json name.",
-        original.package_name(),
-        linked.package_name()
-    );
-    Ok(path)
-}
-
 #[derive(Debug, Clone)]
 pub struct PinnedGitRepoSpec {
     pub repo_ref: GitHubRepoRef,
@@ -750,149 +634,4 @@ pub fn rewrite_repos(store: &Store<Wry>, repos: &HashMap<String, GitRepo>) -> Re
     }
     store.save()?;
     Ok(())
-}
-
-#[cfg(test)]
-mod local_link_tests {
-    use super::*;
-
-    struct Fixture(PathBuf);
-    impl Fixture {
-        fn store(&self) -> PackageStore {
-            PackageStore::new(self.0.join(".store"))
-        }
-        fn new() -> Self {
-            let root =
-                std::env::temp_dir().join(format!("chord-local-link-{}", uuid::Uuid::new_v4()));
-            for folder in ["cached", "my checkout"] {
-                fs::create_dir_all(root.join(folder).join("chords")).unwrap();
-                fs::write(
-                    root.join(folder).join("package.json"),
-                    r#"{"name":"@test/chords"}"#,
-                )
-                .unwrap();
-            }
-            Self(root)
-        }
-    }
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn test_repo(root: PathBuf) -> GitRepo {
-        serde_json::from_value(serde_json::json!({
-            "owner": "test", "name": "repo", "slug": "test/repo",
-            "url": "https://github.com/test/repo", "localAbspath": root,
-            "headShortSha": null
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn auto_detection_finds_root_and_nested_packages() {
-        let fixture = Fixture::new();
-        let root = fixture.0.join("monorepo");
-        fs::create_dir_all(&root).unwrap();
-        let mut repo = test_repo(root.clone());
-        for folder in [
-            "chords-one",
-            "group/deeper/chords-two",
-            "packages/chords-three",
-        ] {
-            let path = root.join(folder);
-            fs::create_dir_all(path.join("chords")).unwrap();
-            detect_monorepo(&fixture.store(), &mut repo).unwrap();
-            assert!(repo.is_monorepo);
-            fs::remove_dir_all(path).unwrap();
-            repo.is_monorepo = false;
-        }
-        fs::create_dir_all(root.join("utility")).unwrap();
-        fs::create_dir_all(root.join("node_modules/chords-dependency")).unwrap();
-        detect_monorepo(&fixture.store(), &mut repo).unwrap();
-        assert!(!repo.is_monorepo);
-    }
-
-    #[test]
-    fn auto_detection_keeps_standalone_packages_with_vendored_chords() {
-        let fixture = Fixture::new();
-        let root = fixture.0.join("cached");
-        fs::create_dir_all(root.join("chords/@test/chords-vendored")).unwrap();
-        let mut repo = test_repo(root);
-        detect_monorepo(&fixture.store(), &mut repo).unwrap();
-        assert!(!repo.is_monorepo);
-    }
-
-    #[test]
-    fn auto_detection_rejects_duplicate_package_names_before_classifying() {
-        let fixture = Fixture::new();
-        let root = fixture.0.join("monorepo");
-        for folder in ["chords-one", "group/chords-two"] {
-            let path = root.join(folder);
-            fs::create_dir_all(&path).unwrap();
-            fs::write(path.join("package.json"), r#"{"name":"@test/duplicate"}"#).unwrap();
-        }
-        let mut repo = test_repo(root);
-        assert!(detect_monorepo(&fixture.store(), &mut repo).is_err());
-        assert!(!repo.is_monorepo);
-    }
-
-    #[test]
-    fn local_link_validates_identity_and_reads_edits_from_checkout() {
-        let fixture = Fixture::new();
-        let cached = fixture.0.join("cached");
-        let checkout = fixture.0.join("my checkout");
-        let path = validate_local_link(
-            &fixture.store(),
-            &cached,
-            &format!(" {} ", checkout.display()),
-        )
-        .unwrap();
-        assert_eq!(path, fs::canonicalize(&checkout).unwrap());
-        for contents in ["first edit", "second edit"] {
-            fs::write(checkout.join("chords/macos.toml"), contents).unwrap();
-            let package =
-                super::super::super::LocalPackageRegistry::import_from_local_folder(&path).unwrap();
-            assert_eq!(package.root, path);
-            assert_eq!(
-                package.chords_files_contents[std::path::Path::new("chords/macos.toml")],
-                contents
-            );
-        }
-        fs::write(checkout.join("package.json"), r#"{"name":"@test/wrong"}"#).unwrap();
-        assert!(
-            validate_local_link(&fixture.store(), &cached, checkout.to_str().unwrap())
-                .unwrap_err()
-                .to_string()
-                .contains("Expected package")
-        );
-    }
-
-    #[test]
-    fn local_link_rejects_empty_missing_and_file_paths() {
-        let fixture = Fixture::new();
-        let cached = fixture.0.join("cached");
-        for path in [
-            String::new(),
-            "  ".into(),
-            fixture.0.join("missing").display().to_string(),
-            cached.join("package.json").display().to_string(),
-        ] {
-            assert!(validate_local_link(&fixture.store(), &cached, &path).is_err());
-        }
-    }
-
-    #[test]
-    fn local_link_is_optional_in_old_stores_and_persists_in_new_stores() {
-        let legacy = serde_json::json!({"owner":"test", "name":"chords", "slug":"test/chords", "url":"https://github.com/test/chords", "localAbspath":"/cache/chords", "headShortSha":null, "pinnedRev":"abc"});
-        let mut repo: GitRepo = serde_json::from_value(legacy).unwrap();
-        assert!(repo.linked_local_path.is_none());
-        repo.linked_local_path = Some(PathBuf::from("/my checkout"));
-        let restored: GitRepo =
-            serde_json::from_value(serde_json::to_value(&repo).unwrap()).unwrap();
-        assert_eq!(restored.linked_local_path, repo.linked_local_path);
-        assert_eq!(restored.local_abspath, repo.local_abspath);
-        assert_eq!(restored.pinned_rev, repo.pinned_rev);
-    }
 }
