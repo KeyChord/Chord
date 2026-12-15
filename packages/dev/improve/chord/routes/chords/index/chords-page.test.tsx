@@ -447,3 +447,34 @@ test("Instant Mode hides the locked prefix column until it is released", () => {
     expect(html).toContain(">F</kbd>");
   }
 });
+
+test("Compact density shrinks the sidebar's keys and the space between them", () => {
+  const render = () => renderToString(<ChordsPageContent
+    chordInputData={{ input: [], quotes: [], inserting: false, blocks: [], openBlock: false }}
+    chordPanelData={{ isVisible: true, layout: ChordLayout.SidebarLeft }}
+    frontmostData={{ frontmostAppBundleId: "dev.fixture", filePickerActive: false }}
+    hintPanelData={{ packages: [{ name: "@fixture/density", globalChords: [], chordsFiles: { "chords/dev/fixture/macos.toml": {
+      chords: [{ rawTrigger: "a", trigger: { keys: ["KeyA"] }, name: "Alpha", index: 0, actions: [], fallback: false }],
+      chordHints: [],
+    } } }] }}
+    chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
+    chordMacrosData={{ entries: [] }}
+  />);
+  const cozy = render();
+  expect(cozy).toContain("Alpha");
+  expect(cozy).toContain("rounded-r-[2rem]");
+  expect(cozy).not.toContain("height:22px");
+
+  const storage = (window as { localStorage?: unknown }).localStorage;
+  (window as { localStorage?: unknown }).localStorage = { getItem: (key: string) => key === "chord-panel-density" ? "compact" : null };
+  try {
+    const compact = render();
+    expect(compact).toContain("Alpha");
+    expect(compact).toContain("rounded-r-[1.25rem]");
+    expect(compact).toContain("height:22px");
+    expect(compact).toContain("gap:2px");
+    expect(compact).toContain("font-size:13px");
+  } finally {
+    (window as { localStorage?: unknown }).localStorage = storage;
+  }
+});

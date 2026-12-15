@@ -25,13 +25,17 @@ import {
 } from "@chord/dev.improve.chord.lib.state/appearance";
 import {
   getCollapseEarlierKeys,
+  getPanelDensity,
   getPanelKeyFont,
   getPanelTextFont,
+  PANEL_DENSITIES,
   PANEL_KEY_FONTS,
   PANEL_TEXT_FONTS,
   setCollapseEarlierKeys,
+  setPanelDensity,
   setPanelKeyFont,
   setPanelTextFont,
+  type PanelDensity,
   type PanelKeyFont,
   type PanelTextFont,
 } from "@chord/dev.improve.chord.lib.state/panel-preferences";
@@ -132,6 +136,7 @@ function LaunchOnLoginCardContent({
               one does.
             </p>
             <HintPanelStyleRow />
+            <HintPanelDensityRow />
             <SettingSwitchRow
               id="hide-hint-panel-by-default"
               label={tabStartsChord ? "Hide when a chord starts" : "Hide until I press Tab"}
@@ -258,6 +263,53 @@ function HintPanelStyleRow() {
             className="mac-segment"
             disabled={setLayout.isPending}
             onClick={() => setLayout.mutate(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const HINT_PANEL_DENSITIES = Object.entries(PANEL_DENSITIES).map(([value, { label }]) => ({
+  value: value as PanelDensity,
+  label,
+}));
+
+/** Cozy or Compact rows in the sidebar, after Discord's message display options. */
+function HintPanelDensityRow() {
+  const [density, setDensity] = useState(getPanelDensity);
+  const index = HINT_PANEL_DENSITIES.findIndex(({ value }) => value === density);
+  return (
+    <div className="preference-row">
+      <div className="min-w-0 flex-1">
+        <span id="hint-panel-density-label" className="preference-label">
+          Density
+        </span>
+        <p className="preference-description">
+          {density === "compact"
+            ? "Smaller keys with little space between rows, so long lists fit at a glance."
+            : "Larger keys with room between rows, sized to your screen."}
+        </p>
+      </div>
+      <div
+        role="radiogroup"
+        aria-labelledby="hint-panel-density-label"
+        className="mac-segmented appearance-segmented"
+        style={{ "--count": HINT_PANEL_DENSITIES.length, "--index": index } as CSSProperties}
+      >
+        {HINT_PANEL_DENSITIES.map(({ value, label }) => (
+          <button
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={density === value}
+            className="mac-segment"
+            onClick={() => {
+              setPanelDensity(value);
+              setDensity(value);
+            }}
           >
             {label}
           </button>

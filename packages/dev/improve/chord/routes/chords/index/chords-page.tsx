@@ -3,17 +3,22 @@ import { cn } from '@chord/com.npmjs.utils-cn';
 import { ActivationKeyLabel, hasKeySymbol, Kbd, KeyLabel } from '@chord/dev.improve.chord.components.ui.kbd';
 import { activationKeyName, activationKeysLabel, availableInstantModeKey, DEFAULT_ACTIVATION_KEYS, type ActivationKeys } from '@chord/dev.improve.chord.lib.state/activation-keys';
 import { useHintPanelState } from '@chord/dev.improve.chord.lib.state/hint-panel';
-import { getCollapseEarlierKeys } from '@chord/dev.improve.chord.lib.state/panel-preferences';
+import { getCollapseEarlierKeys, getPanelDensity, subscribePanelPreferences } from '@chord/dev.improve.chord.lib.state/panel-preferences';
 import { defaultInstantModeModifier } from '@chord/dev.improve.chord.lib.state/instant-mode-modifier';
 import { emit, listen } from '@tauri-apps/api/event';
 import { blockDisplayEnds, getCommandPrefix, getRangeHint, isDeletionOf, normalizeChordTokens, normalizeToken, quoteTextPositions, withQuoteTexts } from '#chord-tokens';
 import { getEscapeSuggestions } from '#chord-suggestions';
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 const LETTER_TOKENS = Array.from({ length: 26 }, (_, index) =>
 	String.fromCharCode('A'.charCodeAt(0) + index));
 const MAX_KEY_SIZE = 32;
-const NATIVE_SURFACE_RADIUS = 32;
+/** Compact rows keep one size: the sidebar's room comes from leaving out the space between them. */
+const COMPACT_KEY_SIZE = 22;
+const COMPACT_ROW_GAP = 2;
+const COMPACT_DESCRIPTION_FONT_SIZE = 13;
+/** The sidebar card's corner radius, as its rounded-right class has it. */
+const NATIVE_SURFACE_RADIUS = { cozy: 32, compact: 20 } as const;
 /** The widest the sidebar card gets, as `INDICATOR_WIDTH` in `chord_mode_panel.rs`. */
 const SIDEBAR_MAX_WIDTH = 640;
 // How far each card's box-shadow reaches past its edge: offset plus radius. Chord sizes
@@ -99,6 +104,7 @@ function ChordKeyRow({
 	block,
 	keySize,
 	descriptionFontSize,
+	compact = false,
 }: {
 	token: string | string[]
 	description?: string
@@ -112,11 +118,13 @@ function ChordKeyRow({
 	block?: BlockState
 	keySize: number
 	descriptionFontSize: number
+	compact?: boolean
 }) {
 	return (
 		<div
 			className={cn(
-				'flex max-w-full min-w-0 shrink-0 items-center gap-3',
+				'flex max-w-full min-w-0 shrink-0 items-center',
+				compact ? 'gap-2' : 'gap-3',
 				isDimmed ? 'opacity-35' : 'opacity-100',
 				'text-foreground/95',
 			)}
@@ -225,6 +233,8 @@ export function ChordsPageContent({
 	const isFloating = chordPanelState.layout === 'floating-bottom';
 	const instantKeyName = availableInstantModeKey(instantModeModifier ?? defaultInstantModeModifier(), activationKeys);
 	const pushKeyName = activationKeyName(activationKeys.push);
+	const density = useSyncExternalStore(subscribePanelPreferences, getPanelDensity, getPanelDensity);
+	const compact = density === 'compact';
 
 	const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
 	const [surfaceVersion, setSurfaceVersion] = useState(0);
@@ -262,10 +272,10 @@ export function ChordsPageContent({
 			y: window.innerHeight - rect.bottom,
 			width: rect.width,
 			height: rect.height,
-			radius: isFloating ? 16 : NATIVE_SURFACE_RADIUS,
+			radius: isFloating ? 16 : NATIVE_SURFACE_RADIUS[density],
 			flushLeft: !isFloating,
 		});
-	}, [isFloating, chordPanelState.layout]);
+	}, [isFloating, chordPanelState.layout, density]);
 
 	useEffect(() => {
 		const handleResize = () => {
@@ -459,13 +469,15 @@ export function ChordsPageContent({
 	const maxVisibleRows = 20;
 	const availableHeight = Math.max(viewportHeight - 96, 240);
 	const idealKeySize = availableHeight / (maxVisibleRows + Math.max(maxVisibleRows - 1, 0) * 0.18);
-	const keySize = clamp(Math.floor(idealKeySize), 22, MAX_KEY_SIZE);
-	const rowGap = clamp(
-		Math.floor((availableHeight - keySize * maxVisibleRows) / Math.max(maxVisibleRows - 1, 1)),
-		4,
-		10,
-	);
-	const descriptionFontSize = clamp(Math.round(keySize * 0.42), 11, 16);
+	const keySize = compact ? COMPACT_KEY_SIZE : clamp(Math.floor(idealKeySize), 22, MAX_KEY_SIZE);
+	const rowGap = compact
+		? COMPACT_ROW_GAP
+		: clamp(
+				Math.floor((availableHeight - keySize * maxVisibleRows) / Math.max(maxVisibleRows - 1, 1)),
+				4,
+				10,
+			);
+	const descriptionFontSize = compact ? COMPACT_DESCRIPTION_FONT_SIZE : clamp(Math.round(keySize * 0.42), 11, 16);
 
 	const columnCount = Math.max(1, currentPrefixLength + (shouldHighlightActiveChord || showsExecutedChord ? 0 : 1));
 	const typedChordStart = Math.max(blockLength, commandPrefixTokens.length);
@@ -620,7 +632,7 @@ export function ChordsPageContent({
 						'relative isolate overflow-hidden border border-white/30 bg-white/22 dark:border-white/10 dark:bg-zinc-950/24',
 						isFloating
 							? 'rounded-2xl px-3 py-2.5 shadow-[0_4px_12px_rgba(15,23,42,0.18)] dark:shadow-[0_4px_12px_rgba(0,0,0,0.18)]'
-							: 'rounded-r-[2rem] rounded-l-none border-l-0 px-5 py-5 pl-7 shadow-[18px_20px_60px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.42)] dark:shadow-[18px_20px_60px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.04)]',
+							: cn('rounded-l-none border-l-0', compact ? 'rounded-r-[1.25rem] px-3 py-3 pl-4' : 'rounded-r-[2rem] px-5 py-5 pl-7', 'shadow-[18px_20px_60px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.42)] dark:shadow-[18px_20px_60px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.04)]'),
 					)}
 					style={{
 						// Move the native vibrancy surface offscreen too when toggled off.
@@ -695,7 +707,7 @@ export function ChordsPageContent({
 						</div>
 					) : (
 					<div className="relative flex items-start">
-						<div className={cn('flex items-start', trailColumns.length ? 'gap-3' : 'gap-6')}>
+						<div className={cn('flex items-start', trailColumns.length || compact ? 'gap-3' : 'gap-6')}>
 							{collapsedColumns.length > 0 && (
 								<div aria-label="Earlier keys" className="flex shrink-0 items-center gap-1 px-1 py-1 text-xs text-foreground/60" style={{ height: keySize + 8 }}>
 									{omittedKeys > 0 && <span aria-label={`${omittedKeys} earlier key groups omitted`}>…</span>}
@@ -721,7 +733,7 @@ export function ChordsPageContent({
 								>
 									{SHOW_DEVELOPMENT_LABEL && column.index === lockedPrefixLength
 										? (
-												<div className="-mb-1 text-[10px] font-semibold tracking-[0.28em] text-foreground/55">
+												<div className={cn('text-[10px] font-semibold tracking-[0.28em] text-foreground/55', !compact && '-mb-1')}>
 													DEVELOPMENT
 												</div>
 											)
@@ -738,6 +750,7 @@ export function ChordsPageContent({
 											block={getColumnBlock(column.index)}
 											keySize={keySize}
 											descriptionFontSize={descriptionFontSize}
+											compact={compact}
 										/>
 									))}
 								</div>

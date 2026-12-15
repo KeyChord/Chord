@@ -4,6 +4,15 @@
 const COLLAPSE_EARLIER_KEYS_KEY = 'chord-collapse-earlier-keys';
 const TEXT_FONT_KEY = 'chord-panel-text-font';
 const KEY_FONT_KEY = 'chord-panel-key-font';
+const DENSITY_KEY = 'chord-panel-density';
+
+/** How tightly the sidebar lists keys, after Discord's message display options. */
+export const PANEL_DENSITIES = {
+	cozy: { label: 'Cozy' },
+	compact: { label: 'Compact' },
+} as const;
+
+export type PanelDensity = keyof typeof PANEL_DENSITIES;
 
 export const PANEL_TEXT_FONTS = {
 	geist: { label: 'Geist', family: '"Geist Variable", sans-serif' },
@@ -62,6 +71,21 @@ export function getPanelKeyFont(): PanelKeyFont {
 
 export function setPanelKeyFont(font: PanelKeyFont) {
 	write(KEY_FONT_KEY, font);
+}
+
+export function getPanelDensity(): PanelDensity {
+	const stored = read(DENSITY_KEY);
+	return stored && Object.hasOwn(PANEL_DENSITIES, stored) ? stored as PanelDensity : 'cozy';
+}
+
+export function setPanelDensity(density: PanelDensity) {
+	write(DENSITY_KEY, density);
+}
+
+/** Calls `onChange` when Settings changes a preference in another window; returns the unsubscribe. */
+export function subscribePanelPreferences(onChange: () => void) {
+	window.addEventListener('storage', onChange);
+	return () => window.removeEventListener('storage', onChange);
 }
 
 /** The CSS that gives the panel the chosen fonts; empty with the defaults. */
