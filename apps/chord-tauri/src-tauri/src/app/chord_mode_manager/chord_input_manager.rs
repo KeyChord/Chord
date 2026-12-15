@@ -156,8 +156,8 @@ impl ChordInputManager {
     }
 
     /// Pin the bindings and the physical modifier snapshot from the activating press.
-    /// `instant_session`: the chord was started with the Instant Mode key and Push, and
-    /// lasts while that key is held (see `InstantActivation`).
+    /// `instant_session`: the chord was started with the Instant Mode key and Push
+    /// (see `InstantActivation`), without Leader.
     pub fn begin(
         &self,
         activation: ActivationKeys,
@@ -191,7 +191,6 @@ impl ChordInputManager {
         let mut sequence = self.sequence.lock();
         let keys = &mut sequence.keys;
         let activation = keys.activation;
-        let instant_session = keys.instant_session;
         let role_key = keys.is_activation_key(key);
         let instant_modifier = keys.instant_modifier;
         let first_instant_modifier = !keys.chord_keys().any(|key| instant_modifier.is_key(key));
@@ -299,12 +298,7 @@ impl ChordInputManager {
             KeyEvent::Release(key) => {
                 self.dispatch_current_buffer(&[ChordEventTrigger::Keyup], &event)?;
                 let state = self.observable.get_state()?;
-                // Push's release completes the chord, unless the chord lasts while the
-                // Instant Mode key is held instead.
-                if *key == activation.push
-                    && !instant_session
-                    && Self::should_execute_key_buffer_on_release(&state)
-                {
+                if *key == activation.push && Self::should_execute_key_buffer_on_release(&state) {
                     self.execute_input(
                         &state.input,
                         &state.quotes,

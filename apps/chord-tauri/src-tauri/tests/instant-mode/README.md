@@ -41,19 +41,24 @@ included when a Shift press completes buffered input.
 
 Settings → General → Keyboard Shortcuts → "Start in Instant Mode with Command + Space"
 (stored as `instantActivation`, off by default, macOS only) starts a chord with the
-Instant Mode key and Push alone. The chord lasts while that key is held, on either
-side, rather than Push, so the thumbs hold Command and Space and the other fingers
-type the prefix and its keys: Command+Space, `-`, `a`, `b` runs `-a` and `-b`, and
-releasing Command ends the chord. Releasing Push does not end it or run anything.
+Instant Mode key and Push alone, with no Leader. Like any chord it ends when Push comes
+up, whatever else is held; the Instant Mode key only switches between running keys at
+once and buffering them, as above. The thumbs hold Command and Space and the other
+fingers type: Command+Space, `-`, `a`, `b` runs `-a` and `-b`. Lifting Command with
+Space down buffers keys, and pressing it again runs them once or, before anything was
+locked, locks them as the prefix (Command+Space, lift Command, `-w`, Command, `a` runs
+`-wa`).
 
 With "Wait for a key" (`requireKey`, on by default) the tap holds Push back
-(`KeyEventAction::Defer`) until the next event decides. A key pressed with the Instant
-Mode key still held alone starts the chord with that key as its first
-(`KeyEventAction::Discard`). Releasing the Instant Mode key first, pressing another
+(`KeyEventAction::Defer`) until the next key decides. A key pressed with the Instant
+Mode key held alone starts the chord with that key as its first
+(`KeyEventAction::Discard`), so the first key locks and a multikey prefix needs this
+off. Releasing Push first, pressing a key without the Instant Mode key, another
 modifier, or a repeat of a key held from before gives the gesture back: the tap posts
-the held events and then the deciding one (`KeyEventAction::Replay`), so
-Command+Space still opens Spotlight and Shift+Space still types a space. There is no
-timeout.
+the held events and then the deciding one (`KeyEventAction::Replay`), so Command+Space
+still opens Spotlight and Shift+Space still types a space. The Instant Mode key's own
+presses and releases meanwhile are held back with Push, so that they keep their
+order. There is no timeout.
 
 ## Reproducible cloud checks
 

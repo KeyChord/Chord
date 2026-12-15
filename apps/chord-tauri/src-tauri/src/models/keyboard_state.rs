@@ -122,9 +122,6 @@ struct CapsPress {
 pub(crate) struct PhysicalKeyboard {
     configured: ActivationKeys,
     active: Option<ActivationKeys>,
-    /// The chord in progress was started with the Instant Mode key and Push (see
-    /// `InstantActivation`), and lasts while that key is held rather than Push.
-    instant_session: Option<InstantModeModifier>,
     instant_activation: InstantActivation,
     instant_modifier: InstantModeModifier,
     /// Push went down with the Instant Mode key alone and is held back (see
@@ -228,7 +225,6 @@ impl PhysicalKeyboard {
     pub(crate) fn reset(&mut self) {
         self.held.clear();
         self.active = None;
-        self.instant_session = None;
         self.pending_instant = None;
         self.replay_due = false;
         self.caps_armed = false;
@@ -242,7 +238,6 @@ impl PhysicalKeyboard {
     pub(crate) fn interrupt(&mut self, keep_caps: bool) {
         let caps = keep_caps && self.held.contains_key(&Key(CapsLock));
         self.active = None;
-        self.instant_session = None;
         self.pending_instant = None;
         self.replay_due = false;
         self.held.retain(|key, _| caps && *key == Key(CapsLock));
@@ -281,7 +276,6 @@ impl PhysicalKeyboard {
             log::error!("Keyboard event queue unavailable; cancelling the incomplete gesture");
             self.overflowed = true;
             self.active = None;
-            self.instant_session = None;
             self.pending_instant = None;
             self.caps_armed = false;
             self.pending_caps = None;
@@ -309,24 +303,13 @@ impl PhysicalKeyboard {
             self.inserting = inserting;
         }
         if !chord
-            || self.active.is_some_and(|keys| !self.session_held(keys))
+            || self
+                .active
+                .is_some_and(|keys| !self.held.contains_key(&keys.push))
                 && self.pending_quote_edits == 0
                 && !self.inserting
         {
             self.active = None;
-            self.instant_session = None;
-        }
-    }
-
-    /// The key the chord in progress lasts for is down: Push, or for a chord started
-    /// in Instant Mode, either key of the Instant Mode modifier.
-    fn session_held(&self, keys: ActivationKeys) -> bool {
-        match self.instant_session {
-            Some(modifier) => modifier
-                .keys()
-                .iter()
-                .any(|key| self.held.contains_key(key)),
-            None => self.held.contains_key(&keys.push),
         }
     }
 
@@ -367,30 +350,25 @@ impl PhysicalKeyboard {
     ) -> Option<(KeyEventAction, Option<CapturedKeyEvent>)> {
         let (KeyEvent::Press(key) | KeyEvent::Release(key)) = *event;
         match event {
-            // Push itself, pressed again or repeating, stays with the gesture.
+            // Push repeating stays with the gesture.
             KeyEvent::Press(_) if key == keys.push => {
-                let fresh = !native_repeat && !self.held.contains_key(&key);
-                self.held.insert(
-                    key,
-                    PhysicalPress {
-                        owner: Some(self.gesture),
-                        activation_role: true,
-                    },
-                );
-                return Some((
-                    if fresh {
-                        KeyEventAction::Defer
-                    } else {
-                        KeyEventAction::Consume
-                    },
-                    None,
-                ));
+                return Some((KeyEventAction::Consume, None));
             }
-            KeyEvent::Release(_) if key == keys.push => {
-                self.held.remove(&key);
+            // The Instant Mode key can come up and go down again while Push is held: the
+            // next key decides. Held back too, so that the app gets it in order if Push
+            // is given back.
+            KeyEvent::Press(_) | KeyEvent::Release(_) if modifier.is_key(&key) => {
+                match event {
+                    KeyEvent::Press(_) => {
+                        self.held.insert(key, PhysicalPress::default());
+                    }
+                    KeyEvent::Release(_) => {
+                        self.held.remove(&key);
+                    }
+                }
                 return Some((KeyEventAction::Defer, None));
             }
-            // Another key with the modifier still held alone: the chord starts with it.
+            // Another key with the modifier held alone: the chord starts with it.
             KeyEvent::Press(_)
                 if !native_repeat
                     && !self.held.contains_key(&key)
@@ -399,7 +377,15 @@ impl PhysicalKeyboard {
                     && self.holds_only(modifier) =>
             {
                 self.pending_instant = None;
-                self.start_gesture(keys, Some(modifier));
+                self.start_gesture(keys);
+                // Push now belongs to the chord, which ends with its release.
+                self.held.insert(
+                    keys.push,
+                    PhysicalPress {
+                        owner: Some(self.gesture),
+                        activation_role: true,
+                    },
+                );
                 self.held.insert(
                     key,
                     PhysicalPress {
@@ -417,21 +403,12 @@ impl PhysicalKeyboard {
                 );
                 return Some((KeyEventAction::Discard, Some(input)));
             }
-            // Releasing some other key, or one side of the modifier with the other
-            // still down, decides nothing.
-            KeyEvent::Release(_)
-                if !modifier.is_key(&key)
-                    || modifier
-                        .keys()
-                        .iter()
-                        .any(|side| *side != key && self.held.contains_key(side)) =>
-            {
-                return None;
-            }
+            // Releasing some other key decides nothing.
+            KeyEvent::Release(_) if key != keys.push => return None,
             _ => {}
         }
-        // The modifier came up, another modifier went down, or a key repeated: Push
-        // was an ordinary shortcut or keystroke. Its later release goes to the app too.
+        // Push came up, or a key went down without the modifier alone: Push was an
+        // ordinary shortcut or keystroke, and the rest of it goes to the app too.
         self.pending_instant = None;
         if let Some(push) = self.held.get_mut(&keys.push) {
             push.owner = None;
@@ -441,9 +418,8 @@ impl PhysicalKeyboard {
         None
     }
 
-    fn start_gesture(&mut self, keys: ActivationKeys, instant: Option<InstantModeModifier>) {
+    fn start_gesture(&mut self, keys: ActivationKeys) {
         self.active = Some(keys);
-        self.instant_session = instant;
         self.gesture = self.gesture.wrapping_add(1);
         self.inserting = false;
         self.pending_quote_edits = 0;
@@ -550,7 +526,6 @@ impl PhysicalKeyboard {
             }
         }
         let (KeyEvent::Press(key) | KeyEvent::Release(key)) = event;
-        let instant_before = self.instant_session;
         let timed_caps = match event {
             KeyEvent::Press(_) => {
                 let pending = self.pending_caps.take();
@@ -580,6 +555,8 @@ impl PhysicalKeyboard {
         };
         let was_active = self.active();
         let mut activates = false;
+        // The Instant Mode key this press starts a chord with (see `InstantActivation`).
+        let mut instant = None;
         let (consume, deliver) = match event {
             KeyEvent::Press(_) => {
                 if let Some(&press) = self.held.get(&key) {
@@ -618,7 +595,7 @@ impl PhysicalKeyboard {
                                         && (leader != Key(CapsLock) || self.caps_armed))
                             }
                         };
-                    let instant = (!activates && !was_active && !self.overflowed)
+                    instant = (!activates && !was_active && !self.overflowed)
                         .then(|| self.starts_instant(key, keys))
                         .flatten();
                     if let Some(modifier) = instant {
@@ -641,7 +618,7 @@ impl PhysicalKeyboard {
                         activates || was_active
                     };
                     if activates {
-                        self.start_gesture(keys, instant);
+                        self.start_gesture(keys);
                     }
                     let activation_role =
                         activates || (was_active && !self.inserting && keys.leader == Some(key));
@@ -679,13 +656,12 @@ impl PhysicalKeyboard {
                 if key == Key(CapsLock) {
                     self.caps_armed = false;
                 }
-                let ends = match self.instant_session {
-                    Some(modifier) => modifier.is_key(&key) && !self.session_held(keys),
-                    None => key == keys.push,
-                };
-                if was_active && ends && self.pending_quote_edits == 0 && !self.inserting {
+                if was_active
+                    && key == keys.push
+                    && self.pending_quote_edits == 0
+                    && !self.inserting
+                {
                     self.active = None;
-                    self.instant_session = None;
                 }
                 let owner = down.and_then(|press| press.owner);
                 let consumed = owner.is_some();
@@ -718,11 +694,6 @@ impl PhysicalKeyboard {
             KeyEventAction::Consume
         } else {
             KeyEventAction::Forward
-        };
-        let instant = if activates {
-            self.instant_session
-        } else {
-            instant_before
         };
         let input = deliver.then(|| {
             self.captured(
@@ -1333,27 +1304,51 @@ mod tests {
     }
 
     #[test]
-    fn command_space_alone_is_held_back_and_given_back_when_command_comes_up_first() {
+    fn command_space_alone_is_held_back_and_given_back_when_space_comes_up() {
         let mut state = instant(true, InstantModeModifier::Meta);
         assert_eq!(unheard(state.down(MetaLeft)), Forward);
-        assert_eq!(state.down(Space).0, KeyEventAction::Defer);
-        assert_eq!(state.repeat(Space).0, Consume);
-        assert_eq!(state.up(Space).0, KeyEventAction::Defer);
-        // Spotlight gets Command+Space, then Command's release.
+        assert_eq!(unheard(state.down(Space)), KeyEventAction::Defer);
+        assert_eq!(unheard(state.repeat(Space)), Consume);
+        // Spotlight gets Command+Space as Space comes up.
         assert_eq!(
-            unheard(state.up(MetaLeft)),
+            unheard(state.up(Space)),
             KeyEventAction::Replay { forward: true }
         );
         assert!(!state.active());
+        assert_eq!(unheard(state.up(MetaLeft)), Forward);
         assert_eq!(unheard(state.down(KeyA)), Forward);
     }
 
     #[test]
-    fn a_key_with_command_still_held_starts_the_chord_with_that_key() {
+    fn lifting_the_modifier_with_space_down_decides_nothing_until_the_next_key() {
+        // "I a": Shift comes up before Space, then Space: a typed space.
+        let mut state = instant(true, InstantModeModifier::Shift);
+        state.down(ShiftLeft);
+        assert_eq!(unheard(state.down(Space)), KeyEventAction::Defer);
+        assert_eq!(unheard(state.up(ShiftLeft)), KeyEventAction::Defer);
+        assert_eq!(
+            unheard(state.up(Space)),
+            KeyEventAction::Replay { forward: true }
+        );
+        assert_eq!(unheard(state.down(KeyA)), Forward);
+        state.up(KeyA);
+        // Rolled over: `a` goes down before Space comes up, without Shift.
+        state.down(ShiftLeft);
+        assert_eq!(unheard(state.down(Space)), KeyEventAction::Defer);
+        assert_eq!(unheard(state.up(ShiftLeft)), KeyEventAction::Defer);
+        assert_eq!(
+            unheard(state.down(KeyA)),
+            KeyEventAction::Replay { forward: true }
+        );
+        assert_eq!(unheard(state.up(Space)), Forward);
+        assert!(!state.active());
+    }
+
+    #[test]
+    fn a_key_with_command_held_starts_the_chord_and_space_ends_it() {
         let mut state = instant(true, InstantModeModifier::Meta);
         state.down(MetaRight);
-        assert_eq!(state.down(Space).0, KeyEventAction::Defer);
-        assert_eq!(state.up(Space).0, KeyEventAction::Defer);
+        assert_eq!(unheard(state.down(Space)), KeyEventAction::Defer);
         let (action, start) = state.down(Minus);
         assert_eq!(action, KeyEventAction::Discard);
         let start = start.unwrap();
@@ -1362,65 +1357,62 @@ mod tests {
         assert_eq!(start.instant, Some(InstantModeModifier::Meta));
         assert_eq!(start.held_modifiers, [Key(MetaRight)]);
         state.processed(&start, true, false);
-        // Push is no longer what the chord lasts for: Command is.
-        assert!(state.active());
-        let (action, key) = state.up(Minus);
-        assert_eq!(action, Consume);
-        assert_eq!(key.unwrap().instant, Some(InstantModeModifier::Meta));
+        assert_eq!(state.up(Minus).0, Consume);
         assert_eq!(state.down(KeyA).0, Consume);
         state.up(KeyA);
-        assert!(state.active());
-        let (action, end) = state.up(MetaRight);
+        // Lifting Command only stops running keys at once; the chord goes on.
+        let (action, lifted) = state.up(MetaRight);
         assert_eq!(action, Forward);
-        assert_eq!(end.unwrap().instant, Some(InstantModeModifier::Meta));
+        state.processed(&lifted.unwrap(), true, false);
+        assert!(state.active());
+        assert_eq!(state.down(KeyW).0, Consume);
+        state.up(KeyW);
+        assert_eq!(state.repeat(Space).0, Consume);
+        let (action, end) = state.up(Space);
+        assert_eq!(action, Consume);
+        assert_eq!(end.unwrap().instant, None);
         assert!(!state.active());
         assert_eq!(unheard(state.down(KeyA)), Forward);
     }
 
     #[test]
-    fn push_still_down_when_the_gesture_is_given_back_reaches_the_app_from_then_on() {
+    fn the_modifier_can_be_lifted_and_pressed_again_before_the_key() {
+        let mut state = instant(true, InstantModeModifier::Meta);
+        state.down(MetaLeft);
+        state.down(Space);
+        assert_eq!(unheard(state.up(MetaLeft)), KeyEventAction::Defer);
+        assert_eq!(unheard(state.down(MetaRight)), KeyEventAction::Defer);
+        let start = state.down(Slash).1.unwrap();
+        assert!(start.activates_chord_mode());
+        assert_eq!(start.held_modifiers, [Key(MetaRight)]);
+    }
+
+    #[test]
+    fn another_modifier_or_a_repeat_gives_the_gesture_back() {
         let mut state = instant(true, InstantModeModifier::Shift);
         state.down(ShiftLeft);
-        assert_eq!(state.down(Space).0, KeyEventAction::Defer);
-        // Shift+Space then Shift+Control: another combination, so Space was a space.
+        assert_eq!(unheard(state.down(Space)), KeyEventAction::Defer);
         assert_eq!(
-            state.down(ControlLeft).0,
+            unheard(state.down(ControlLeft)),
             KeyEventAction::Replay { forward: true }
         );
-        assert_eq!(state.repeat(Space).0, Forward);
-        assert_eq!(state.up(Space).0, Forward);
+        assert_eq!(unheard(state.repeat(Space)), Forward);
+        assert_eq!(unheard(state.up(Space)), Forward);
         state.up(ControlLeft);
         state.up(ShiftLeft);
         // A repeat of a key held from before decides against the chord as well.
         state.down(ShiftLeft);
         state.down(KeyI);
-        assert_eq!(state.down(Space).0, KeyEventAction::Defer);
+        assert_eq!(unheard(state.down(Space)), KeyEventAction::Defer);
         assert_eq!(
-            state.repeat(KeyI).0,
+            unheard(state.repeat(KeyI)),
             KeyEventAction::Replay { forward: true }
         );
         assert!(!state.active());
     }
 
     #[test]
-    fn either_side_of_the_modifier_keeps_the_gesture_until_both_are_up() {
-        let mut state = instant(true, InstantModeModifier::Meta);
-        state.down(MetaLeft);
-        state.down(MetaRight);
-        assert_eq!(state.down(Space).0, KeyEventAction::Defer);
-        assert_eq!(unheard(state.up(MetaLeft)), Forward);
-        let start = state.down(Slash).1.unwrap();
-        assert!(start.activates_chord_mode());
-        state.processed(&start, true, false);
-        state.down(MetaLeft);
-        state.up(MetaRight);
-        assert!(state.active());
-        state.up(MetaLeft);
-        assert!(!state.active());
-    }
-
-    #[test]
-    fn without_waiting_for_a_key_push_starts_the_chord_and_its_release_does_not_end_it() {
+    fn without_waiting_for_a_key_push_starts_the_chord_and_ends_it() {
         let mut state = instant(false, InstantModeModifier::Meta);
         state.down(MetaLeft);
         let (action, start) = state.down(Space);
@@ -1429,13 +1421,12 @@ mod tests {
         assert!(start.activates_chord_mode());
         assert_eq!(start.instant, Some(InstantModeModifier::Meta));
         state.processed(&start, true, false);
-        let (action, release) = state.up(Space);
-        assert_eq!(action, Consume);
-        state.processed(&release.unwrap(), true, false);
+        let (_, lifted) = state.up(MetaLeft);
+        state.processed(&lifted.unwrap(), true, false);
         assert!(state.active());
         assert_eq!(state.down(Minus).0, Consume);
         state.up(Minus);
-        state.up(MetaLeft);
+        state.up(Space);
         assert!(!state.active());
     }
 
@@ -1461,17 +1452,17 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_modifier_release_gives_push_back_with_the_event_that_shows_it() {
+    fn a_lost_modifier_release_still_needs_the_next_key_to_decide() {
         let mut state = instant(true, InstantModeModifier::Meta);
         state.down(MetaLeft);
-        assert_eq!(state.down(Space).0, KeyEventAction::Defer);
-        state.up(Space);
-        // Command's release never arrived; the next key shows it up.
+        assert_eq!(unheard(state.down(Space)), KeyEventAction::Defer);
+        // Command's release never arrived; the next key shows it up, without Command.
         let released = state.release_unseen_modifiers(up_except(&[]), Some(Key(KeyA)));
         assert_eq!(released.keys, [Key(MetaLeft)]);
         assert_eq!(
             unheard(state.down(KeyA)),
             KeyEventAction::Replay { forward: true }
         );
+        assert_eq!(unheard(state.up(Space)), Forward);
     }
 }

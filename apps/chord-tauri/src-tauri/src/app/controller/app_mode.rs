@@ -63,17 +63,8 @@ impl AppController {
                     }
                 } else {
                     let handled = chord_mode_manager.handle_key_event(key_event);
-                    // Releasing the key the chord lasts for ends capture even when a
-                    // handler or the panel fails: Push, or for a chord started in
-                    // Instant Mode, the last side of its modifier that was down.
-                    let ends = match input.instant {
-                        Some(modifier) => {
-                            matches!(key_event, KeyEvent::Release(key) if modifier.is_key(key))
-                                && !input.held_modifiers.iter().any(|key| modifier.is_key(key))
-                        }
-                        None => *key_event == KeyEvent::Release(activation.push),
-                    };
-                    if ends {
+                    // Push release ends capture even when a handler or the panel fails.
+                    if *key_event == KeyEvent::Release(activation.push) {
                         self.set_idle_mode()?;
                     }
                     handled?;

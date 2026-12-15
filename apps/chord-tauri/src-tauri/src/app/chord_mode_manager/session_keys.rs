@@ -9,7 +9,7 @@ pub(super) struct SessionKeys {
     pub activation: ActivationKeys,
     pub instant_modifier: InstantModeModifier,
     /// The chord was started with the Instant Mode key and Push (see
-    /// `InstantActivation`): it lasts while that key is held, not Push.
+    /// `InstantActivation`), without Leader.
     pub instant_session: bool,
     held: HashSet<Key>,
     carried: HashSet<Key>,

@@ -32,8 +32,8 @@ pub struct CapturedKeyEvent {
     /// A timed physical Caps tap can finish before the gesture starts.
     pub(crate) caps_lock_before_leader: Option<bool>,
     pub(crate) activates: bool,
-    /// The chord this event starts or belongs to was started with the Instant Mode key
-    /// and Push (see `InstantActivation`): it lasts while that key is held.
+    /// This event starts a chord with the Instant Mode key and Push (see
+    /// `InstantActivation`), from that key.
     pub(crate) instant: Option<crate::models::InstantModeModifier>,
     /// Identifies the gesture even if the controller is several gestures behind.
     pub(crate) gesture: u64,

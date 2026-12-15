@@ -65,17 +65,18 @@ impl InstantModeModifier {
 }
 
 /// Starting a chord with the Instant Mode key and Push alone, as Command+Space: the chord
-/// is in Instant Mode from its first key and lasts while the Instant Mode key is held.
-/// The thumbs hold the two keys and the other fingers are free for the chord.
+/// is in Instant Mode from its first key and, like any chord, ends when Push comes up.
+/// The thumbs hold the two keys and the other fingers are free for the chord; lifting
+/// the Instant Mode key with Push still down buffers keys as usual.
 #[typeshare]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstantActivation {
     pub enabled: bool,
-    /// Push alone is held back, and the chord starts only when another key follows it
-    /// with the Instant Mode key still held. Releasing the Instant Mode key first gives
-    /// the focused app the shortcut as it was typed: Command+Space still opens
-    /// Spotlight, and Shift+Space still types a space.
+    /// Push is held back, and the chord starts only when another key follows it with
+    /// the Instant Mode key held. Releasing Push first, or pressing a key without the
+    /// Instant Mode key, gives the focused app the keys as they were typed:
+    /// Command+Space still opens Spotlight, and Shift+Space still types a space.
     pub require_key: bool,
 }
 

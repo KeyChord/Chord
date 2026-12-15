@@ -805,16 +805,15 @@ fn instant_keyboard(require_key: bool, modifier: InstantModeModifier) -> Physica
 }
 
 #[test]
-fn command_space_then_a_prefix_runs_each_key_until_command_is_released() {
+fn command_space_then_a_prefix_runs_each_key_until_space_is_released() {
     use KeyEvent::{Press, Release};
     let controller = Controller::default();
     let manager = &controller.handle.0;
     let mut physical = instant_keyboard(true, InstantModeModifier::Meta);
     let mut send = |event| controller.capture(&mut physical, event, false);
-    // Right thumb on Command, left thumb on Space; Space can come up at once.
+    // Right thumb on Command, left thumb on Space.
     send(Press(Key(MetaRight)));
     assert_eq!(send(Press(Key(Space))), KeyEventAction::Defer);
-    assert_eq!(send(Release(Key(Space))), KeyEventAction::Defer);
     assert_eq!(controller.app_mode(), AppMode::Idle);
     assert_eq!(send(Press(Key(Minus))), KeyEventAction::Discard);
     assert_eq!(controller.app_mode(), AppMode::Chord);
@@ -825,13 +824,48 @@ fn command_space_then_a_prefix_runs_each_key_until_command_is_released() {
         assert_eq!(send(Press(Key(key))), KeyEventAction::Consume);
         send(Release(Key(key)));
     }
+    // Lifting Command buffers keys; pressing it again runs them once.
+    send(Release(Key(MetaRight)));
     assert_eq!(controller.app_mode(), AppMode::Chord);
-    assert_eq!(send(Release(Key(MetaRight))), KeyEventAction::Forward);
+    assert_eq!(input(manager).instant_mode, Some(false));
+    send(Press(Key(KeyC)));
+    send(Release(Key(KeyC)));
+    send(Press(Key(KeyD)));
+    send(Release(Key(KeyD)));
+    send(Press(Key(MetaRight)));
+    send(Release(Key(MetaRight)));
+    assert_eq!(send(Release(Key(Space))), KeyEventAction::Consume);
     assert_eq!(controller.app_mode(), AppMode::Idle);
-    assert_eq!(ran(manager), ["-a", "-b", "-a"]);
+    assert_eq!(ran(manager), ["-a", "-b", "-a", "-cd"]);
     // The next Command+key is an ordinary shortcut again.
     assert_eq!(send(Press(Key(MetaRight))), KeyEventAction::Forward);
     assert_eq!(send(Press(Key(KeyC))), KeyEventAction::Forward);
+}
+
+#[test]
+fn without_waiting_a_multikey_prefix_is_typed_with_command_lifted() {
+    use KeyEvent::{Press, Release};
+    let controller = Controller::default();
+    let manager = &controller.handle.0;
+    let mut physical = instant_keyboard(false, InstantModeModifier::Meta);
+    let mut send = |event| controller.capture(&mut physical, event, false);
+    send(Press(Key(MetaLeft)));
+    assert_eq!(send(Press(Key(Space))), KeyEventAction::Consume);
+    assert_eq!(controller.app_mode(), AppMode::Chord);
+    send(Release(Key(MetaLeft)));
+    for key in [Minus, KeyW] {
+        send(Press(Key(key)));
+        send(Release(Key(key)));
+    }
+    send(Press(Key(MetaLeft)));
+    assert_eq!(input(manager).input, keys("-w"));
+    assert_eq!(input(manager).instant_mode, Some(true));
+    send(Press(Key(KeyA)));
+    send(Release(Key(KeyA)));
+    send(Release(Key(MetaLeft)));
+    send(Release(Key(Space)));
+    assert_eq!(controller.app_mode(), AppMode::Idle);
+    assert_eq!(ran(manager), ["-wa"]);
 }
 
 #[test]
@@ -841,14 +875,14 @@ fn shift_space_types_a_space_unless_a_shifted_key_follows() {
     let manager = &controller.handle.0;
     let mut physical = instant_keyboard(true, InstantModeModifier::Shift);
     let mut send = |event| controller.capture(&mut physical, event, false);
-    // "I am": Shift comes up before the next letter, so the space is typed.
+    // "I am": the space is typed as Space comes up.
     send(Press(Key(ShiftLeft)));
     assert_eq!(send(Press(Key(KeyI))), KeyEventAction::Forward);
     send(Release(Key(KeyI)));
     assert_eq!(send(Press(Key(Space))), KeyEventAction::Defer);
-    assert_eq!(send(Release(Key(Space))), KeyEventAction::Defer);
+    assert_eq!(send(Release(Key(ShiftLeft))), KeyEventAction::Defer);
     assert_eq!(
-        send(Release(Key(ShiftLeft))),
+        send(Release(Key(Space))),
         KeyEventAction::Replay { forward: true }
     );
     assert_eq!(send(Press(Key(KeyA))), KeyEventAction::Forward);
@@ -858,32 +892,12 @@ fn shift_space_types_a_space_unless_a_shifted_key_follows() {
     send(Press(Key(ShiftRight)));
     send(Press(Key(Space)));
     send(Press(Key(Minus)));
-    send(Release(Key(Space)));
     send(Release(Key(Minus)));
     send(Press(Key(Slash)));
     send(Release(Key(Slash)));
     send(Release(Key(ShiftRight)));
-    assert_eq!(controller.app_mode(), AppMode::Idle);
-    assert_eq!(ran(manager), ["-/"]);
-}
-
-#[test]
-fn without_waiting_command_space_starts_at_once_and_space_release_runs_nothing() {
-    use KeyEvent::{Press, Release};
-    let controller = Controller::default();
-    let manager = &controller.handle.0;
-    let mut physical = instant_keyboard(false, InstantModeModifier::Meta);
-    let mut send = |event| controller.capture(&mut physical, event, false);
-    send(Press(Key(MetaLeft)));
-    assert_eq!(send(Press(Key(Space))), KeyEventAction::Consume);
     assert_eq!(controller.app_mode(), AppMode::Chord);
     send(Release(Key(Space)));
-    assert_eq!(controller.app_mode(), AppMode::Chord);
-    send(Press(Key(Semicolon)));
-    send(Press(Key(KeyW)));
-    send(Release(Key(KeyW)));
-    send(Release(Key(Semicolon)));
-    send(Release(Key(MetaLeft)));
     assert_eq!(controller.app_mode(), AppMode::Idle);
-    assert_eq!(ran(manager), [";w"]);
+    assert_eq!(ran(manager), ["-/"]);
 }

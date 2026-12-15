@@ -238,8 +238,9 @@ function InstantActivationRows({ activation }: { activation: ActivationKeys }) {
             Start in Instant Mode with {shortcut}
           </Label>
           <p id="instant-activation-description" className="preference-description">
-            Hold {key} and press {push}, then type a global prefix such as -. Every key you press
-            while {key} is held runs at once. Releasing {key} ends the chord.
+            Hold {key} and {push}, then type a global prefix such as -. Every key you press while{" "}
+            {key} is held runs at once. Lift {key} to type more keys, as in Instant Mode; releasing{" "}
+            {push} ends the chord.
           </p>
           {save.isError && (
             <p role="alert" className="text-xs text-destructive">
@@ -263,8 +264,8 @@ function InstantActivationRows({ activation }: { activation: ActivationKeys }) {
               Wait for a key
             </Label>
             <p id="instant-activation-require-key-description" className="preference-description">
-              Start only when you press another key with {key} still held. Release {key} first and
-              the focused app gets {shortcut} as usual
+              Start only when you press another key with {key} held. Release {push} first and the
+              focused app gets {shortcut} as usual
               {spotlight ? ", so Spotlight still opens" : ""}.
             </p>
           </div>
