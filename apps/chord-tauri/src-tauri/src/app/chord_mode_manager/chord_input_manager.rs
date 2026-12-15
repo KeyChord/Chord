@@ -195,7 +195,8 @@ impl ChordInputManager {
         let instant_modifier = keys.instant_modifier;
         let first_instant_modifier = !keys.chord_keys().any(|key| instant_modifier.is_key(key));
         let event = keys.chord_event(key_event);
-        let fn_held = keys.chord_keys().any(|key| key.0 == KeyMappingCode::Fn);
+        let held: Vec<Key> = keys.chord_keys().copied().collect();
+        let fn_held = held.iter().any(|key| key.0 == KeyMappingCode::Fn);
         drop(sequence);
         let fresh_press = !event.repeat;
         let press_triggers = [ChordEventTrigger::Keydown, ChordEventTrigger::Keypress];
@@ -230,6 +231,7 @@ impl ChordInputManager {
                 &mut state,
                 key_event,
                 &event,
+                &held,
                 instant_modifier,
                 first_instant_modifier,
             )

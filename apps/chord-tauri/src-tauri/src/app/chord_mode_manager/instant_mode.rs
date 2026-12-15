@@ -13,25 +13,27 @@ pub(super) enum InstantInput {
 }
 
 /// Global-prefix handling shared by the native input entry point and portable tests.
-/// `first_press` says no key of `modifier` was held before this event.
+/// `held` is what the chord sees held after this event, and `first_press` says no key
+/// of `modifier` was held before it.
 pub(super) fn handle_instant_key_event(
     state: &mut ChordInputState,
     key_event: &KeyEvent,
     event: &ChordKeyboardEvent,
+    held: &[Key],
     modifier: InstantModeModifier,
     first_press: bool,
 ) -> InstantInput {
     use keycode::KeyMappingCode::*;
     match key_event {
         KeyEvent::Release(key) if modifier.is_key(key) && state.instant_mode.is_some() => {
-            if !modifier.is_held(event) {
+            if !modifier.is_held(held) {
                 state.instant_mode = Some(false);
             }
             return InstantInput::Changed;
         }
         _ => {}
     }
-    if event.repeat || modifier.others_held(event) {
+    if event.repeat || modifier.others_held(held) {
         return InstantInput::Pass;
     }
     match key_event {
@@ -53,7 +55,7 @@ pub(super) fn handle_instant_key_event(
                 return InstantInput::Changed;
             }
         }
-        KeyEvent::Press(key) if modifier.is_held(event) && !Key::modifiers().contains(key) => {
+        KeyEvent::Press(key) if modifier.is_held(held) && !Key::modifiers().contains(key) => {
             // These remain Chord's completion, cancellation and editing controls.
             if matches!(key.0, Escape | Backspace | Tab) {
                 return InstantInput::Pass;
@@ -137,13 +139,16 @@ mod tests {
                     false
                 }
             };
-            let keyboard = ChordKeyboardEvent::new(
+            let held = self.held.iter().copied().collect::<Vec<_>>();
+            let keyboard = ChordKeyboardEvent::new(&event, &held, repeat);
+            let result = handle_instant_key_event(
+                &mut self.state,
                 &event,
-                &self.held.iter().copied().collect::<Vec<_>>(),
-                repeat,
+                &keyboard,
+                &held,
+                modifier,
+                !was_held,
             );
-            let result =
-                handle_instant_key_event(&mut self.state, &event, &keyboard, modifier, !was_held);
             if let InstantInput::Execute { input, .. } = &result {
                 self.runs.push(input.clone());
             }
@@ -329,7 +334,10 @@ mod tests {
     fn every_modifier_locks_a_prefix_and_runs_held_and_buffered_keys() {
         use InstantModeModifier::*;
         for modifier in [Meta, Shift, Alt, Control] {
-            let [left, right] = modifier.keys().map(|key| key.0);
+            let [left, right] = modifier.keys() else {
+                unreachable!("{modifier:?} has both sides")
+            };
+            let (left, right) = (left.0, right.0);
             let mut input = Input::with("-w", modifier);
             assert_eq!(input.press(left), InstantInput::Changed);
             input.locked("-w", true);
@@ -359,6 +367,35 @@ mod tests {
         assert_eq!(input.press(KeyA), InstantInput::Pass);
         assert_eq!(input.state.instant_mode, None);
         assert!(input.runs.is_empty());
+    }
+
+    #[test]
+    fn right_command_alone_is_the_instant_mode_key_and_left_command_a_shortcut() {
+        let mut input = Input::with("-w", InstantModeModifier::MetaRight);
+        // Left Command is another combination: it locks nothing and runs nothing.
+        assert_eq!(input.press(MetaLeft), InstantInput::Pass);
+        assert_eq!(input.press(KeyA), InstantInput::Pass);
+        input.release(KeyA);
+        input.release(MetaLeft);
+        assert_eq!(input.state.instant_mode, None);
+        assert_eq!(input.press(MetaRight), InstantInput::Changed);
+        input.locked("-w", true);
+        input.press(KeyB);
+        input.release(KeyB);
+        // Left Command with Right Command held is a shortcut too.
+        input.press(MetaLeft);
+        assert_eq!(input.press(KeyC), InstantInput::Pass);
+        input.release(KeyC);
+        input.release(MetaLeft);
+        assert_eq!(input.release(MetaRight), InstantInput::Changed);
+        input.locked("-w", false);
+        assert_eq!(input.runs, [keys("-wb")]);
+
+        // Before a prefix, Left Command doesn't lock the prefix key either.
+        let mut input = Input::with("", InstantModeModifier::MetaRight);
+        input.press(MetaLeft);
+        assert_eq!(input.press(Minus), InstantInput::Pass);
+        assert_eq!(input.state.instant_mode, None);
     }
 
     #[test]

@@ -1,1 +1,1 @@
-export { defaultInstantModeModifier, INSTANT_MODE_MODIFIERS, instantModeModifierLabel, instantModeModifierName } from '#instant-mode-modifier';
+export { defaultInstantModeModifier, INSTANT_MODE_MODIFIERS, instantModeModifierCodes, instantModeModifierLabel, instantModeModifierName, modifierFamilyName } from '#instant-mode-modifier';

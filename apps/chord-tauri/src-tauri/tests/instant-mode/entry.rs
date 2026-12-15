@@ -381,7 +381,10 @@ fn keyboard_entry_defaults_to_the_platform_key_and_follows_the_chosen_one() {
     );
     use InstantModeModifier::*;
     for modifier in [Meta, Shift, Alt, Control] {
-        let [left, right] = modifier.keys().map(|key| key.0);
+        let [left, right] = modifier.keys() else {
+            unreachable!("{modifier:?} has both sides")
+        };
+        let (left, right) = (left.0, right.0);
         let manager = manager_with(modifier);
         text(&manager, "-w");
         press(&manager, left);

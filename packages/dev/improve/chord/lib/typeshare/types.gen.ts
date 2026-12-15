@@ -35,29 +35,40 @@ export interface CapsActivation {
 
 /**
  * The modifier held for Instant Mode: with a global prefix locked, each key pressed
- * while it is held runs the prefix and that key at once. Chosen in Settings.
+ * while it is held runs the prefix and that key at once. Chosen in Settings. Either
+ * side of a modifier, or only one: the other side then stays an ordinary modifier, so
+ * Left Command+Space still opens Spotlight while Right Command+Space starts a chord.
  */
 export enum InstantModeModifier {
-	/** Command on macOS, Super or the Windows key elsewhere. */
+	/** Command on macOS, Super or the Windows key elsewhere, either side. */
 	Meta = "meta",
+	MetaLeft = "meta-left",
+	MetaRight = "meta-right",
 	Shift = "shift",
+	ShiftLeft = "shift-left",
+	ShiftRight = "shift-right",
 	/** Option on macOS. */
 	Alt = "alt",
+	AltLeft = "alt-left",
+	AltRight = "alt-right",
 	Control = "control",
+	ControlLeft = "control-left",
+	ControlRight = "control-right",
 }
 
 /**
  * Starting a chord with the Instant Mode key and Push alone, as Command+Space: the chord
- * is in Instant Mode from its first key and lasts while the Instant Mode key is held.
- * The thumbs hold the two keys and the other fingers are free for the chord.
+ * is in Instant Mode from its first key and, like any chord, ends when Push comes up.
+ * The thumbs hold the two keys and the other fingers are free for the chord; lifting
+ * the Instant Mode key with Push still down buffers keys as usual.
  */
 export interface InstantActivation {
 	enabled: boolean;
 	/**
-	 * Push alone is held back, and the chord starts only when another key follows it
-	 * with the Instant Mode key still held. Releasing the Instant Mode key first gives
-	 * the focused app the shortcut as it was typed: Command+Space still opens
-	 * Spotlight, and Shift+Space still types a space.
+	 * Push is held back, and the chord starts only when another key follows it with
+	 * the Instant Mode key held. Releasing Push first, or pressing a key without the
+	 * Instant Mode key, gives the focused app the keys as they were typed:
+	 * Command+Space still opens Spotlight, and Shift+Space still types a space.
 	 */
 	requireKey: boolean;
 }

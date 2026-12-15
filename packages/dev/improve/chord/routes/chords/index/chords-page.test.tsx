@@ -405,11 +405,11 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
     const local = renderToString(<ChordsPageContent {...props} chordInputData={{ ...props.chordInputData!, instantMode: undefined }} />);
     expect(local).not.toContain("Instant Mode");
     expect(local).not.toContain("Press Shift to run buffered keys");
-    // The panel names the key chosen in Settings, and Command when none reached it.
+    // The panel names the key chosen in Settings, and Right Command when none reached it.
     const option = renderToString(<ChordsPageContent {...props} instantModeModifier={InstantModeModifier.Alt} />);
     expect(option).toContain("Release Option to type a multikey chord");
     const unset = renderToString(<ChordsPageContent {...props} instantModeModifier={undefined} />);
-    expect(unset).toContain("Release Command to type a multikey chord");
+    expect(unset).toContain("Release Right Command to type a multikey chord");
   });
 }
 

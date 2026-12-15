@@ -14,12 +14,12 @@ import { Switch } from "@chord/dev.improve.chord.components.ui.switch";
 import { desktopPlatform, useSettingsState } from "@chord/dev.improve.chord.lib.state";
 import {
   INSTANT_MODE_MODIFIERS,
+  instantModeModifierCodes,
   instantModeModifierLabel,
   instantModeModifierName,
 } from "@chord/dev.improve.chord.lib.state/instant-mode-modifier";
 import {
   CapsActivationMode,
-  InstantModeModifier as InstantModeModifiers,
   type CapsActivation,
   type InstantActivation,
   type InstantModeModifier,
@@ -193,7 +193,7 @@ function InstantModeKeyRow({ activation }: { activation: ActivationKeys }) {
               type several keys, then press it again to run them.
             </>
           ) : (
-            "Both sides of this modifier start chords. Choose another modifier to use Instant Mode."
+            "Activation already uses this key. Choose another key to use Instant Mode."
           )}
         </p>
       </div>
@@ -228,7 +228,12 @@ function InstantActivationRows({ activation }: { activation: ActivationKeys }) {
   const key = instantModeModifierName(modifier);
   const push = activationKeyName(activation.push);
   const shortcut = `${key} + ${push}`;
-  const spotlight = modifier === InstantModeModifiers.Meta && activation.push === "Space";
+  const codes = instantModeModifierCodes(modifier);
+  const spotlight = codes[0]!.startsWith("Meta") && activation.push === "Space";
+  // A one-sided key leaves the other side to the focused app.
+  const otherSide =
+    codes.length === 1 &&
+    activationKeyName(codes[0]!.replace(/(Left|Right)$/, (side) => (side === "Left" ? "Right" : "Left")));
 
   return (
     <>
@@ -241,6 +246,7 @@ function InstantActivationRows({ activation }: { activation: ActivationKeys }) {
             Hold {key} and {push}, then type a global prefix such as -. Every key you press while{" "}
             {key} is held runs at once. Lift {key} to type more keys, as in Instant Mode; releasing{" "}
             {push} ends the chord.
+            {otherSide && ` ${otherSide} + ${push} reaches the focused app as usual.`}
           </p>
           {save.isError && (
             <p role="alert" className="text-xs text-destructive">

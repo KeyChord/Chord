@@ -56,14 +56,24 @@ function render(
   ).replaceAll("<!-- -->", "");
 }
 
-test("the Instant Mode key can be any modifier and shows the saved one", () => {
+test("the Instant Mode key can be any modifier or one side of it and shows the saved one", () => {
   const html = render(InstantModeModifier.Shift);
   expect(html).toContain("Instant Mode key");
-  for (const label of ["⌘ Command", "⇧ Shift", "⌥ Option", "⌃ Control"]) {
+  for (const label of [
+    "⌘ Right Command",
+    "⌘ Left Command",
+    "⌘ Command (either side)",
+    "⇧ Shift (either side)",
+    "⌥ Right Option",
+    "⌃ Left Control",
+  ]) {
     expect(html).toContain(`>${label}</option>`);
   }
   expect(html).toContain('value="shift" selected=""');
   expect(render(InstantModeModifier.Meta)).toContain('value="meta" selected=""');
+  const right = render(InstantModeModifier.MetaRight);
+  expect(right).toContain('value="meta-right" selected=""');
+  expect(right).toContain("hold Right Command and every key you press runs at once");
 });
 
 test("the typing sounds switch reflects the saved preference", () => {
@@ -194,7 +204,18 @@ test("Instant Mode names the available side when activation uses its modifier", 
       push: "ShiftRight",
     },
   });
-  expect(both).toContain("Choose another modifier to use Instant Mode");
+  expect(both).toContain("Choose another key to use Instant Mode");
+  // A one-sided key is either free or taken.
+  expect(
+    render(InstantModeModifier.MetaRight, {
+      activationKeys: { leader: "MetaLeft", push: "KeyJ" },
+    }),
+  ).toContain("hold Right Command");
+  expect(
+    render(InstantModeModifier.MetaRight, {
+      activationKeys: { leader: "MetaRight", push: "KeyJ" },
+    }),
+  ).toContain("Choose another key to use Instant Mode");
 });
 
 test("a chord can start in Instant Mode with the Instant Mode key and Push", () => {
@@ -221,6 +242,15 @@ test("a chord can start in Instant Mode with the Instant Mode key and Push", () 
   expect(switchMarkup(shift, "Wait for a key")).toContain('role="switch"');
   expect(switchMarkup(shift, "Wait for a key")).not.toContain(' checked=""');
   expect(shift).not.toContain("Spotlight");
+
+  // Right Command leaves Left Command + Space to Spotlight.
+  const right = render(InstantModeModifier.MetaRight, {
+    instantActivation: { enabled: true, requireKey: true },
+  });
+  expect(right).toContain("Start in Instant Mode with Right Command + Space");
+  expect(right).toContain("Left Command + Space reaches the focused app as usual.");
+  expect(right).toContain("gets Right Command + Space as usual, so Spotlight still opens.");
+  expect(off).not.toContain("reaches the focused app as usual");
 
   // Push has to be a key of its own.
   for (const activationKeys of [

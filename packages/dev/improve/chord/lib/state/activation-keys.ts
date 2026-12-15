@@ -1,6 +1,6 @@
-import { InstantModeModifier, type ActivationKeys } from "@chord/dev.improve.chord.lib.typeshare";
+import type { ActivationKeys, InstantModeModifier } from "@chord/dev.improve.chord.lib.typeshare";
 import { desktopPlatform } from "#desktop-platform";
-import { instantModeModifierName } from "#instant-mode-modifier";
+import { instantModeModifierCodes, instantModeModifierName, modifierFamilyName } from "#instant-mode-modifier";
 
 export type { ActivationKeys } from "@chord/dev.improve.chord.lib.typeshare";
 export const DEFAULT_ACTIVATION_KEYS: ActivationKeys = { leader: "CapsLock", push: "Space" };
@@ -93,19 +93,11 @@ const names: Record<string, string> = {
   ArrowDown: "Down Arrow",
 };
 
-const modifierCodes = {
-  Shift: InstantModeModifier.Shift,
-  Control: InstantModeModifier.Control,
-  Alt: InstantModeModifier.Alt,
-  Meta: InstantModeModifier.Meta,
-} as const;
-
 /** The keycap name for a physical KeyboardEvent.code, including the side of a modifier. */
 export function activationKeyName(code: string): string {
   const modifier = /^(Shift|Control|Alt|Meta)(Left|Right)$/.exec(code);
   if (modifier) {
-    const kind = modifierCodes[modifier[1] as keyof typeof modifierCodes];
-    return modifier[2] + " " + instantModeModifierName(kind);
+    return modifier[2] + " " + modifierFamilyName(modifier[1] as "Shift" | "Control" | "Alt" | "Meta");
   }
   return names[code] ?? code.replace(/^(Key|Digit)/, "").replace(/^Numpad(\d)$/, "Numpad $1");
 }
@@ -128,25 +120,25 @@ export function activationKeysLabel({ leader, push }: ActivationKeys): string {
 
 /**
  * Whether a chord can start in Instant Mode with this modifier and Push: Push has to be a
- * key of its own, not Caps Lock, whose presses are toggles, nor a side of the modifier.
+ * key of its own, not Caps Lock, whose presses are toggles, nor a key of the modifier.
  */
 export function canStartInInstantMode(
   modifier: InstantModeModifier,
   keys: ActivationKeys,
 ): boolean {
-  const code = modifier[0]!.toUpperCase() + modifier.slice(1);
-  return keys.push !== "CapsLock" && !keys.push.startsWith(code);
+  return keys.push !== "CapsLock" && !instantModeModifierCodes(modifier).includes(keys.push);
 }
 
-/** Activation consumes the selected side, so only the other side can trigger Instant Mode. */
+/**
+ * Activation consumes the keys it uses, so only the Instant Mode key's other keys can
+ * trigger Instant Mode: undefined when none are left.
+ */
 export function availableInstantModeKey(
   modifier: InstantModeModifier,
   keys: ActivationKeys,
 ): string | undefined {
-  const code = modifier[0]!.toUpperCase() + modifier.slice(1);
-  const available = [code + "Left", code + "Right"].filter(
-    (key) => key !== keys.push && key !== keys.leader,
-  );
-  if (available.length === 2) return instantModeModifierName(modifier);
+  const codes = instantModeModifierCodes(modifier);
+  const available = codes.filter((key) => key !== keys.push && key !== keys.leader);
+  if (available.length === codes.length) return instantModeModifierName(modifier);
   return available[0] && activationKeyName(available[0]);
 }

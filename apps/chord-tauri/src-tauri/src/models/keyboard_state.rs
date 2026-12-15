@@ -313,7 +313,8 @@ impl PhysicalKeyboard {
         }
     }
 
-    /// Of the modifiers, only `modifier` is held, on either side or both.
+    /// Of the modifiers, only the keys of `modifier` are held: its one side, or for an
+    /// either-side key, either side or both.
     fn holds_only(&self, modifier: InstantModeModifier) -> bool {
         Key::MODIFIERS
             .iter()
@@ -1342,6 +1343,24 @@ mod tests {
         );
         assert_eq!(unheard(state.up(Space)), Forward);
         assert!(!state.active());
+    }
+
+    #[test]
+    fn only_right_command_starts_a_chord_when_it_is_the_instant_mode_key() {
+        let mut state = instant(false, InstantModeModifier::MetaRight);
+        // Left Command+Space is Spotlight's, untouched.
+        assert_eq!(unheard(state.down(MetaLeft)), Forward);
+        assert_eq!(unheard(state.down(Space)), Forward);
+        assert_eq!(unheard(state.up(Space)), Forward);
+        // So is Space with both sides down: Left Command makes it another combination.
+        state.down(MetaRight);
+        assert_eq!(unheard(state.down(Space)), Forward);
+        state.up(Space);
+        state.up(MetaLeft);
+        let (_, start) = state.down(Space);
+        let start = start.unwrap();
+        assert!(start.activates_chord_mode());
+        assert_eq!(start.instant, Some(InstantModeModifier::MetaRight));
     }
 
     #[test]

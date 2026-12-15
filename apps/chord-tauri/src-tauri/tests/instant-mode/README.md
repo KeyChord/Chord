@@ -11,10 +11,12 @@ the key already held when Chord mode begins. Key autorepeat does not repeat inpu
 actions.
 
 The Instant Mode key is chosen under Settings → General → Keyboard Shortcuts and
-stored as `instantModeModifier` (`meta`, `shift`, `alt` or `control`). It defaults to
-Command on macOS and Ctrl elsewhere (Windows reserves Win+L). Chord reads it when
-Chord mode begins. Holding any other modifier with it is another combination and
-runs nothing. Unless Shift is the Instant Mode key, Shift keeps its block behavior
+stored as `instantModeModifier`: a modifier on either side (`meta`, `shift`, `alt`,
+`control`) or one side of it (`meta-right`, `shift-left`, ...). It defaults to Right
+Command on macOS and Right Ctrl elsewhere (Windows reserves Win+L), so the left side
+keeps its ordinary shortcuts: Left Command+Space still opens Spotlight. Chord reads it
+when Chord mode begins. Holding any other modifier with it, the other side of a
+one-sided key included, is another combination and runs nothing. Unless Shift is the Instant Mode key, Shift keeps its block behavior
 everywhere, global prefixes included; a Shift block typed while buffering extends
 the retained prefix, and Backspace can remove it again without unlocking. Media-key
 actions leave the held Instant Mode key out of the modifiers they add from the
