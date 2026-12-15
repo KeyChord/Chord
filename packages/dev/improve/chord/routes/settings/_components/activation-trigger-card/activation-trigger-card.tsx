@@ -15,10 +15,13 @@ import { desktopPlatform, useSettingsState } from "@chord/dev.improve.chord.lib.
 import {
   INSTANT_MODE_MODIFIERS,
   instantModeModifierLabel,
+  instantModeModifierName,
 } from "@chord/dev.improve.chord.lib.state/instant-mode-modifier";
 import {
   CapsActivationMode,
+  InstantModeModifier as InstantModeModifiers,
   type CapsActivation,
+  type InstantActivation,
   type InstantModeModifier,
 } from "@chord/dev.improve.chord.lib.typeshare";
 import { ActivationShortcutKeys } from "@chord/dev.improve.chord.routes.settings._components.shortcut-keys";
@@ -28,6 +31,7 @@ import {
   activationKeyName,
   activationKeysLabel,
   availableInstantModeKey,
+  canStartInInstantMode,
   isPrintableActivationKey,
   type ActivationKeys,
 } from "@chord/dev.improve.chord.lib.state/activation-keys";
@@ -104,6 +108,7 @@ export function ActivationTriggerCard() {
         {shown.leader === DEFAULT_ACTIVATION_KEYS.leader &&
           shown.push === DEFAULT_ACTIVATION_KEYS.push && <ControlSpaceRow />}
         <InstantModeKeyRow activation={shown} />
+        <InstantActivationRows activation={shown} />
         <TypingSoundsRow />
         {desktopPlatform === "macos" &&
           (current.leader === "CapsLock" || current.push === "CapsLock") && <VoiceOverWarning />}
@@ -203,6 +208,77 @@ function InstantModeKeyRow({ activation }: { activation: ActivationKeys }) {
         }}
       />
     </div>
+  );
+}
+
+/**
+ * Starting a chord in Instant Mode with the Instant Mode key and Push, as Command + Space.
+ * Only the macOS key tap can hold Push back and give it to the app afterwards.
+ */
+function InstantActivationRows({ activation }: { activation: ActivationKeys }) {
+  const settings = useSettingsState().data;
+  const save = useMutation({
+    mutationFn: ({ enabled, requireKey }: InstantActivation) =>
+      taurpc.setInstantActivation(enabled, requireKey),
+  });
+  if (!settings?.instantActivation || desktopPlatform !== "macos") return null;
+  const modifier = settings.instantModeModifier;
+  if (!canStartInInstantMode(modifier, activation)) return null;
+  const shown = save.isPending ? save.variables : settings.instantActivation;
+  const key = instantModeModifierName(modifier);
+  const push = activationKeyName(activation.push);
+  const shortcut = `${key} + ${push}`;
+  const spotlight = modifier === InstantModeModifiers.Meta && activation.push === "Space";
+
+  return (
+    <>
+      <div className="preference-row">
+        <div className="min-w-0 flex-1">
+          <Label htmlFor="instant-activation" className="preference-label">
+            Start in Instant Mode with {shortcut}
+          </Label>
+          <p id="instant-activation-description" className="preference-description">
+            Hold {key} and press {push}, then type a global prefix such as -. Every key you press
+            while {key} is held runs at once. Releasing {key} ends the chord.
+          </p>
+          {save.isError && (
+            <p role="alert" className="text-xs text-destructive">
+              Couldn’t save the Instant Mode shortcut.
+            </p>
+          )}
+        </div>
+        <Switch
+          id="instant-activation"
+          aria-label={`Start in Instant Mode with ${shortcut}`}
+          aria-describedby="instant-activation-description"
+          checked={shown.enabled}
+          disabled={save.isPending}
+          onCheckedChange={(enabled) => save.mutate({ ...shown, enabled })}
+        />
+      </div>
+      {shown.enabled && (
+        <div className="preference-row">
+          <div className="min-w-0 flex-1">
+            <Label htmlFor="instant-activation-require-key" className="preference-label">
+              Wait for a key
+            </Label>
+            <p id="instant-activation-require-key-description" className="preference-description">
+              Start only when you press another key with {key} still held. Release {key} first and
+              the focused app gets {shortcut} as usual
+              {spotlight ? ", so Spotlight still opens" : ""}.
+            </p>
+          </div>
+          <Switch
+            id="instant-activation-require-key"
+            aria-label="Wait for a key"
+            aria-describedby="instant-activation-require-key-description"
+            checked={shown.requireKey}
+            disabled={save.isPending}
+            onCheckedChange={(requireKey) => save.mutate({ ...shown, requireKey })}
+          />
+        </div>
+      )}
+    </>
   );
 }
 

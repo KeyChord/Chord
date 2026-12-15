@@ -37,6 +37,15 @@ impl AppKeyboard {
             .set_caps_activation(activation);
     }
 
+    /// Only the macOS tap can hold a key back and give it to the app afterwards, which
+    /// `InstantActivation::require_key` needs; elsewhere this stays off.
+    pub fn set_instant_activation(
+        &self,
+        _activation: crate::models::InstantActivation,
+        _modifier: crate::models::InstantModeModifier,
+    ) {
+    }
+
     pub fn set_activation_keys(&self, keys: ActivationKeys) {
         self.keyboard_state.physical().set_activation_keys(keys);
     }

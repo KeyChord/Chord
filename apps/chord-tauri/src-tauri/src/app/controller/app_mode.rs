@@ -1,5 +1,5 @@
 use crate::app::AppHandleExt;
-use crate::models::{ActivationKeys, CapturedKeyEvent, Key, KeyEvent};
+use crate::models::{ActivationKeys, CapturedKeyEvent, InstantModeModifier, Key, KeyEvent};
 use crate::state::{AppModeObservable, AppModeState, Observable};
 use anyhow::Result;
 use atomic_enum::atomic_enum;
@@ -63,8 +63,17 @@ impl AppController {
                     }
                 } else {
                     let handled = chord_mode_manager.handle_key_event(key_event);
-                    // Push release ends capture even when a handler or the panel fails.
-                    if *key_event == KeyEvent::Release(activation.push) {
+                    // Releasing the key the chord lasts for ends capture even when a
+                    // handler or the panel fails: Push, or for a chord started in
+                    // Instant Mode, the last side of its modifier that was down.
+                    let ends = match input.instant {
+                        Some(modifier) => {
+                            matches!(key_event, KeyEvent::Release(key) if modifier.is_key(key))
+                                && !input.held_modifiers.iter().any(|key| modifier.is_key(key))
+                        }
+                        None => *key_event == KeyEvent::Release(activation.push),
+                    };
+                    if ends {
                         self.set_idle_mode()?;
                     }
                     handled?;
@@ -72,11 +81,23 @@ impl AppController {
             }
             AppMode::Idle => {
                 if input.activates_chord_mode() {
-                    self.set_chord_mode(input.activation_keys, &input.held_modifiers)?;
-                    self.handle.app_state().keyboard().on_normal_mode_started(
+                    self.set_chord_mode(
                         input.activation_keys,
-                        input.caps_lock_before_leader,
-                    );
+                        &input.held_modifiers,
+                        input.instant,
+                    )?;
+                    if input.instant.is_none() {
+                        self.handle.app_state().keyboard().on_normal_mode_started(
+                            input.activation_keys,
+                            input.caps_lock_before_leader,
+                        );
+                    } else if *key_event != KeyEvent::Press(input.activation_keys.push) {
+                        // The key that confirmed an Instant Mode start is the chord's first.
+                        self.handle
+                            .app_state()
+                            .chord_mode_manager()
+                            .handle_key_event(key_event)?;
+                    }
                 }
             }
         }
@@ -98,7 +119,12 @@ impl AppController {
 
     /// Enters chord mode. Nothing here may keep it from starting: with no focused window,
     /// a display change or a panel that fails to draw, the activation gesture still starts a chord.
-    fn set_chord_mode(&self, activation: ActivationKeys, held_modifiers: &[Key]) -> Result<()> {
+    fn set_chord_mode(
+        &self,
+        activation: ActivationKeys,
+        held_modifiers: &[Key],
+        instant: Option<InstantModeModifier>,
+    ) -> Result<()> {
         let state = self.handle.app_state();
         if let Err(error) = state.frontmost().refresh_chord_context() {
             log::warn!("Starting the chord without refreshing its context: {error:#}");
@@ -111,9 +137,10 @@ impl AppController {
         state
             .chord_package_manager()
             .start_workers_for_frontmost_app();
-        if let Err(error) = state
-            .chord_mode_manager()
-            .ensure_active(activation, held_modifiers)
+        if let Err(error) =
+            state
+                .chord_mode_manager()
+                .ensure_active(activation, held_modifiers, instant)
         {
             log::error!("Failed to show chord mode: {error:#}");
         }

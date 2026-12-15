@@ -120,6 +120,14 @@ pub enum TapAction {
     /// Forward a `TapEvent::CapsLockChanged` as the event a real Caps Lock toggle
     /// produces, so every app sees exactly what it would without Chord.
     ForwardAsCapsLockKey,
+    /// See `KeyEventAction::Defer`.
+    Defer,
+    /// See `KeyEventAction::Replay`.
+    Replay {
+        forward: bool,
+    },
+    /// See `KeyEventAction::Discard`.
+    Discard,
 }
 
 impl From<KeyEventAction> for TapAction {
@@ -127,6 +135,9 @@ impl From<KeyEventAction> for TapAction {
         match action {
             KeyEventAction::Forward => Self::Forward,
             KeyEventAction::Consume => Self::Consume,
+            KeyEventAction::Defer => Self::Defer,
+            KeyEventAction::Replay { forward } => Self::Replay { forward },
+            KeyEventAction::Discard => Self::Discard,
         }
     }
 }
@@ -151,6 +162,8 @@ struct TapContext {
     previous_flags: Option<u64>,
     /// Nanoseconds per Mach tick, as numerator and denominator.
     timebase: (u32, u32),
+    /// Copies of the events held back (see `TapAction::Defer`), oldest first.
+    deferred: Vec<CFRetained<CGEvent>>,
 }
 
 impl TapContext {
@@ -233,7 +246,7 @@ impl TapContext {
         // and for Space while it has that registered. Counting the ones let through
         // tells it those apart from the ones this tap never received.
         if (kind == CGEventType::KeyDown || kind == CGEventType::KeyUp)
-            && action != TapAction::Consume
+            && matches!(action, TapAction::Forward | TapAction::ForwardAsCapsLockKey)
         {
             match keycode {
                 REMAPPED_KEYCODE => self.health.note_caps_event_forwarded(),
@@ -244,6 +257,26 @@ impl TapContext {
         match action {
             TapAction::Forward => KeyEventAction::Forward,
             TapAction::Consume => KeyEventAction::Consume,
+            TapAction::Defer => {
+                match CGEvent::new_copy(Some(event)) {
+                    Some(copy) => self.deferred.push(copy),
+                    None => log::error!("Could not hold back a key event; it is lost"),
+                }
+                KeyEventAction::Consume
+            }
+            TapAction::Discard => {
+                self.deferred.clear();
+                KeyEventAction::Consume
+            }
+            TapAction::Replay { forward } => {
+                // This event is consumed and posted again after the held ones, as
+                // anything posted here reaches the apps after the event in hand.
+                let this = forward.then(|| CGEvent::new_copy(Some(event))).flatten();
+                for event in self.deferred.drain(..).chain(this) {
+                    post_as_chord(&event);
+                }
+                KeyEventAction::Consume
+            }
             TapAction::ForwardAsCapsLockKey => {
                 // Rewritten in place, so it keeps its position, time and flags.
                 CGEvent::set_integer_value_field(
@@ -294,6 +327,17 @@ impl TapContext {
     }
 }
 
+/// Posts an event a keyboard produced, at the stage the tap took it from, marked as
+/// Chord's own so that the tap lets it pass.
+fn post_as_chord(event: &CGEvent) {
+    CGEvent::set_integer_value_field(
+        Some(event),
+        CGEventField::EventSourceUserData,
+        SYNTHETIC_EVENT_USER_DATA[0],
+    );
+    CGEvent::post(CGEventTapLocation::SessionEventTap, Some(event));
+}
+
 unsafe extern "C-unwind" fn tap_callback(
     _proxy: CGEventTapProxy,
     kind: CGEventType,
@@ -307,8 +351,14 @@ unsafe extern "C-unwind" fn tap_callback(
     };
     // A panic must never unwind into Core Graphics: that would abort the process.
     match catch_unwind(AssertUnwindSafe(|| context.handle(kind, event))) {
-        Ok(KeyEventAction::Consume) => std::ptr::null_mut(),
         Ok(KeyEventAction::Forward) => event.as_ptr(),
+        // `handle` settles every other action itself, consuming the event in hand.
+        Ok(
+            KeyEventAction::Consume
+            | KeyEventAction::Defer
+            | KeyEventAction::Replay { .. }
+            | KeyEventAction::Discard,
+        ) => std::ptr::null_mut(),
         Err(_) => {
             log::error!("Keyboard event tap callback panicked; forwarding the event");
             event.as_ptr()
@@ -595,6 +645,7 @@ fn run_tap(
         disabled_notifications: 0,
         previous_flags: None,
         timebase: (timebase.numer.max(1), timebase.denom.max(1)),
+        deferred: Vec::new(),
     });
     let events_of_interest = (1u64 << CGEventType::KeyDown.0)
         | (1u64 << CGEventType::KeyUp.0)

@@ -46,6 +46,22 @@ export enum InstantModeModifier {
 	Control = "control",
 }
 
+/**
+ * Starting a chord with the Instant Mode key and Push alone, as Command+Space: the chord
+ * is in Instant Mode from its first key and lasts while the Instant Mode key is held.
+ * The thumbs hold the two keys and the other fingers are free for the chord.
+ */
+export interface InstantActivation {
+	enabled: boolean;
+	/**
+	 * Push alone is held back, and the chord starts only when another key follows it
+	 * with the Instant Mode key still held. Releasing the Instant Mode key first gives
+	 * the focused app the shortcut as it was typed: Command+Space still opens
+	 * Spotlight, and Shift+Space still types a space.
+	 */
+	requireKey: boolean;
+}
+
 export interface AppSettingsState {
 	bundleIdsNeedingRelaunch: string[];
 	cliCommand: string;
@@ -63,6 +79,8 @@ export interface AppSettingsState {
 	capsActivation: CapsActivation;
 	/** Held after a global prefix to run each key pressed with it at once. */
 	instantModeModifier: InstantModeModifier;
+	/** Starting a chord in Instant Mode with the Instant Mode key and Push. */
+	instantActivation: InstantActivation;
 	/** Offer beta releases as updates as well as stable ones. */
 	betaUpdatesEnabled: boolean;
 }

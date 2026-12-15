@@ -122,11 +122,21 @@ impl ChordModeManager {
             .configure_meta_commands(hints, halt_loop_template)
     }
 
-    pub fn ensure_active(&self, activation: ActivationKeys, held_modifiers: &[Key]) -> Result<()> {
+    /// `instant`: the Instant Mode key that started the chord with Push, if it did.
+    pub fn ensure_active(
+        &self,
+        activation: ActivationKeys,
+        held_modifiers: &[Key],
+        instant: Option<crate::models::InstantModeModifier>,
+    ) -> Result<()> {
         log::debug!("Activating Chord Mode");
         let settings = self.handle.app_state().settings();
-        self.input_manager
-            .begin(activation, held_modifiers, settings.instant_mode_modifier());
+        self.input_manager.begin(
+            activation,
+            held_modifiers,
+            instant.unwrap_or_else(|| settings.instant_mode_modifier()),
+            instant.is_some(),
+        );
         let is_hint_panel_hidden = settings.is_hint_panel_hidden_by_default();
         // The panel only shows the chord. Whatever goes wrong with it, and however long
         // it takes to draw, Chord Mode is active and takes the next key.

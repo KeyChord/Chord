@@ -147,7 +147,7 @@ fn shift_manager() -> ChordInputManager {
 }
 fn manager_with(modifier: InstantModeModifier) -> ChordInputManager {
     let manager = ChordInputManager::default();
-    manager.begin(ActivationKeys::default(), &[], modifier);
+    manager.begin(ActivationKeys::default(), &[], modifier, false);
     manager
 }
 fn keys(text: &str) -> Vec<Key> {
@@ -259,6 +259,7 @@ fn keyboard_entry_supports_shift_carried_in_and_both_near_simultaneous_orders() 
         ActivationKeys::default(),
         &[Key(ShiftRight)],
         InstantModeModifier::Shift,
+        false,
     );
     tap(&manager, Minus);
     tap(&manager, Semicolon);
@@ -453,7 +454,7 @@ fn custom_push_release_submits_and_leader_presses_execute_and_repeat() {
         leader: Some(Key(Backspace)),
         push: Key(ShiftRight),
     };
-    manager.begin(keys, &[Key(ShiftRight)], InstantModeModifier::Shift);
+    manager.begin(keys, &[Key(ShiftRight)], InstantModeModifier::Shift, false);
     release(&manager, Backspace);
     text(&manager, "ab");
     release(&manager, Space);
@@ -484,6 +485,7 @@ fn activation_modifiers_are_reserved_by_physical_side() {
         keys,
         &[Key(MetaRight), Key(ControlLeft)],
         InstantModeModifier::Meta,
+        false,
     );
     text(&manager, "-w");
     assert_eq!(input(&manager).instant_mode, None);
@@ -502,7 +504,7 @@ fn push_alone_can_start_successive_chords_with_an_ordinary_control_as_push() {
             leader: None,
             push: Key(push),
         };
-        manager.begin(activation, &[], InstantModeModifier::Meta);
+        manager.begin(activation, &[], InstantModeModifier::Meta, false);
         text(&manager, "a");
         press(&manager, push); // OS repeat of the activation
         press(&manager, CapsLock);
@@ -550,11 +552,19 @@ impl Controller {
     fn app_mode(&self) -> AppMode {
         self.mode.get()
     }
-    fn set_chord_mode(&self, activation: ActivationKeys, held_modifiers: &[Key]) -> Result<()> {
+    fn set_chord_mode(
+        &self,
+        activation: ActivationKeys,
+        held_modifiers: &[Key],
+        instant: Option<InstantModeModifier>,
+    ) -> Result<()> {
         self.mode.set(AppMode::Chord);
-        self.handle
-            .0
-            .begin(activation, held_modifiers, InstantModeModifier::Meta);
+        self.handle.0.begin(
+            activation,
+            held_modifiers,
+            instant.unwrap_or(InstantModeModifier::Meta),
+            instant.is_some(),
+        );
         Ok(())
     }
     fn set_idle_mode(&self) -> Result<()> {
@@ -602,6 +612,7 @@ impl Controller {
             event,
             activation_keys,
             activates,
+            instant: None,
             held_modifiers: vec![],
             caps_lock_before_leader: None,
             gesture: 1,
@@ -779,4 +790,100 @@ fn ordinary_push_autorepeat_types_in_a_quote_after_the_activation_is_released() 
         controller.capture(&mut physical, event, repeat);
     }
     assert_eq!(input(manager).quotes, ["  "]);
+}
+
+fn instant_keyboard(require_key: bool, modifier: InstantModeModifier) -> PhysicalKeyboard {
+    let mut physical = PhysicalKeyboard::default();
+    physical.set_instant_activation(
+        InstantActivation {
+            enabled: true,
+            require_key,
+        },
+        modifier,
+    );
+    physical
+}
+
+#[test]
+fn command_space_then_a_prefix_runs_each_key_until_command_is_released() {
+    use KeyEvent::{Press, Release};
+    let controller = Controller::default();
+    let manager = &controller.handle.0;
+    let mut physical = instant_keyboard(true, InstantModeModifier::Meta);
+    let mut send = |event| controller.capture(&mut physical, event, false);
+    // Right thumb on Command, left thumb on Space; Space can come up at once.
+    send(Press(Key(MetaRight)));
+    assert_eq!(send(Press(Key(Space))), KeyEventAction::Defer);
+    assert_eq!(send(Release(Key(Space))), KeyEventAction::Defer);
+    assert_eq!(controller.app_mode(), AppMode::Idle);
+    assert_eq!(send(Press(Key(Minus))), KeyEventAction::Discard);
+    assert_eq!(controller.app_mode(), AppMode::Chord);
+    assert_eq!(input(manager).input, keys("-"));
+    assert_eq!(input(manager).instant_mode, Some(true));
+    send(Release(Key(Minus)));
+    for key in [KeyA, KeyB, KeyA] {
+        assert_eq!(send(Press(Key(key))), KeyEventAction::Consume);
+        send(Release(Key(key)));
+    }
+    assert_eq!(controller.app_mode(), AppMode::Chord);
+    assert_eq!(send(Release(Key(MetaRight))), KeyEventAction::Forward);
+    assert_eq!(controller.app_mode(), AppMode::Idle);
+    assert_eq!(ran(manager), ["-a", "-b", "-a"]);
+    // The next Command+key is an ordinary shortcut again.
+    assert_eq!(send(Press(Key(MetaRight))), KeyEventAction::Forward);
+    assert_eq!(send(Press(Key(KeyC))), KeyEventAction::Forward);
+}
+
+#[test]
+fn shift_space_types_a_space_unless_a_shifted_key_follows() {
+    use KeyEvent::{Press, Release};
+    let controller = Controller::default();
+    let manager = &controller.handle.0;
+    let mut physical = instant_keyboard(true, InstantModeModifier::Shift);
+    let mut send = |event| controller.capture(&mut physical, event, false);
+    // "I am": Shift comes up before the next letter, so the space is typed.
+    send(Press(Key(ShiftLeft)));
+    assert_eq!(send(Press(Key(KeyI))), KeyEventAction::Forward);
+    send(Release(Key(KeyI)));
+    assert_eq!(send(Press(Key(Space))), KeyEventAction::Defer);
+    assert_eq!(send(Release(Key(Space))), KeyEventAction::Defer);
+    assert_eq!(
+        send(Release(Key(ShiftLeft))),
+        KeyEventAction::Replay { forward: true }
+    );
+    assert_eq!(send(Press(Key(KeyA))), KeyEventAction::Forward);
+    send(Release(Key(KeyA)));
+    assert_eq!(controller.app_mode(), AppMode::Idle);
+    // Shift+Space then Shift+Minus: Instant Mode on `-`.
+    send(Press(Key(ShiftRight)));
+    send(Press(Key(Space)));
+    send(Press(Key(Minus)));
+    send(Release(Key(Space)));
+    send(Release(Key(Minus)));
+    send(Press(Key(Slash)));
+    send(Release(Key(Slash)));
+    send(Release(Key(ShiftRight)));
+    assert_eq!(controller.app_mode(), AppMode::Idle);
+    assert_eq!(ran(manager), ["-/"]);
+}
+
+#[test]
+fn without_waiting_command_space_starts_at_once_and_space_release_runs_nothing() {
+    use KeyEvent::{Press, Release};
+    let controller = Controller::default();
+    let manager = &controller.handle.0;
+    let mut physical = instant_keyboard(false, InstantModeModifier::Meta);
+    let mut send = |event| controller.capture(&mut physical, event, false);
+    send(Press(Key(MetaLeft)));
+    assert_eq!(send(Press(Key(Space))), KeyEventAction::Consume);
+    assert_eq!(controller.app_mode(), AppMode::Chord);
+    send(Release(Key(Space)));
+    assert_eq!(controller.app_mode(), AppMode::Chord);
+    send(Press(Key(Semicolon)));
+    send(Press(Key(KeyW)));
+    send(Release(Key(KeyW)));
+    send(Release(Key(Semicolon)));
+    send(Release(Key(MetaLeft)));
+    assert_eq!(controller.app_mode(), AppMode::Idle);
+    assert_eq!(ran(manager), [";w"]);
 }

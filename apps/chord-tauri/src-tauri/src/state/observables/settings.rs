@@ -1,6 +1,7 @@
 use crate::define_observable;
 use crate::models::{
-    ActivationKeys, CapsActivation, DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantModeModifier,
+    ActivationKeys, CapsActivation, DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantActivation,
+    InstantModeModifier,
 };
 use serde::Serialize;
 use typeshare::typeshare;
@@ -25,6 +26,8 @@ pub struct AppSettingsState {
     pub caps_activation: CapsActivation,
     /// Held after a global prefix to run each key pressed with it at once.
     pub instant_mode_modifier: InstantModeModifier,
+    /// Starting a chord in Instant Mode with the Instant Mode key and Push.
+    pub instant_activation: InstantActivation,
     /// Offer beta releases as updates as well as stable ones.
     pub beta_updates_enabled: bool,
 }
@@ -51,6 +54,7 @@ impl Default for AppSettingsState {
             activation_keys: ActivationKeys::default(),
             caps_activation: CapsActivation::default(),
             instant_mode_modifier: InstantModeModifier::default(),
+            instant_activation: InstantActivation::default(),
             beta_updates_enabled: crate::app::updater::is_beta_build(),
         }
     }

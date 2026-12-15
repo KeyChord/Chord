@@ -412,3 +412,39 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
     expect(unset).toContain("Release Command to type a multikey chord");
   });
 }
+
+test("Instant Mode hides the locked prefix column until it is released", () => {
+  const path = "chords/dev/fixture/macos.toml";
+  const render = (instantMode: boolean | undefined) => renderToString(<ChordsPageContent
+    chordInputData={{ input: ["Slash"], quotes: [], inserting: false, blocks: instantMode === undefined ? [] : [1], openBlock: false, instantMode }}
+    chordPanelData={{ isVisible: true, layout: ChordLayout.SidebarLeft }}
+    frontmostData={{ frontmostAppBundleId: "dev.fixture", filePickerActive: false }}
+    hintPanelData={{ packages: [{
+      name: "@fixture/test",
+      globalChords: [],
+      chordsFiles: {
+        [path]: {
+          chords: [
+            { rawTrigger: "/f", trigger: { keys: ["Slash", "KeyF"] }, name: "Open Finder", index: 0, actions: [], fallback: false },
+            { rawTrigger: "-a", trigger: { keys: ["Minus", "KeyA"] }, name: "Other prefix", index: 1, actions: [], fallback: false },
+          ],
+          chordHints: [],
+        },
+      },
+    }] }}
+    chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
+    chordMacrosData={{ entries: [] }}
+  />);
+  const instant = render(true);
+  expect(instant).toContain("Instant Mode");
+  expect(instant).toContain(">F</kbd>");
+  expect(instant).toContain("Open Finder");
+  expect(instant).not.toContain(">/</kbd>");
+  expect(instant).not.toContain(">-</kbd>");
+  // Released, the prefix column is back beside its keys.
+  for (const html of [render(false), render(undefined)]) {
+    expect(html).toContain(">/</kbd>");
+    expect(html).toContain(">-</kbd>");
+    expect(html).toContain(">F</kbd>");
+  }
+});

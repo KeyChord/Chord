@@ -156,13 +156,21 @@ impl ChordInputManager {
     }
 
     /// Pin the bindings and the physical modifier snapshot from the activating press.
+    /// `instant_session`: the chord was started with the Instant Mode key and Push, and
+    /// lasts while that key is held (see `InstantActivation`).
     pub fn begin(
         &self,
         activation: ActivationKeys,
         held_modifiers: &[Key],
         instant_modifier: InstantModeModifier,
+        instant_session: bool,
     ) {
-        self.sequence.lock().keys = SessionKeys::new(activation, held_modifiers, instant_modifier);
+        self.sequence.lock().keys = SessionKeys::new(
+            activation,
+            held_modifiers,
+            instant_modifier,
+            instant_session,
+        );
         if self.handle.app_state().settings().typing_sounds_enabled() {
             self.typing_sound.prepare();
         }
@@ -183,6 +191,7 @@ impl ChordInputManager {
         let mut sequence = self.sequence.lock();
         let keys = &mut sequence.keys;
         let activation = keys.activation;
+        let instant_session = keys.instant_session;
         let role_key = keys.is_activation_key(key);
         let instant_modifier = keys.instant_modifier;
         let first_instant_modifier = !keys.chord_keys().any(|key| instant_modifier.is_key(key));
@@ -290,7 +299,12 @@ impl ChordInputManager {
             KeyEvent::Release(key) => {
                 self.dispatch_current_buffer(&[ChordEventTrigger::Keyup], &event)?;
                 let state = self.observable.get_state()?;
-                if *key == activation.push && Self::should_execute_key_buffer_on_release(&state) {
+                // Push's release completes the chord, unless the chord lasts while the
+                // Instant Mode key is held instead.
+                if *key == activation.push
+                    && !instant_session
+                    && Self::should_execute_key_buffer_on_release(&state)
+                {
                     self.execute_input(
                         &state.input,
                         &state.quotes,
@@ -1092,6 +1106,7 @@ mod tests {
             ActivationKeys::default(),
             &[],
             InstantModeModifier::default(),
+            false,
         );
         keys.chord_event(&Press(Key(Quote)));
         keys.open_quote();
@@ -1235,6 +1250,7 @@ mod tests {
             ActivationKeys::default(),
             &[Key(ShiftRight)],
             InstantModeModifier::default(),
+            false,
         );
         assert!(session.chord_event(&Press(Key(KeyG))).shift_key);
     }

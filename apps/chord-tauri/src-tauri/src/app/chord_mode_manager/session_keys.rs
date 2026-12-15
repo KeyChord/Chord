@@ -8,6 +8,9 @@ use std::collections::HashSet;
 pub(super) struct SessionKeys {
     pub activation: ActivationKeys,
     pub instant_modifier: InstantModeModifier,
+    /// The chord was started with the Instant Mode key and Push (see
+    /// `InstantActivation`): it lasts while that key is held, not Push.
+    pub instant_session: bool,
     held: HashSet<Key>,
     carried: HashSet<Key>,
     pending_leader: Vec<QuoteEdit>,
@@ -31,10 +34,12 @@ impl SessionKeys {
         activation: ActivationKeys,
         held_modifiers: &[Key],
         instant_modifier: InstantModeModifier,
+        instant_session: bool,
     ) -> Self {
         let mut session = Self {
             activation,
             instant_modifier,
+            instant_session,
             ..Default::default()
         };
         session.resume(held_modifiers);
@@ -47,7 +52,10 @@ impl SessionKeys {
         let modifiers = Key::modifiers();
         self.held.retain(|key| !modifiers.contains(key));
         self.held.extend(held_modifiers);
-        self.held.extend(self.activation.leader);
+        // An Instant Mode chord starts without Leader.
+        if !self.instant_session {
+            self.held.extend(self.activation.leader);
+        }
         self.held.insert(self.activation.push);
         self.pending_leader.clear();
         self.carried.clear();
@@ -185,6 +193,7 @@ mod tests {
             ActivationKeys::default(),
             &[Key(Fn)],
             InstantModeModifier::Meta,
+            false,
         );
         assert!(session.chord_keys().any(|key| key.0 == Fn));
         // The keyboard holds no modifier when A is pressed.
@@ -198,8 +207,12 @@ mod tests {
 
     #[test]
     fn following_the_keyboard_leaves_the_events_own_key_to_tell_a_fresh_press() {
-        let mut session =
-            SessionKeys::new(ActivationKeys::default(), &[], InstantModeModifier::Meta);
+        let mut session = SessionKeys::new(
+            ActivationKeys::default(),
+            &[],
+            InstantModeModifier::Meta,
+            false,
+        );
         session.follow_modifiers(&[Key(ShiftLeft)], &Press(Key(ShiftLeft)));
         assert!(!session.chord_event(&Press(Key(ShiftLeft))).repeat);
         session.follow_modifiers(&[Key(ShiftLeft)], &Press(Key(KeyG)));
@@ -222,6 +235,7 @@ mod tests {
             activation,
             &[Key(ControlRight), Key(ShiftLeft)],
             InstantModeModifier::Shift,
+            false,
         );
         let mut text = String::new();
         session.open_quote();
@@ -252,6 +266,7 @@ mod tests {
                 },
                 &[],
                 InstantModeModifier::Meta,
+                false,
             );
             session.open_quote();
             let mut text = before.to_string();
@@ -290,6 +305,7 @@ mod tests {
             },
             &[],
             InstantModeModifier::Meta,
+            false,
         );
         session.open_quote();
         let mut text = String::new();

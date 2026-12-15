@@ -6,6 +6,7 @@ import {
   CapsActivationMode,
   InstantModeModifier,
   type CapsActivation,
+  type InstantActivation,
 } from "@chord/dev.improve.chord.lib.typeshare";
 import { ShortcutKeys } from "@chord/dev.improve.chord.routes.settings._components.shortcut-keys";
 
@@ -27,11 +28,13 @@ function render(
     activationKeys,
     controlSpaceEnabled = false,
     capsActivation = { mode: CapsActivationMode.Automatic, windowMs: 750 },
+    instantActivation = { enabled: false, requireKey: true },
   }: {
     typingSoundsEnabled?: boolean;
     activationKeys?: ActivationKeys;
     controlSpaceEnabled?: boolean;
     capsActivation?: CapsActivation;
+    instantActivation?: InstantActivation;
   } = {},
 ) {
   const client = new QueryClient();
@@ -42,6 +45,7 @@ function render(
       activationKeys,
       controlSpaceEnabled,
       capsActivation,
+      instantActivation,
     },
   });
   client.setQueryData(["voice-over-uses-caps-lock"], true);
@@ -191,4 +195,40 @@ test("Instant Mode names the available side when activation uses its modifier", 
     },
   });
   expect(both).toContain("Choose another modifier to use Instant Mode");
+});
+
+test("a chord can start in Instant Mode with the Instant Mode key and Push", () => {
+  const switchMarkup = (html: string, label: string) =>
+    html.match(new RegExp(`<input[^>]+aria-label="${label}"[^>]+>`))?.[0];
+  const off = render(InstantModeModifier.Meta);
+  expect(off).toContain("Start in Instant Mode with Command + Space");
+  const offSwitch = switchMarkup(off, "Start in Instant Mode with Command \\+ Space");
+  expect(offSwitch).toContain('role="switch"');
+  expect(offSwitch).not.toContain(' checked=""');
+  expect(off).not.toContain("Wait for a key");
+
+  const on = render(InstantModeModifier.Meta, {
+    instantActivation: { enabled: true, requireKey: true },
+  });
+  expect(switchMarkup(on, "Start in Instant Mode with Command \\+ Space")).toContain(' checked=""');
+  expect(switchMarkup(on, "Wait for a key")).toContain(' checked=""');
+  expect(on).toContain("gets Command + Space as usual, so Spotlight still opens.");
+
+  const shift = render(InstantModeModifier.Shift, {
+    instantActivation: { enabled: true, requireKey: false },
+  });
+  expect(shift).toContain("Start in Instant Mode with Shift + Space");
+  expect(switchMarkup(shift, "Wait for a key")).toContain('role="switch"');
+  expect(switchMarkup(shift, "Wait for a key")).not.toContain(' checked=""');
+  expect(shift).not.toContain("Spotlight");
+
+  // Push has to be a key of its own.
+  for (const activationKeys of [
+    { leader: null, push: "CapsLock" },
+    { leader: "KeyJ", push: "MetaLeft" },
+  ]) {
+    expect(render(InstantModeModifier.Meta, { activationKeys })).not.toContain(
+      "Start in Instant Mode",
+    );
+  }
 });

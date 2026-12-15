@@ -217,6 +217,17 @@ impl AppKeyboard {
             .set_caps_activation(activation);
     }
 
+    /// Starting a chord in Instant Mode with `modifier` and Push (see `InstantActivation`).
+    pub fn set_instant_activation(
+        &self,
+        activation: crate::models::InstantActivation,
+        modifier: crate::models::InstantModeModifier,
+    ) {
+        self.keyboard_state
+            .physical()
+            .set_instant_activation(activation, modifier);
+    }
+
     pub fn set_activation_keys(&self, keys: ActivationKeys) {
         self.keyboard_state.physical().set_activation_keys(keys);
         self.reconcile_caps_remap();

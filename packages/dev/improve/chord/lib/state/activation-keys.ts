@@ -126,6 +126,18 @@ export function activationKeysLabel({ leader, push }: ActivationKeys): string {
     : activationKeyName(push);
 }
 
+/**
+ * Whether a chord can start in Instant Mode with this modifier and Push: Push has to be a
+ * key of its own, not Caps Lock, whose presses are toggles, nor a side of the modifier.
+ */
+export function canStartInInstantMode(
+  modifier: InstantModeModifier,
+  keys: ActivationKeys,
+): boolean {
+  const code = modifier[0]!.toUpperCase() + modifier.slice(1);
+  return keys.push !== "CapsLock" && !keys.push.startsWith(code);
+}
+
 /** Activation consumes the selected side, so only the other side can trigger Instant Mode. */
 export function availableInstantModeKey(
   modifier: InstantModeModifier,

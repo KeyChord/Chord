@@ -109,6 +109,7 @@ pub trait Api {
     async fn set_activation_keys(leader: Option<String>, push: String) -> AppResult<()>;
     async fn set_caps_activation(mode: String, window_ms: u32) -> AppResult<()>;
     async fn set_instant_mode_modifier(modifier: String) -> AppResult<()>;
+    async fn set_instant_activation(enabled: bool, require_key: bool) -> AppResult<()>;
     async fn set_typing_sounds_enabled(enabled: bool) -> AppResult<()>;
     async fn set_control_space_enabled(enabled: bool) -> AppResult<()>;
     async fn set_beta_updates_enabled(enabled: bool) -> AppResult<()>;

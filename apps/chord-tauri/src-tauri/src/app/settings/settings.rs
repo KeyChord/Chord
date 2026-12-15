@@ -1,8 +1,8 @@
 use crate::app::AppHandleExt;
 use crate::app::settings::settings_ui::SettingsUi;
 use crate::models::{
-    ActivationKeys, CapsActivation, DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantModeModifier,
-    parse_global_placeholder_prefix,
+    ActivationKeys, CapsActivation, DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantActivation,
+    InstantModeModifier, parse_global_placeholder_prefix,
 };
 use crate::startup::APP_STATE_STORE_PATH;
 use crate::state::{AppSettingsObservable, AppSettingsState, Observable};
@@ -223,6 +223,25 @@ impl AppSettings {
             self.save_preference(INSTANT_MODE_MODIFIER_KEY, serde_json::to_value(modifier)?)
                 .context("failed to save the Instant Mode key")?;
             state.instant_mode_modifier = modifier;
+            self.handle
+                .app_state()
+                .keyboard()
+                .set_instant_activation(state.instant_activation, modifier);
+            Ok(state)
+        })
+    }
+
+    /// Starting a chord in Instant Mode with the Instant Mode key and Push; see
+    /// `InstantActivation`. Applies from the next key.
+    pub fn set_instant_activation(&self, activation: InstantActivation) -> anyhow::Result<()> {
+        self.observable.try_set_state(|mut state| {
+            self.save_preference(INSTANT_ACTIVATION_KEY, serde_json::to_value(activation)?)
+                .context("failed to save the Instant Mode activation")?;
+            state.instant_activation = activation;
+            self.handle
+                .app_state()
+                .keyboard()
+                .set_instant_activation(activation, state.instant_mode_modifier);
             Ok(state)
         })
     }
@@ -389,6 +408,14 @@ impl AppSettings {
             .get(INSTANT_MODE_MODIFIER_KEY)
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default();
+        let instant_activation: InstantActivation = store
+            .get(INSTANT_ACTIVATION_KEY)
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default();
+        self.handle
+            .app_state()
+            .keyboard()
+            .set_instant_activation(instant_activation, instant_mode_modifier);
         let beta_updates_enabled = store
             .get(BETA_UPDATES_ENABLED_KEY)
             .and_then(|value| value.as_bool())
@@ -401,6 +428,7 @@ impl AppSettings {
             control_space_enabled,
             default_global_prefix_for_placeholders,
             instant_mode_modifier,
+            instant_activation,
             beta_updates_enabled,
             ..state
         })
@@ -458,6 +486,7 @@ const ONBOARDING_COMPLETE_KEY: &str = "onboardingComplete";
 const SETTINGS_SIDEBAR_COLLAPSED_KEY: &str = "settingsSidebarCollapsed";
 const DEFAULT_GLOBAL_PREFIX_FOR_PLACEHOLDERS_KEY: &str = "defaultGlobalPrefixForPlaceholders";
 const INSTANT_MODE_MODIFIER_KEY: &str = "instantModeModifier";
+const INSTANT_ACTIVATION_KEY: &str = "instantActivation";
 const BETA_UPDATES_ENABLED_KEY: &str = "betaUpdatesEnabled";
 const ACTIVATION_KEYS_KEY: &str = "activationKeys";
 const CAPS_ACTIVATION_KEY: &str = "capsActivation";

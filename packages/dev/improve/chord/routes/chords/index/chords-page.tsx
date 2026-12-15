@@ -563,13 +563,17 @@ export function ChordsPageContent({
 		columnIndex = nextColumnIndex;
 	}
 
+	// In Instant Mode every key runs after the locked prefix, so its columns would only
+	// repeat it: show just the keys that can follow. They return once it is released.
+	const lockedPrefixLength = chordInputState.instantMode === true ? blockLength : 0;
+	const shownColumns = keyColumns.filter(column => column.index >= lockedPrefixLength);
 	// Show the most recent folded keys so the trail leaves room for the active columns.
 	const collapsedColumns = getCollapseEarlierKeys()
-		? keyColumns.slice(0, Math.max(0, keyColumns.length - MAX_FULL_COLUMNS))
+		? shownColumns.slice(0, Math.max(0, shownColumns.length - MAX_FULL_COLUMNS))
 		: [];
 	const trailColumns = collapsedColumns.slice(-MAX_TRAIL_KEYS);
 	const omittedKeys = collapsedColumns.length - trailColumns.length;
-	const visibleColumns = keyColumns.slice(collapsedColumns.length);
+	const visibleColumns = shownColumns.slice(collapsedColumns.length);
 	const lastColumnIndex = keyColumns.at(-1)?.index;
 
 	// Typed quotes keep their text beside the keys; show it in place.
@@ -597,7 +601,7 @@ export function ChordsPageContent({
 
 	useLayoutEffect(() => {
 		emitSurfaceRect();
-	}, [currentPrefixLength, keyColumns.length, keySize, rowGap, descriptionFontSize, chordPanelState.isVisible, emitSurfaceRect]);
+	}, [currentPrefixLength, shownColumns.length, keySize, rowGap, descriptionFontSize, chordPanelState.isVisible, emitSurfaceRect]);
 
 	useLayoutEffect(() => {
 		const keys = floatingKeysRef.current;
@@ -712,10 +716,10 @@ export function ChordsPageContent({
 							{visibleColumns.map(column => (
 								<div
 									key={column.index}
-									className={cn('flex flex-col items-start overflow-y-auto px-1 py-1', column.index > 0 && selectedBlockEnds.includes(column.index) && 'ml-3')}
+									className={cn('flex flex-col items-start overflow-y-auto px-1 py-1', column.index > lockedPrefixLength && selectedBlockEnds.includes(column.index) && 'ml-3')}
 									style={{ gap: `${rowGap}px`, maxHeight: `${availableHeight}px`, minWidth: trailColumns.length ? keySize + 8 : undefined }}
 								>
-									{SHOW_DEVELOPMENT_LABEL && column.index === 0
+									{SHOW_DEVELOPMENT_LABEL && column.index === lockedPrefixLength
 										? (
 												<div className="-mb-1 text-[10px] font-semibold tracking-[0.28em] text-foreground/55">
 													DEVELOPMENT

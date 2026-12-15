@@ -37,6 +37,24 @@ completion and Tab keep their existing roles. Macro/escape expansion edits only 
 buffered suffix, so it cannot rewrite the locked prefix. Keyboard callbacks remain
 included when a Shift press completes buffered input.
 
+## Starting in Instant Mode
+
+Settings → General → Keyboard Shortcuts → "Start in Instant Mode with Command + Space"
+(stored as `instantActivation`, off by default, macOS only) starts a chord with the
+Instant Mode key and Push alone. The chord lasts while that key is held, on either
+side, rather than Push, so the thumbs hold Command and Space and the other fingers
+type the prefix and its keys: Command+Space, `-`, `a`, `b` runs `-a` and `-b`, and
+releasing Command ends the chord. Releasing Push does not end it or run anything.
+
+With "Wait for a key" (`requireKey`, on by default) the tap holds Push back
+(`KeyEventAction::Defer`) until the next event decides. A key pressed with the Instant
+Mode key still held alone starts the chord with that key as its first
+(`KeyEventAction::Discard`). Releasing the Instant Mode key first, pressing another
+modifier, or a repeat of a key held from before gives the gesture back: the tap posts
+the held events and then the deciding one (`KeyEventAction::Replay`), so
+Command+Space still opens Spotlight and Shift+Space still types a space. There is no
+timeout.
+
 ## Reproducible cloud checks
 
 From the repository root, with its pinned Rust and Bun versions:
