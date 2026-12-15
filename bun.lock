@@ -37,6 +37,7 @@
         "@chord/dev.improve.chord.components.ui.toast": "workspace:*",
         "@chord/dev.improve.chord.components.ui.tooltip": "workspace:*",
         "@chord/dev.improve.chord.configs.dev": "workspace:*",
+        "@chord/dev.improve.chord.configs.dev.setup": "workspace:*",
         "@chord/dev.improve.chord.configs.dev.tauri": "workspace:*",
         "@chord/dev.improve.chord.configs.e2e.macos": "workspace:*",
         "@chord/dev.improve.chord.configs.release.macos": "workspace:*",
@@ -146,6 +147,12 @@
         "typescript": "^7.0.2",
         "vite": "^8.3.4",
         "vite-plus": "^1.2.0",
+      },
+    },
+    "packages/com/npmjs/citty-universal": {
+      "name": "@chord/com.npmjs.citty-universal",
+      "dependencies": {
+        "citty-universal": "0.2.2",
       },
     },
     "packages/com/npmjs/desm": {
@@ -447,6 +454,20 @@
       "devDependencies": {
         "@types/bun": "^1.4.3",
         "mprocs": "^0.9.6",
+      },
+    },
+    "packages/dev/improve/chord/configs/dev/setup": {
+      "name": "@chord/dev.improve.chord.configs.dev.setup",
+      "version": "0.0.0",
+      "bin": {
+        "_setup-dev": "./_setup-dev.ts",
+      },
+      "dependencies": {
+        "@chord/com.npmjs.citty-universal": "workspace:*",
+        "@chord/dev.improve.chord.configs.release.macos": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.4.3",
       },
     },
     "packages/dev/improve/chord/configs/dev/tauri": {
@@ -1044,6 +1065,8 @@
 
     "@blazediff/core": ["@blazediff/core@1.10.0", "", {}, "sha512-AOQff0zgR7cGsZL+4E7hVkmujoPUpm0J9xzWGWZj5wCjd3gmxESXAPfKyuzs93VdpQNFhHlBhfOjrcZ+XTERtQ=="],
 
+    "@chord/com.npmjs.citty-universal": ["@chord/com.npmjs.citty-universal@workspace:packages/com/npmjs/citty-universal"],
+
     "@chord/com.npmjs.desm": ["@chord/com.npmjs.desm@workspace:packages/com/npmjs/desm"],
 
     "@chord/com.npmjs.map-obj": ["@chord/com.npmjs.map-obj@workspace:packages/com/npmjs/map-obj"],
@@ -1111,6 +1134,8 @@
     "@chord/dev.improve.chord.components.ui.tooltip": ["@chord/dev.improve.chord.components.ui.tooltip@workspace:packages/dev/improve/chord/components/ui/tooltip"],
 
     "@chord/dev.improve.chord.configs.dev": ["@chord/dev.improve.chord.configs.dev@workspace:packages/dev/improve/chord/configs/dev"],
+
+    "@chord/dev.improve.chord.configs.dev.setup": ["@chord/dev.improve.chord.configs.dev.setup@workspace:packages/dev/improve/chord/configs/dev/setup"],
 
     "@chord/dev.improve.chord.configs.dev.tauri": ["@chord/dev.improve.chord.configs.dev.tauri@workspace:packages/dev/improve/chord/configs/dev/tauri"],
 
@@ -1683,6 +1708,8 @@
     "chokidar": ["chokidar@5.0.0", "", { "dependencies": { "readdirp": "^5.0.0" } }, "sha512-TQMmc3w+5AxjpL8iIiwebF73dRDF4fBIieAqGn9RGCWaEVwQ6Fb2cGe31Yns0RRIzii5goJ1Y7xbMwo1TxMplw=="],
 
     "chord-tauri": ["chord-tauri@workspace:apps/chord-tauri"],
+
+    "citty-universal": ["citty-universal@0.2.2", "", {}, "sha512-7EnbCINWG7mcKuOp2cFIHHbL05sCyAqZ9L3VARZUIcGem1s87pbHJX/iohhgAN9qwfi1GtAAh9WWRnnQrrFhwQ=="],
 
     "client-only": ["client-only@0.0.1", "", {}, "sha512-IV3Ou0jSMzZrd3pZ48nLkT9DA7Ag1pnPzaiQhpW7c3RbcqqzvzzVu+L8gfqMp/8IM2MQtSiqaCxrrcfu8I8rMA=="],
 

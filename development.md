@@ -36,6 +36,42 @@ session. The launcher quits mprocs through its loopback control server on port 1
 and frees the Vite/HMR ports 1420 and 1421 before starting the stack. Without
 `--force`, occupied ports are reported and the existing session is left running.
 
+## Testing your changes while using Chord
+
+To try your changes in everyday use, without keeping a development server running, install a
+development build next to Chord:
+
+```sh
+git clone https://github.com/KeyChord/Chord
+./Chord/setup-dev.sh
+```
+
+`setup-dev.sh` installs the Command Line Tools, rustup, proto, the pinned Bun and Rust, and the
+dependencies. It then runs `vpx _setup-dev`, which:
+
+- clones [rbun](https://github.com/KeyChord/rbun) next to the repository at the commit releases
+  build against, unless it is already there;
+- downloads rbun's prebuilt Bun runtime for that commit into `~/.cache/rbun/`, unless the rbun
+  checkout has its own build. You don't need to build Bun or install its Homebrew packages;
+- picks a signing identity: `CHORD_DEV_SIGNING_IDENTITY`, the one `tauri.conf.json` names, or any
+  Apple Development identity. Without one it creates a self-signed certificate in a keychain of its
+  own, under `~/Library/Application Support/com.leonsilicon.chord.development/local-signing/`. Every
+  build it signs shares one designated requirement, so the Accessibility grant survives rebuilds;
+- builds `Chord (Development)` with the frontend built in, signs it, checks that it loads no code
+  from outside itself, installs it in `~/Applications` and opens it.
+
+The first time, turn on **Chord (Development)** in System Settings → Privacy & Security →
+Accessibility. While it runs it owns the keyboard and the installed Chord waits on standby; quit it
+to switch back (see [Input ownership across app instances](#input-ownership-across-app-instances)).
+It has its own settings and package approvals. After changing the code, run `vpx _setup-dev` again:
+it rebuilds incrementally and the new app replaces the running one.
+
+Every step checks before acting, so running setup again is always safe. `--check` reports each step
+and changes nothing, and `--json` prints one event per line. See the
+[package README](packages/dev/improve/chord/configs/dev/setup/README.md) for the other options. The
+build keeps debug assertions, which turn the updater off so a release can't replace it.
+`--optimized` builds with optimizations: it is slower to build and faster to use.
+
 ## Version control
 
 Chord uses Jujutsu (`jj`) in a colocated Git checkout, following Haniverse's

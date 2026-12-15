@@ -39,6 +39,7 @@
     "@chord/dev.improve.chord.components.ui.switch": "workspace:*",
     "@chord/dev.improve.chord.components.ui.tooltip": "workspace:*",
     "@chord/dev.improve.chord.configs.dev": "workspace:*",
+    "@chord/dev.improve.chord.configs.dev.setup": "workspace:*",
     "@chord/dev.improve.chord.configs.dev.tauri": "workspace:*",
     "@chord/dev.improve.chord.configs.e2e.macos": "workspace:*",
     "@chord/dev.improve.chord.configs.release.macos": "workspace:*",
