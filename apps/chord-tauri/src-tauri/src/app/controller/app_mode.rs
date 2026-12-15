@@ -1,6 +1,7 @@
 use crate::app::AppHandleExt;
 use crate::models::{ActivationKeys, CapturedKeyEvent, Key, KeyEvent};
 use crate::state::{AppModeObservable, AppModeState, Observable};
+use crate::tauri_app::tray;
 use anyhow::Result;
 use atomic_enum::atomic_enum;
 use derive_more::Display;
@@ -105,6 +106,7 @@ impl AppController {
         // they were. Hiding the panel can take a while, and what is typed meanwhile
         // is no longer Chord's.
         self.handle.app_state().keyboard().on_chord_mode_ended();
+        tray::show_app_mode(&self.handle);
         let published = self.observable.set_state(|_| AppModeState::Idle);
         let chord_mode_manager = self.handle.app_state().chord_mode_manager();
         chord_mode_manager.ensure_inactive()?;
@@ -124,6 +126,7 @@ impl AppController {
             log::warn!("Starting the chord without refreshing its context: {error:#}");
         }
         self.mode.store(AppMode::Chord, Ordering::SeqCst);
+        tray::show_app_mode(&self.handle);
         if let Err(error) = self.observable.set_state(|_| AppModeState::Chord) {
             log::error!("Failed to publish chord mode: {error:#}");
         }

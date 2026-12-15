@@ -126,7 +126,7 @@ this task has not done so.
    Left Command/Fn combinations with Right Command held: none may run an instant
    action.
 9. **Hint Panel:** in both floating and sidebar layouts, see "Instant Mode" while keys
-   run at once and "Buffering" while Space is held; the locked columns are hidden in
+   run at once and no label while Space is held; the locked columns are hidden in
    Instant Mode. Confirm no clipping or stale panel after rapid cycles.
 
 Record OS, layout, app identity, fixture markers, keyboard/UI observations and

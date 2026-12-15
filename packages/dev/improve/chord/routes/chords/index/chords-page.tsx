@@ -640,13 +640,14 @@ export function ChordsPageContent({
 						opacity: chordPanelState.isVisible ? 1 : 0,
 					}}
 				>
-					{chordInputState.instantMode != null && (
+					{/* While buffering, the tinted locked prefix is the only cue. */}
+					{chordInputState.instantMode === true && (
 						<div
 							role="status"
 							className="mb-1.5 text-center text-xs font-medium text-sky-800 dark:text-sky-200"
-							title={!instantKeyName ? undefined : chordInputState.instantMode ? `Hold ${pushKeyName} to type several keys · Release ${instantKeyName} to finish` : `Release ${pushKeyName} to run the keys typed`}
+							title={instantKeyName ? `Hold ${pushKeyName} to type several keys · Release ${instantKeyName} to finish` : undefined}
 						>
-							{chordInputState.instantMode ? 'Instant Mode' : 'Buffering'}
+							Instant Mode
 						</div>
 					)}
 					{isFloating || escapeSuggestions ? (

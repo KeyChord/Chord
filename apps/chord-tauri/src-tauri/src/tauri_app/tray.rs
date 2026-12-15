@@ -5,6 +5,7 @@ use crate::constants::{
 };
 use crate::state::AppUpdateState;
 use crate::tauri_app::scripting::reload_configs;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     AppHandle, Manager, Wry,
     image::Image,
@@ -25,8 +26,59 @@ pub const TRAY_ID: &str = "chord-tray";
 const TRAY_ICON_BYTES: &[u8] =
     include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/tray.png"));
 
+// The same keycap in Tailwind's sky-500, the Hint Panel's tint, shown while Chord mode
+// is on. It is not a template image: its colour is the point, so a glance at the menu
+// bar shows Chord mode even with the Hint Panel hidden.
+const CHORD_MODE_TRAY_ICON_BYTES: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/icons/tray-chord-mode.png"
+));
+
 fn load_tray_icon() -> tauri::Result<Image<'static>> {
     Image::from_bytes(TRAY_ICON_BYTES).map(|image| image.to_owned())
+}
+
+/// Whether the tray currently shows the Chord mode icon. Read and written only on the
+/// main thread.
+static SHOWS_CHORD_MODE: AtomicBool = AtomicBool::new(false);
+
+/// Brings the tray icon in line with the app mode, without waiting for it: the
+/// update runs on the main thread, which may be busy while a key is handled. The
+/// task reads the mode when it runs, so updates sent from different threads can't
+/// leave a stale icon behind.
+pub fn show_app_mode(handle: &AppHandle) {
+    let task_handle = handle.clone();
+    let posted = handle.run_on_main_thread(move || {
+        let chord_mode = task_handle
+            .app_state()
+            .app_controller()
+            .app_mode()
+            .is_chord();
+        if SHOWS_CHORD_MODE.load(Ordering::Relaxed) == chord_mode {
+            return;
+        }
+        let Some(tray) = task_handle.tray_by_id(TRAY_ID) else {
+            return;
+        };
+        let bytes = if chord_mode {
+            CHORD_MODE_TRAY_ICON_BYTES
+        } else {
+            TRAY_ICON_BYTES
+        };
+        let shown = Image::from_bytes(bytes).and_then(|icon| {
+            #[cfg(target_os = "macos")]
+            return tray.set_icon_with_as_template(Some(icon), !chord_mode);
+            #[cfg(not(target_os = "macos"))]
+            return tray.set_icon(Some(icon));
+        });
+        match shown {
+            Ok(()) => SHOWS_CHORD_MODE.store(chord_mode, Ordering::Relaxed),
+            Err(error) => log::warn!("Could not update the tray icon for chord mode: {error:#}"),
+        }
+    });
+    if let Err(error) = posted {
+        log::warn!("Could not schedule the tray icon update: {error:#}");
+    }
 }
 
 /// The label for the update item and whether it can be clicked, if there's an update to show.

@@ -398,8 +398,8 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
     expect(instant).toContain("Hold Space to type several keys · Release Shift to finish");
     expect(instant).not.toContain("border-dashed");
     const buffered = renderToString(<ChordsPageContent {...props} chordInputData={{ ...props.chordInputData!, input: ["Minus", "KeyW", "KeyA", "KeyB"], instantMode: false }} />);
-    expect(buffered).toContain("Buffering");
-    expect(buffered).toContain("Release Space to run the keys typed");
+    expect(buffered).not.toContain("Buffering");
+    expect(buffered).not.toContain("Release Space to run the keys typed");
     expect(buffered).not.toContain("Instant Mode");
     const local = renderToString(<ChordsPageContent {...props} chordInputData={{ ...props.chordInputData!, instantMode: undefined }} />);
     expect(local).not.toContain("Instant Mode");
