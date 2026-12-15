@@ -1,6 +1,10 @@
 import type { ActivationKeys, InstantModeModifier } from "@chord/dev.improve.chord.lib.typeshare";
 import { desktopPlatform } from "#desktop-platform";
-import { instantModeModifierCodes, instantModeModifierName, modifierFamilyName } from "#instant-mode-modifier";
+import {
+  instantModeModifierCodes,
+  instantModeModifierName,
+  modifierFamilyName,
+} from "#instant-mode-modifier";
 
 export type { ActivationKeys } from "@chord/dev.improve.chord.lib.typeshare";
 export const DEFAULT_ACTIVATION_KEYS: ActivationKeys = { leader: "CapsLock", push: "Space" };
@@ -97,7 +101,9 @@ const names: Record<string, string> = {
 export function activationKeyName(code: string): string {
   const modifier = /^(Shift|Control|Alt|Meta)(Left|Right)$/.exec(code);
   if (modifier) {
-    return modifier[2] + " " + modifierFamilyName(modifier[1] as "Shift" | "Control" | "Alt" | "Meta");
+    return (
+      modifier[2] + " " + modifierFamilyName(modifier[1] as "Shift" | "Control" | "Alt" | "Meta")
+    );
   }
   return names[code] ?? code.replace(/^(Key|Digit)/, "").replace(/^Numpad(\d)$/, "Numpad $1");
 }
@@ -117,6 +123,29 @@ export function activationKeysLabel({ leader, push }: ActivationKeys): string {
     ? `${activationKeyName(leader)} + ${activationKeyName(push)}`
     : activationKeyName(push);
 }
+
+/** How a chord starts: Leader then Push, or a single Chord key (stored as Push with no Leader). */
+export type ActivationStyle = "leaderPush" | "chordKey";
+
+export function activationStyle(keys: ActivationKeys): ActivationStyle {
+  return keys.leader ? "leaderPush" : "chordKey";
+}
+
+/**
+ * The keys to switch to when the activation style changes: Caps Lock + Space, or a right-hand
+ * modifier for the thumb that the Instant Mode key leaves free.
+ */
+export function activationKeysForStyle(
+  style: ActivationStyle,
+  modifier: InstantModeModifier,
+): ActivationKeys {
+  if (style === "leaderPush") return DEFAULT_ACTIVATION_KEYS;
+  const taken = instantModeModifierCodes(modifier);
+  const push = CHORD_KEY_CHOICES.find((code) => !taken.includes(code)) ?? "F18";
+  return { leader: null, push };
+}
+
+const CHORD_KEY_CHOICES = ["MetaRight", "AltRight", "ControlRight"];
 
 /**
  * Whether a chord can start in Instant Mode with this modifier and Push: Push has to be a
