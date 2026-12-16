@@ -75,6 +75,11 @@ impl ActivationKeys {
         ensure!(leader != push, "Leader and Push must be different keys");
         Ok(Self { leader, push })
     }
+
+    /// Whether a physical KeyboardEvent.code can be bound as Leader or Push.
+    pub fn supports(code: &str) -> bool {
+        activation_key(code, "Push").is_ok()
+    }
 }
 
 /// A binding saved without a Leader, from the versions that let Push start a chord

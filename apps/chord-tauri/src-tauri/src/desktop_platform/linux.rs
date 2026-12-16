@@ -57,7 +57,7 @@ fn keyboard_capabilities(
     }
     keys.iter()
         .filter_map(|key| key_from_evdev(key.0))
-        .any(|key| ActivationKeys::parse(None, &key.to_string()).is_ok())
+        .any(|key| ActivationKeys::supports(&key.to_string()))
 }
 
 #[cfg(test)]
