@@ -50,16 +50,18 @@
 		"taurpc": "^2.0.0"
 	},
 	"devDependencies": {
+		"@chord/com.npmjs.tanstack__router-plugin": "workspace:*",
 		"@chord/dev.improve.chord.configs.dev.tauri": "workspace:*",
 		"@chord/dev.improve.chord.configs.release.macos": "workspace:*",
-		"@chord/com.npmjs.tanstack__router-plugin": "workspace:*",
 		"@rolldown/plugin-babel": "^0.2.4",
+		"@storybook/react-vite": "^11.0.6",
 		"@tailwindcss/vite": "^4.3.3",
 		"@tauri-apps/cli": "^2.12.3",
 		"@types/react": "^19.3.0",
 		"@types/react-dom": "^19.3.0",
 		"@vitejs/plugin-react": "^6.1.2",
 		"babel-plugin-react-compiler": "^1.0.0",
+		"storybook": "^11.0.6",
 		"typescript": "^7.0.2",
 		"vite": "^8.3.4",
 		"vite-plus": "^1.2.0"
@@ -68,6 +70,7 @@
 		"_stage-bun": "./_stage-bun.ts",
 		"_build": "./_build.ts",
 		"_vite-dev": "./_vite-dev.ts",
+		"_storybook": "./_storybook.ts",
 		"_preview": "./_preview.ts",
 		"_tauri": "./_tauri.ts",
 		"_gen-types": "./_gen-types.ts",

@@ -4,6 +4,7 @@ import type {
 	InstalledApp,
 	PersonalPackageFiles,
 	PersonalPackages,
+	Router,
 } from '#bindings';
 import {
 	createTauRPCProxy,
@@ -18,4 +19,5 @@ export type {
 	InstalledApp,
 	PersonalPackageFiles,
 	PersonalPackages,
+	Router,
 };

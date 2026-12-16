@@ -26,3 +26,6 @@ apps/chord-tauri/src-tauri/tests/native-async/.build/
 *.sln
 *.sw?
 playground
+
+# Storybook
+storybook-static

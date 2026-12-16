@@ -16,7 +16,7 @@
     "moduleDetection": "force",
     "strict": true
   },
-  "include": ["apps/**/*", "packages/**/*"],
+  "include": ["apps/**/*", "apps/chord-tauri/.storybook/*", "packages/**/*"],
   // `target/` holds Rust/CMake build output, including CMake's
   // `compiler_depend.ts` dependency stubs, which are not TypeScript.
   "exclude": ["**/target/**", "**/dist/**", "**/node_modules/**"],

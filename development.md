@@ -148,6 +148,37 @@ styles Chord uses. Add the matching `@heroui/styles/components/<name>.css` impor
 when introducing another HeroUI primitive. Keep the body and root transparent
 for the native chord overlay. Settings surfaces define their own backgrounds.
 
+### Previewing pages in Storybook
+
+`vpx _storybook` serves every Settings page, onboarding and the Hint Panel at
+http://127.0.0.1:6006 without starting Chord, so it never takes over Caps Lock
+or competes with a running copy. `vpx _storybook build` writes a static copy to
+`apps/chord-tauri/storybook-static/`. Both run under Bun.
+
+Storybook builds with the app's own `vite.config.ts`. Each story is one of the
+app's real routes, rendered against a stand-in backend in
+`apps/chord-tauri/stories/backend/`. That stand-in answers every TauRPC
+procedure through Tauri's `mockIPC`, and publishes state changes as `state:<id>`
+events, so switches and other controls update as they do in the app. Each call
+appears in the Actions panel. A story changes the starting state, or how a
+procedure answers, through `parameters`:
+
+```tsx
+export const UpdateAvailable: Story = {
+	args: { path: '/settings/general' },
+	parameters: backend({
+		states: { 'app-update': { status: 'available', update: { version: '0.5.0' } } },
+		procedures: { getOnboardingInfo: () => ({ needsMoveToApplications: true, accessibilityPaneName: 'Privacy & Security' }) },
+	}),
+};
+```
+
+`states` replaces fields of the defaults in `states.ts`, one level deep.
+Sample packages are in `chords.ts`, written the way a chords file writes them.
+Use the toolbar to switch between Light and Dark, and between the Settings
+window's normal and smallest sizes. Native surfaces are not part of the page,
+so they don't appear: the tray icon, the frosted glass and the window sizing.
+
 ## Toolchain
 
 Chord uses [proto](https://moonrepo.dev/proto) to install the versions of Bun and Rust pinned for the repository.

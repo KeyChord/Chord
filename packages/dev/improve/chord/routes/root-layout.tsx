@@ -8,7 +8,8 @@ import {
 } from "@chord/dev.improve.chord.lib.state/query-client";
 
 refetchOnFocus();
-const queryClient = createQueryClient({
+/** Shared by every page. Exported so Storybook can clear it between stories. */
+export const queryClient = createQueryClient({
   onMutationError: (error) => toast.danger(errorMessage(error, "Something went wrong.")),
 });
 

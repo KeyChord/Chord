@@ -1,1 +1,1 @@
-export { RootLayout } from '#root-layout';
+export { queryClient, RootLayout } from '#root-layout';

@@ -1,0 +1,4 @@
+/* The app gives #root the window's full height; Storybook renders into its own root. */
+#storybook-root {
+	height: 100%;
+}
