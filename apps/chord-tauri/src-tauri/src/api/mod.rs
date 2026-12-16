@@ -106,10 +106,9 @@ pub trait Api {
     ) -> AppResult<()>;
     async fn set_default_global_prefix_for_placeholders(symbol: String) -> AppResult<()>;
     async fn set_hint_panel_layout(layout: String) -> AppResult<()>;
-    async fn set_activation_keys(leader: Option<String>, push: String) -> AppResult<()>;
+    async fn set_activation_keys(leader: String, push: String) -> AppResult<()>;
     async fn set_caps_activation(mode: String, window_ms: u32) -> AppResult<()>;
     async fn set_instant_mode_modifier(modifier: String) -> AppResult<()>;
-    async fn set_instant_activation(enabled: bool, require_key: bool) -> AppResult<()>;
     async fn set_typing_sounds_enabled(enabled: bool) -> AppResult<()>;
     async fn set_control_space_enabled(enabled: bool) -> AppResult<()>;
     async fn set_beta_updates_enabled(enabled: bool) -> AppResult<()>;

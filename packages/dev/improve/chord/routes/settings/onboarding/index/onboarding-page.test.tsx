@@ -202,8 +202,8 @@ test("welcome, practice and recap follow the ordered physical binding", () => {
   expect(done).toContain("Right Option + F19");
 });
 
-test("push-only practice shows one held key and retries the same gesture", () => {
-  const keys = { leader: null, push: "Digit8" };
+test("practice with a custom Leader highlights both keys and retries the same gesture", () => {
+  const keys = { leader: "F5", push: "Digit8" };
   const practicing = render(
     <PracticeView
       progress={{ ...initialPractice, inChordMode: true }}
@@ -212,9 +212,9 @@ test("push-only practice shows one held key and retries the same gesture", () =>
     />,
     keys,
   );
-  expect(practicing).toMatch(/Press and hold <kbd[^>]*>8<\/kbd>/);
+  expect(practicing).toMatch(/Hold <kbd[^>]*>F5<\/kbd>, then press and hold <kbd[^>]*>8<\/kbd>/);
   expect(practicing).toMatch(/data-key="Digit8"[^>]*data-pressed="true"/);
-  expect(practicing).not.toContain("You can now release");
+  expect(practicing).toContain("You can now release F5.");
   expect(practicing).not.toContain("tap Caps Lock");
   const retry = render(
     <PracticeView

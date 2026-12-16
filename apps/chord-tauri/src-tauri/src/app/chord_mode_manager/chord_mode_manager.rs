@@ -84,6 +84,19 @@ impl ChordModeManager {
         self.input_manager.activation_keys()
     }
 
+    /// The key whose release ends the chord (see `ChordInputManager::push_key`).
+    pub fn push_key(&self) -> Key {
+        self.input_manager.push_key()
+    }
+
+    pub fn take_push(&self, key: Key) {
+        self.input_manager.take_push(key);
+    }
+
+    pub fn release_push(&self, key: Key) {
+        self.input_manager.release_push(key);
+    }
+
     pub fn is_inserting(&self) -> bool {
         self.input_manager.is_inserting()
     }
@@ -122,20 +135,20 @@ impl ChordModeManager {
             .configure_meta_commands(hints, halt_loop_template)
     }
 
-    /// `instant`: the Instant Mode key that started the chord with Push, if it did.
+    /// `instant`: the Instant Mode key, when it started the chord with Leader.
     pub fn ensure_active(
         &self,
         activation: ActivationKeys,
         held_modifiers: &[Key],
-        instant: Option<crate::models::InstantModeModifier>,
+        instant: Option<Key>,
     ) -> Result<()> {
         log::debug!("Activating Chord Mode");
         let settings = self.handle.app_state().settings();
         self.input_manager.begin(
             activation,
             held_modifiers,
-            instant.unwrap_or_else(|| settings.instant_mode_modifier()),
-            instant.is_some(),
+            settings.instant_mode_modifier(),
+            instant,
         );
         let is_hint_panel_hidden = settings.is_hint_panel_hidden_by_default();
         // The panel only shows the chord. Whatever goes wrong with it, and however long

@@ -11,31 +11,23 @@ import {
 import { Label } from "@chord/dev.improve.chord.components.ui.label";
 import { Select } from "@chord/dev.improve.chord.components.ui.select";
 import { Switch } from "@chord/dev.improve.chord.components.ui.switch";
-import { ToggleGroup, ToggleGroupItem } from "@chord/dev.improve.chord.components.ui.toggle-group";
 import { desktopPlatform, useSettingsState } from "@chord/dev.improve.chord.lib.state";
 import {
   INSTANT_MODE_MODIFIERS,
-  instantModeModifierCodes,
   instantModeModifierLabel,
-  instantModeModifierName,
 } from "@chord/dev.improve.chord.lib.state/instant-mode-modifier";
 import {
   CapsActivationMode,
-  InstantModeModifier,
+  type InstantModeModifier,
   type CapsActivation,
-  type InstantActivation,
 } from "@chord/dev.improve.chord.lib.typeshare";
 import { ActivationShortcutKeys } from "@chord/dev.improve.chord.routes.settings._components.shortcut-keys";
 import {
   ACTIVATION_KEY_GROUPS,
   DEFAULT_ACTIVATION_KEYS,
   activationKeyName,
-  activationKeysForStyle,
-  activationStyle,
-  type ActivationStyle,
   activationKeysLabel,
   availableInstantModeKey,
-  canStartInInstantMode,
   isPrintableActivationKey,
   type ActivationKeys,
 } from "@chord/dev.improve.chord.lib.state/activation-keys";
@@ -46,13 +38,11 @@ export function ActivationTriggerCard() {
   const settings = useSettingsState().data;
   const current = settings?.activationKeys ?? DEFAULT_ACTIVATION_KEYS;
   const save = useMutation({
-    mutationFn: ({ leader, push }: ActivationKeys) =>
-      taurpc.setActivationKeys(leader ?? null, push),
+    mutationFn: ({ leader, push }: ActivationKeys) => taurpc.setActivationKeys(leader, push),
   });
   const shown = save.isPending ? save.variables : current;
-  const leader = shown.leader && activationKeyName(shown.leader);
+  const leader = activationKeyName(shown.leader);
   const push = activationKeyName(shown.push);
-  const style = activationStyle(shown);
   const disabled = !settings || save.isPending;
   return (
     <Card size="sm">
@@ -65,89 +55,36 @@ export function ActivationTriggerCard() {
           <div className="min-w-0">
             <p className="preference-label">Start a chord</p>
             <p className="preference-description">
-              {leader ? (
-                <>
-                  Hold {leader}, then press {push}. You can now release {leader}.{" "}
-                </>
-              ) : (
-                <>Press {push}. </>
-              )}
-              Keep holding {push} while you type the chord, then release it to run.
+              Hold {leader}, then press {push}. You can now release {leader}. Keep holding {push}{" "}
+              while you type the chord, then release it to run.
             </p>
           </div>
           <div className="shrink-0">
             <ActivationShortcutKeys label={activationKeysLabel(shown)} />
           </div>
         </div>
-        <div className="preference-row">
-          <div className="min-w-0 flex-1">
-            <p id="activation-style-label" className="preference-label">
-              Activation
-            </p>
-            <p id="activation-style-description" className="preference-description">
-              {style === "leaderPush"
-                ? "Two keys, Caps Lock + Space by default, so every key keeps its usual job."
-                : "One key you hold for the whole chord, such as Right Command. Chord takes every press of it."}
-            </p>
-          </div>
-          <ToggleGroup
-            type="single"
-            size="sm"
-            aria-labelledby="activation-style-label"
-            aria-describedby="activation-style-description"
-            value={style}
-            isDisabled={disabled}
-            onValueChange={(value) => {
-              if (!value || value === style) return;
-              save.mutate(
-                activationKeysForStyle(
-                  value as ActivationStyle,
-                  settings?.instantModeModifier ?? InstantModeModifier.MetaRight,
-                ),
-              );
-            }}
-          >
-            <ToggleGroupItem value="leaderPush">Leader + Push</ToggleGroupItem>
-            <ToggleGroupItem value="chordKey">Chord key</ToggleGroupItem>
-          </ToggleGroup>
-        </div>
-        {style === "leaderPush" ? (
-          <>
-            <ActivationKeyRow
-              roleName="leader"
-              keys={shown}
-              disabled={disabled}
-              onChange={(value) => save.mutate({ leader: value, push: shown.push })}
-            >
-              Hold before pressing Push.
-              {shown.leader &&
-                shown.leader !== "CapsLock" &&
-                (isPrintableActivationKey(shown.leader) ? (
-                  <> Pressing {leader} can type into the focused app as you start a chord.</>
-                ) : (
-                  <> The focused app also receives {leader}.</>
-                ))}
-            </ActivationKeyRow>
-            <ActivationKeyRow
-              roleName="push"
-              keys={shown}
-              disabled={disabled}
-              onChange={(push) => save.mutate({ leader: shown.leader, push })}
-            >
-              Hold throughout the chord. Releasing this key runs it.
-            </ActivationKeyRow>
-          </>
-        ) : (
-          <ActivationKeyRow
-            roleName="chord-key"
-            keys={shown}
-            disabled={disabled}
-            onChange={(push) => save.mutate({ leader: null, push })}
-          >
-            Hold throughout the chord. Releasing this key runs it. {push} no longer{" "}
-            {isPrintableActivationKey(shown.push) ? "types or does" : "does"} anything else.
-          </ActivationKeyRow>
-        )}
+        <ActivationKeyRow
+          roleName="leader"
+          keys={shown}
+          disabled={disabled}
+          onChange={(value) => save.mutate({ leader: value, push: shown.push })}
+        >
+          Hold before pressing Push.
+          {shown.leader !== "CapsLock" &&
+            (isPrintableActivationKey(shown.leader) ? (
+              <> Pressing {leader} can type into the focused app as you start a chord.</>
+            ) : (
+              <> The focused app also receives {leader}.</>
+            ))}
+        </ActivationKeyRow>
+        <ActivationKeyRow
+          roleName="push"
+          keys={shown}
+          disabled={disabled}
+          onChange={(push) => save.mutate({ leader: shown.leader, push })}
+        >
+          Hold throughout the chord. Releasing this key runs it.
+        </ActivationKeyRow>
         {save.isError && (
           <p role="alert" className="preference-description">
             Couldn’t save the activation keys.
@@ -159,7 +96,6 @@ export function ActivationTriggerCard() {
         {shown.leader === DEFAULT_ACTIVATION_KEYS.leader &&
           shown.push === DEFAULT_ACTIVATION_KEYS.push && <ControlSpaceRow />}
         <InstantModeKeyRow activation={shown} />
-        {style === "leaderPush" && <InstantActivationRows activation={shown} />}
         <TypingSoundsRow />
         {desktopPlatform === "macos" &&
           (current.leader === "CapsLock" || current.push === "CapsLock") && <VoiceOverWarning />}
@@ -175,16 +111,14 @@ function ActivationKeyRow({
   onChange,
   children,
 }: {
-  roleName: "leader" | "push" | "chord-key";
+  roleName: "leader" | "push";
   keys: ActivationKeys;
   disabled: boolean;
   onChange: (value: string) => void;
   children: React.ReactNode;
 }) {
-  const isLeader = roleName === "leader";
-  const role = roleName === "chord-key" ? "push" : roleName;
-  const other = isLeader ? keys.push : keys.leader;
-  const label = { leader: "Leader key", push: "Push key", "chord-key": "Chord key" }[roleName];
+  const other = roleName === "leader" ? keys.push : keys.leader;
+  const label = { leader: "Leader key", push: "Push key" }[roleName];
   return (
     <div className="preference-row">
       <div className="min-w-0 flex-1">
@@ -199,7 +133,7 @@ function ActivationKeyRow({
         id={roleName}
         className="mac-popup"
         aria-describedby={roleName + "-description"}
-        value={keys[role] ?? ""}
+        value={keys[roleName]}
         disabled={disabled}
         onChange={(event) => onChange(event.currentTarget.value)}
       >
@@ -231,6 +165,8 @@ function InstantModeKeyRow({ activation }: { activation: ActivationKeys }) {
   if (current === undefined) return null;
   const shown = save.isPending && save.variables ? save.variables : current;
   const key = availableInstantModeKey(shown, activation);
+  const leader = activationKeyName(activation.leader);
+  const push = activationKeyName(activation.push);
 
   return (
     <div className="preference-row">
@@ -241,8 +177,11 @@ function InstantModeKeyRow({ activation }: { activation: ActivationKeys }) {
         <p id="instant-mode-key-description" className="preference-description">
           {key ? (
             <>
-              After a global prefix, hold {key} and every key you press runs at once. Release it to
-              type several keys, then press it again to run them.
+              Hold {leader} and press {key}, or press {key} during a chord, and every key you press
+              while holding {key} runs at once. Hold {push} to type several keys, which run when you
+              release it. A symbol typed first, such as -, stays in front of each key. To keep more
+              keys in front, release {key} while holding {push} and press it again. Releasing {key}{" "}
+              ends the chord.
             </>
           ) : (
             "Activation already uses this key. Choose another key to use Instant Mode."
@@ -260,86 +199,6 @@ function InstantModeKeyRow({ activation }: { activation: ActivationKeys }) {
         }}
       />
     </div>
-  );
-}
-
-/**
- * Starting a chord in Instant Mode with the Instant Mode key and Push, as Command + Space.
- * Only the macOS key tap can hold Push back and give it to the app afterwards.
- */
-function InstantActivationRows({ activation }: { activation: ActivationKeys }) {
-  const settings = useSettingsState().data;
-  const save = useMutation({
-    mutationFn: ({ enabled, requireKey }: InstantActivation) =>
-      taurpc.setInstantActivation(enabled, requireKey),
-  });
-  if (!settings?.instantActivation || desktopPlatform !== "macos") return null;
-  const modifier = settings.instantModeModifier;
-  if (!canStartInInstantMode(modifier, activation)) return null;
-  const shown = save.isPending ? save.variables : settings.instantActivation;
-  const key = instantModeModifierName(modifier);
-  const push = activationKeyName(activation.push);
-  const shortcut = `${key} + ${push}`;
-  const codes = instantModeModifierCodes(modifier);
-  const spotlight = codes[0]!.startsWith("Meta") && activation.push === "Space";
-  // A one-sided key leaves the other side to the focused app.
-  const otherSide =
-    codes.length === 1 &&
-    activationKeyName(
-      codes[0]!.replace(/(Left|Right)$/, (side) => (side === "Left" ? "Right" : "Left")),
-    );
-
-  return (
-    <>
-      <div className="preference-row">
-        <div className="min-w-0 flex-1">
-          <Label htmlFor="instant-activation" className="preference-label">
-            Start in Instant Mode with {shortcut}
-          </Label>
-          <p id="instant-activation-description" className="preference-description">
-            Hold {key} and {push}, then type a global prefix such as -. Every key you press while{" "}
-            {key} is held runs at once. Lift {key} to type more keys, as in Instant Mode; releasing{" "}
-            {push} ends the chord.
-            {otherSide && ` ${otherSide} + ${push} reaches the focused app as usual.`}
-          </p>
-          {save.isError && (
-            <p role="alert" className="text-xs text-destructive">
-              Couldn’t save the Instant Mode shortcut.
-            </p>
-          )}
-        </div>
-        <Switch
-          id="instant-activation"
-          aria-label={`Start in Instant Mode with ${shortcut}`}
-          aria-describedby="instant-activation-description"
-          checked={shown.enabled}
-          disabled={save.isPending}
-          onCheckedChange={(enabled) => save.mutate({ ...shown, enabled })}
-        />
-      </div>
-      {shown.enabled && (
-        <div className="preference-row">
-          <div className="min-w-0 flex-1">
-            <Label htmlFor="instant-activation-require-key" className="preference-label">
-              Wait for a key
-            </Label>
-            <p id="instant-activation-require-key-description" className="preference-description">
-              Start only when you press another key with {key} held. Release {push} first and the
-              focused app gets {shortcut} as usual
-              {spotlight ? ", so Spotlight still opens" : ""}.
-            </p>
-          </div>
-          <Switch
-            id="instant-activation-require-key"
-            aria-label="Wait for a key"
-            aria-describedby="instant-activation-require-key-description"
-            checked={shown.requireKey}
-            disabled={save.isPending}
-            onCheckedChange={(requireKey) => save.mutate({ ...shown, requireKey })}
-          />
-        </div>
-      )}
-    </>
   );
 }
 

@@ -43,20 +43,21 @@ impl Default for CapsActivation {
     }
 }
 
-/// The physical keys that start a chord. With no Leader, pressing Push starts it directly.
+/// The physical keys that start a chord: Push pressed while Leader is held. Every
+/// chord starts with Leader. Leader with the Instant Mode key starts one in Instant
+/// Mode instead (see `InstantModeModifier`).
 #[typeshare]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "ActivationKeyCodes")]
 pub struct ActivationKeys {
-    #[typeshare(typescript(type = "Key | null"))]
-    pub leader: Option<Key>,
+    pub leader: Key,
     pub push: Key,
 }
 
 impl Default for ActivationKeys {
     fn default() -> Self {
         Self {
-            leader: Some(Key(CapsLock)),
+            leader: Key(CapsLock),
             push: Key(Space),
         }
     }
@@ -65,30 +66,23 @@ impl Default for ActivationKeys {
 impl ActivationKeys {
     /// The activation shown in native shortcut labels and hints.
     pub fn label(self) -> String {
-        let push = self.push.label();
-        match self.leader {
-            Some(leader) => format!("{} + {push}", leader.label()),
-            None => push,
-        }
+        format!("{} + {}", self.leader.label(), self.push.label())
     }
 
-    pub fn parse(leader: Option<&str>, push: &str) -> Result<Self> {
-        let leader = leader
-            .map(|code| activation_key(code, "Leader"))
-            .transpose()?;
+    pub fn parse(leader: &str, push: &str) -> Result<Self> {
+        let leader = activation_key(leader, "Leader")?;
         let push = activation_key(push, "Push")?;
-        ensure!(
-            leader != Some(push),
-            "Leader and Push must be different keys"
-        );
+        ensure!(leader != push, "Leader and Push must be different keys");
         Ok(Self { leader, push })
     }
 }
 
+/// A binding saved without a Leader, from the versions that let Push start a chord
+/// alone, fails to load and falls back to the default.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ActivationKeyCodes {
-    leader: Option<String>,
+    leader: String,
     push: String,
 }
 
@@ -96,7 +90,7 @@ impl TryFrom<ActivationKeyCodes> for ActivationKeys {
     type Error = anyhow::Error;
 
     fn try_from(codes: ActivationKeyCodes) -> Result<Self> {
-        Self::parse(codes.leader.as_deref(), &codes.push)
+        Self::parse(&codes.leader, &codes.push)
     }
 }
 
@@ -213,19 +207,15 @@ mod tests {
     }
 
     #[test]
-    fn physical_codes_round_trip_including_push_only() {
+    fn physical_codes_round_trip() {
         for (keys, value) in [
             (
                 ActivationKeys::default(),
                 json!({"leader":"CapsLock", "push":"Space"}),
             ),
             (
-                ActivationKeys::parse(Some("ShiftRight"), "KeyJ").unwrap(),
+                ActivationKeys::parse("ShiftRight", "KeyJ").unwrap(),
                 json!({"leader":"ShiftRight", "push":"KeyJ"}),
-            ),
-            (
-                ActivationKeys::parse(None, "NumpadEnter").unwrap(),
-                json!({"leader":null, "push":"NumpadEnter"}),
             ),
         ] {
             assert_eq!(to_value(keys).unwrap(), value);
@@ -235,7 +225,7 @@ mod tests {
 
     #[test]
     fn rejects_duplicate_keys_aliases_and_unobservable_codes_in_both_roles() {
-        assert!(ActivationKeys::parse(Some("Space"), "Space").is_err());
+        assert!(ActivationKeys::parse("Space", "Space").is_err());
         for code in [
             "",
             "?",
@@ -246,12 +236,14 @@ mod tests {
             "MediaPlayPause",
             "Power",
         ] {
-            assert!(ActivationKeys::parse(Some(code), "KeyA").is_err(), "{code}");
-            assert!(ActivationKeys::parse(None, code).is_err(), "{code}");
+            assert!(ActivationKeys::parse(code, "Space").is_err(), "{code}");
+            assert!(ActivationKeys::parse("CapsLock", code).is_err(), "{code}");
         }
         for value in [
             json!(null),
             json!({"leader":"CapsLock"}),
+            json!({"leader":null,"push":"NumpadEnter"}),
+            json!({"push":"NumpadEnter"}),
             json!({"push":null}),
             json!({"leader":42,"push":"Space"}),
             json!({"leader":"Space","push":"Space"}),
@@ -266,12 +258,12 @@ mod tests {
         for code in ["Fn", "F20", "F21", "F22", "F23", "F24"] {
             let observable = (code == "Fn") == cfg!(target_os = "macos");
             assert_eq!(
-                ActivationKeys::parse(Some(code), "Space").is_ok(),
+                ActivationKeys::parse(code, "Space").is_ok(),
                 observable,
                 "{code}"
             );
             assert_eq!(
-                ActivationKeys::parse(None, code).is_ok(),
+                ActivationKeys::parse("CapsLock", code).is_ok(),
                 observable,
                 "{code}"
             );

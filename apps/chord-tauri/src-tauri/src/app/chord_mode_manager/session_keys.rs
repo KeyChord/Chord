@@ -8,9 +8,13 @@ use std::collections::HashSet;
 pub(super) struct SessionKeys {
     pub activation: ActivationKeys,
     pub instant_modifier: InstantModeModifier,
-    /// The chord was started with the Instant Mode key and Push (see
-    /// `InstantActivation`), without Leader.
-    pub instant_session: bool,
+    /// The Instant Mode key that took over from Push: with Leader it started the chord,
+    /// or it was pressed during it (see `InstantModeModifier`). The chord ends when it
+    /// comes up, and Push only buffers keys while it is held.
+    instant: Option<Key>,
+    /// The Instant Mode key was lifted with Push held, giving the chord back to Push:
+    /// pressing it again locks the whole input (see `InstantModeModifier`).
+    relock: bool,
     held: HashSet<Key>,
     carried: HashSet<Key>,
     pending_leader: Vec<QuoteEdit>,
@@ -34,12 +38,12 @@ impl SessionKeys {
         activation: ActivationKeys,
         held_modifiers: &[Key],
         instant_modifier: InstantModeModifier,
-        instant_session: bool,
+        instant: Option<Key>,
     ) -> Self {
         let mut session = Self {
             activation,
             instant_modifier,
-            instant_session,
+            instant,
             ..Default::default()
         };
         session.resume(held_modifiers);
@@ -52,11 +56,8 @@ impl SessionKeys {
         let modifiers = Key::modifiers();
         self.held.retain(|key| !modifiers.contains(key));
         self.held.extend(held_modifiers);
-        // An Instant Mode chord starts without Leader.
-        if !self.instant_session {
-            self.held.extend(self.activation.leader);
-        }
-        self.held.insert(self.activation.push);
+        self.held.insert(self.activation.leader);
+        self.held.insert(self.push());
         self.pending_leader.clear();
         self.carried.clear();
     }
@@ -80,8 +81,45 @@ impl SessionKeys {
         }
     }
 
+    /// Leader, Push, and the Instant Mode key once it has taken over from Push.
     pub fn is_activation_key(&self, key: &Key) -> bool {
-        Some(*key) == self.activation.leader || *key == self.activation.push
+        *key == self.activation.leader || *key == self.activation.push || Some(*key) == self.instant
+    }
+
+    /// The key whose release ends the chord: Push, or the Instant Mode key once it has
+    /// taken over.
+    pub fn push(&self) -> Key {
+        self.instant.unwrap_or(self.activation.push)
+    }
+
+    /// The Instant Mode key has taken over from Push.
+    pub fn is_instant(&self) -> bool {
+        self.instant.is_some()
+    }
+
+    /// `key`, the Instant Mode key, takes over from Push.
+    pub fn take_push(&mut self, key: Key) {
+        self.instant = Some(key);
+    }
+
+    /// `key` comes up. When it is the Instant Mode key and Push is held, the chord goes
+    /// back to Push, which ends it when it comes up.
+    pub fn release_push(&mut self, key: Key) {
+        if self.instant == Some(key) && self.held.contains(&self.activation.push) {
+            self.instant = None;
+            self.relock = true;
+        }
+    }
+
+    /// The Instant Mode key gave the chord back to Push earlier: pressing it again
+    /// locks the whole input.
+    pub fn relocks(&self) -> bool {
+        self.relock
+    }
+
+    /// In Instant Mode, Push is held: keys are buffered, to run when it comes up.
+    pub fn buffering(&self) -> bool {
+        self.instant.is_some() && self.held.contains(&self.activation.push)
     }
 
     pub fn chord_keys(&self) -> impl Iterator<Item = &Key> {
@@ -124,13 +162,13 @@ impl SessionKeys {
     ) -> QuoteChange {
         self.track(event);
         let edit = match event {
-            KeyEvent::Release(key) if Some(*key) == self.activation.leader => None,
+            KeyEvent::Release(key) if *key == self.activation.leader => None,
             KeyEvent::Release(_) => return QuoteChange::Unchanged,
             KeyEvent::Press(key) => {
                 let Some(edit) = self.quote_edit(key, caps_lock) else {
                     return QuoteChange::Unchanged;
                 };
-                if self.activation.leader == Some(*key) {
+                if self.activation.leader == *key {
                     self.pending_leader.push(edit);
                     return QuoteChange::Unchanged;
                 }
@@ -193,7 +231,7 @@ mod tests {
             ActivationKeys::default(),
             &[Key(Fn)],
             InstantModeModifier::Meta,
-            false,
+            None,
         );
         assert!(session.chord_keys().any(|key| key.0 == Fn));
         // The keyboard holds no modifier when A is pressed.
@@ -211,7 +249,7 @@ mod tests {
             ActivationKeys::default(),
             &[],
             InstantModeModifier::Meta,
-            false,
+            None,
         );
         session.follow_modifiers(&[Key(ShiftLeft)], &Press(Key(ShiftLeft)));
         assert!(!session.chord_event(&Press(Key(ShiftLeft))).repeat);
@@ -228,14 +266,14 @@ mod tests {
     #[test]
     fn carried_role_modifiers_do_not_block_text_but_fresh_shift_still_capitalizes() {
         let activation = ActivationKeys {
-            leader: Some(Key(ControlRight)),
+            leader: Key(ControlRight),
             push: Key(ShiftLeft),
         };
         let mut session = SessionKeys::new(
             activation,
             &[Key(ControlRight), Key(ShiftLeft)],
             InstantModeModifier::Shift,
-            false,
+            None,
         );
         let mut text = String::new();
         session.open_quote();
@@ -261,12 +299,12 @@ mod tests {
         {
             let mut session = SessionKeys::new(
                 ActivationKeys {
-                    leader: Some(Key(leader)),
+                    leader: Key(leader),
                     push: Key(Tab),
                 },
                 &[],
                 InstantModeModifier::Meta,
-                false,
+                None,
             );
             session.open_quote();
             let mut text = before.to_string();
@@ -300,12 +338,12 @@ mod tests {
     fn escape_leader_can_cancel_with_a_tap_or_close_with_push() {
         let mut session = SessionKeys::new(
             ActivationKeys {
-                leader: Some(Key(Escape)),
+                leader: Key(Escape),
                 push: Key(F6),
             },
             &[],
             InstantModeModifier::Meta,
-            false,
+            None,
         );
         session.open_quote();
         let mut text = String::new();

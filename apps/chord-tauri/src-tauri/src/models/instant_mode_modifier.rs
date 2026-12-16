@@ -3,10 +3,13 @@ use keycode::KeyMappingCode;
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
-/// The modifier held for Instant Mode: with a global prefix locked, each key pressed
-/// while it is held runs the prefix and that key at once. Chosen in Settings. Either
-/// side of a modifier, or only one: the other side then stays an ordinary modifier, so
-/// Left Command+Space still opens Spotlight while Right Command+Space starts a chord.
+/// The modifier that starts Instant Mode: pressed with Leader (Caps Lock+Command) it
+/// starts a chord in Instant Mode, and pressed during a chord (Caps Lock+Space, then
+/// Command) it switches the chord to it. It then takes over from Push: each key pressed
+/// while it is held runs at once, after the locked first key if there is one, and
+/// lifting it ends the chord. Holding Push (Space) meanwhile buffers keys, which run
+/// when Push comes up. Chosen in Settings. Either side of a modifier, or only one: the
+/// other side then stays an ordinary modifier, so Left Command shortcuts keep working.
 #[typeshare]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -91,33 +94,6 @@ const SIDED_MODIFIERS: [Key; 8] = {
         Key(AltRight),
     ]
 };
-
-/// Starting a chord with the Instant Mode key and Push alone, as Command+Space: the chord
-/// is in Instant Mode from its first key and, like any chord, ends when Push comes up.
-/// The thumbs hold the two keys and the other fingers are free for the chord; lifting
-/// the Instant Mode key with Push still down buffers keys as usual.
-#[typeshare]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InstantActivation {
-    pub enabled: bool,
-    /// Push is held back, and the chord starts only when another key follows it with
-    /// the Instant Mode key held. Releasing Push first, or pressing a key without the
-    /// Instant Mode key, gives the focused app the keys as they were typed:
-    /// Command+Space still opens Spotlight, and Shift+Space still types a space.
-    pub require_key: bool,
-}
-
-/// Off, as it takes over a shortcut the system or the person may use. Once on, a key
-/// has to follow, so only a deliberate gesture starts a chord.
-impl Default for InstantActivation {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            require_key: true,
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {

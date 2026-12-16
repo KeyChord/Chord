@@ -18,17 +18,18 @@ pub struct ChordInputState {
     /// the chord. Chord stays active after Push is released until the activation gesture closes the quote.
     pub inserting: bool,
 
-    /// Retained prefix boundaries in `input`, ascending. Global Instant Mode fixes the
-    /// first boundary when its key (Command by default) locks the buffer. Keys typed
-    /// with Shift held, unless Shift is that key, form blocks after it. Backspace removes
-    /// a whole block when no suffix remains.
+    /// Retained prefix boundaries in `input`, ascending. In Instant Mode the first key
+    /// locks when it is global, and lifting the Instant Mode key (Right Command by
+    /// default) with Push held and pressing it again locks the whole input. Keys typed
+    /// with Shift held, unless Shift is that key, form blocks after it. Backspace
+    /// removes a whole block when no suffix remains.
     pub blocks: Vec<u32>,
 
     /// A block is still being typed with Shift held; it becomes solid on release.
     pub open_block: bool,
 
-    /// A global prefix is locked in `blocks`: true while the Instant Mode key is held,
-    /// false while buffering a suffix. None outside Instant Mode.
+    /// The Instant Mode key has taken over from Push: true while each key runs at once,
+    /// false while Push is held to buffer keys. None outside Instant Mode.
     pub instant_mode: Option<bool>,
 
     /// The chord currently being pressed down.

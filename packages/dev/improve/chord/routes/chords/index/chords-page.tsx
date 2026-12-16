@@ -1,7 +1,7 @@
 import type { AppSettingsState, Chord, ChordExecutionState, ChordHint, ChordInputState, ChordMacrosState, ChordPanelState, ChordReference, FrontmostState, HintPanelState, InstantModeModifier } from '@chord/dev.improve.chord.lib.typeshare';
 import { cn } from '@chord/com.npmjs.utils-cn';
 import { ActivationKeyLabel, hasKeySymbol, Kbd, KeyLabel } from '@chord/dev.improve.chord.components.ui.kbd';
-import { activationKeysLabel, availableInstantModeKey, DEFAULT_ACTIVATION_KEYS, type ActivationKeys } from '@chord/dev.improve.chord.lib.state/activation-keys';
+import { activationKeyName, activationKeysLabel, availableInstantModeKey, DEFAULT_ACTIVATION_KEYS, type ActivationKeys } from '@chord/dev.improve.chord.lib.state/activation-keys';
 import { useHintPanelState } from '@chord/dev.improve.chord.lib.state/hint-panel';
 import { getCollapseEarlierKeys } from '@chord/dev.improve.chord.lib.state/panel-preferences';
 import { defaultInstantModeModifier } from '@chord/dev.improve.chord.lib.state/instant-mode-modifier';
@@ -224,6 +224,7 @@ export function ChordsPageContent({
 	const { loops, metaCommands, haltLoopTemplate } = chordExecutionData;
 	const isFloating = chordPanelState.layout === 'floating-bottom';
 	const instantKeyName = availableInstantModeKey(instantModeModifier ?? defaultInstantModeModifier(), activationKeys);
+	const pushKeyName = activationKeyName(activationKeys.push);
 
 	const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
 	const [surfaceVersion, setSurfaceVersion] = useState(0);
@@ -428,9 +429,8 @@ export function ChordsPageContent({
 				? 'open'
 				: undefined;
 	const insertText = chordInputState.inserting ? chordInputState.quotes.at(-1) ?? '' : undefined;
-	const escapeClosesQuote = !activationKeys.leader && activationKeys.push === 'Escape';
 	const insertShortcuts = <>
-		<ActivationKeyLabel label={activationKeysLabel(activationKeys)} /> closes the quote{!escapeClosesQuote && ' · Esc cancels'}
+		<ActivationKeyLabel label={activationKeysLabel(activationKeys)} /> closes the quote · Esc cancels
 	</>;
 	const currentPrefixLength = selectedTokens.length;
 	const commandPrefix = getCommandPrefix(selectedTokens);
@@ -632,7 +632,7 @@ export function ChordsPageContent({
 						<div
 							role="status"
 							className="mb-1.5 text-center text-xs font-medium text-sky-800 dark:text-sky-200"
-							title={!instantKeyName ? undefined : chordInputState.instantMode ? `Release ${instantKeyName} to type a multikey chord` : `Press ${instantKeyName} to run buffered keys`}
+							title={!instantKeyName ? undefined : chordInputState.instantMode ? `Hold ${pushKeyName} to type several keys · Release ${instantKeyName} to finish` : `Release ${pushKeyName} to run the keys typed`}
 						>
 							{chordInputState.instantMode ? 'Instant Mode' : 'Buffering'}
 						</div>

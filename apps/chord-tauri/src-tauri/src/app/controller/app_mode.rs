@@ -1,5 +1,5 @@
 use crate::app::AppHandleExt;
-use crate::models::{ActivationKeys, CapturedKeyEvent, InstantModeModifier, Key, KeyEvent};
+use crate::models::{ActivationKeys, CapturedKeyEvent, Key, KeyEvent};
 use crate::state::{AppModeObservable, AppModeState, Observable};
 use anyhow::Result;
 use atomic_enum::atomic_enum;
@@ -51,6 +51,16 @@ impl AppController {
                 // Each key is read with the modifiers that are down, never with one
                 // whose release the chord did not see.
                 chord_mode_manager.follow_held_modifiers(input);
+                // The Instant Mode key takes over from Push, as the keyboard decided, and
+                // lifted with Push held gives the chord back to it.
+                match key_event {
+                    KeyEvent::Press(key) if input.instant.is_some() => {
+                        chord_mode_manager.take_push(*key);
+                    }
+                    KeyEvent::Release(key) => chord_mode_manager.release_push(*key),
+                    KeyEvent::Press(_) => {}
+                }
+                let push = chord_mode_manager.push_key();
                 if chord_mode_manager.is_inserting() {
                     if input.activation_keys == activation && input.activates_chord_mode() {
                         chord_mode_manager.finish_insert(&input.held_modifiers)?;
@@ -64,7 +74,7 @@ impl AppController {
                 } else {
                     let handled = chord_mode_manager.handle_key_event(key_event);
                     // Push release ends capture even when a handler or the panel fails.
-                    if *key_event == KeyEvent::Release(activation.push) {
+                    if *key_event == KeyEvent::Release(push) {
                         self.set_idle_mode()?;
                     }
                     handled?;
@@ -72,23 +82,16 @@ impl AppController {
             }
             AppMode::Idle => {
                 if input.activates_chord_mode() {
-                    self.set_chord_mode(
+                    // Leader and the Instant Mode key start the chord in Instant Mode.
+                    let instant = match key_event {
+                        KeyEvent::Press(key) if input.instant.is_some() => Some(*key),
+                        _ => None,
+                    };
+                    self.set_chord_mode(input.activation_keys, &input.held_modifiers, instant)?;
+                    self.handle.app_state().keyboard().on_normal_mode_started(
                         input.activation_keys,
-                        &input.held_modifiers,
-                        input.instant,
-                    )?;
-                    if input.instant.is_none() {
-                        self.handle.app_state().keyboard().on_normal_mode_started(
-                            input.activation_keys,
-                            input.caps_lock_before_leader,
-                        );
-                    } else if *key_event != KeyEvent::Press(input.activation_keys.push) {
-                        // The key that confirmed an Instant Mode start is the chord's first.
-                        self.handle
-                            .app_state()
-                            .chord_mode_manager()
-                            .handle_key_event(key_event)?;
-                    }
+                        input.caps_lock_before_leader,
+                    );
                 }
             }
         }
@@ -114,7 +117,7 @@ impl AppController {
         &self,
         activation: ActivationKeys,
         held_modifiers: &[Key],
-        instant: Option<InstantModeModifier>,
+        instant: Option<Key>,
     ) -> Result<()> {
         let state = self.handle.app_state();
         if let Err(error) = state.frontmost().refresh_chord_context() {

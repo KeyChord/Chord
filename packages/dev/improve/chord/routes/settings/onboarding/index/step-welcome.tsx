@@ -42,7 +42,7 @@ export function WelcomeStep({
         <ol className="space-y-2">
           <Instruction number={1} state="current">
             <StartChordInstruction keys={activation} />
-            {activation.leader && <> You can now release {activationKeyName(activation.leader)}.</>}
+            <> You can now release {activationKeyName(activation.leader)}.</>
           </Instruction>
           <Instruction number={2} state="current">
             Keep holding {push} and type{" "}

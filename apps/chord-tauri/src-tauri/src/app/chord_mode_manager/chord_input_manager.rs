@@ -1,6 +1,6 @@
 use super::chord_loops::{ChordLoops, run_plan, select_run_window};
 use super::chord_sequence::{ChordSequence, ChordSequenceDispatch, ChordTaskQueue};
-use super::instant_mode::{InstantInput, handle_instant_key_event};
+use super::instant_mode::{InstantInput, InstantSession, handle_instant_key_event};
 use super::session_keys::{QuoteChange, SessionKeys};
 use super::typing_sound::TypingSound;
 use crate::app::AppHandleExt;
@@ -155,22 +155,42 @@ impl ChordInputManager {
         self.sequence.lock().keys.activation
     }
 
+    /// The key whose release ends the chord: Push, or the Instant Mode key once it has
+    /// taken over.
+    pub fn push_key(&self) -> Key {
+        self.sequence.lock().keys.push()
+    }
+
+    /// `key`, the Instant Mode key, takes over from Push (see `InstantModeModifier`).
+    /// Its press, handled next, switches the chord to Instant Mode.
+    pub fn take_push(&self, key: Key) {
+        self.sequence.lock().keys.take_push(key);
+    }
+
+    /// See `SessionKeys::release_push`.
+    pub fn release_push(&self, key: Key) {
+        self.sequence.lock().keys.release_push(key);
+    }
+
     /// Pin the bindings and the physical modifier snapshot from the activating press.
-    /// `instant_session`: the chord was started with the Instant Mode key and Push
-    /// (see `InstantActivation`), without Leader.
+    /// `instant`: the Instant Mode key, when it started the chord with Leader.
     pub fn begin(
         &self,
         activation: ActivationKeys,
         held_modifiers: &[Key],
         instant_modifier: InstantModeModifier,
-        instant_session: bool,
+        instant: Option<Key>,
     ) {
-        self.sequence.lock().keys = SessionKeys::new(
-            activation,
-            held_modifiers,
-            instant_modifier,
-            instant_session,
-        );
+        self.sequence.lock().keys =
+            SessionKeys::new(activation, held_modifiers, instant_modifier, instant);
+        if instant.is_some() {
+            if let Err(error) = self.observable.set_state(|state| ChordInputState {
+                instant_mode: Some(true),
+                ..state
+            }) {
+                log::error!("Failed to show Instant Mode: {error:#}");
+            }
+        }
         if self.handle.app_state().settings().typing_sounds_enabled() {
             self.typing_sound.prepare();
         }
@@ -192,9 +212,15 @@ impl ChordInputManager {
         let keys = &mut sequence.keys;
         let activation = keys.activation;
         let role_key = keys.is_activation_key(key);
-        let instant_modifier = keys.instant_modifier;
-        let first_instant_modifier = !keys.chord_keys().any(|key| instant_modifier.is_key(key));
+        let push = keys.push();
         let event = keys.chord_event(key_event);
+        let instant_session = InstantSession {
+            modifier: keys.instant_modifier,
+            push: keys.is_instant().then_some(push),
+            relock: keys.relocks(),
+            run_key: activation.push,
+            buffering: keys.buffering(),
+        };
         let held: Vec<Key> = keys.chord_keys().copied().collect();
         let fn_held = held.iter().any(|key| key.0 == KeyMappingCode::Fn);
         drop(sequence);
@@ -211,7 +237,7 @@ impl ChordInputManager {
                 .lock()
                 .as_ref()
                 .is_some_and(|(input, _)| {
-                    activation.leader == Some(*key) || input.input.last() == Some(key)
+                    activation.leader == *key || input.input.last() == Some(key)
                 });
             if should_end {
                 self.end_active_task();
@@ -219,23 +245,22 @@ impl ChordInputManager {
         }
 
         // This is the keyboard entry point used by Chord mode. Instant input runs
-        // against a snapshot of the locked prefix; it never appends the action key.
+        // against a snapshot of the locked first key; it never appends the action key.
         let mut state = self.observable.get_state()?;
         let input_len = state.input.len();
-        let releases_instant_modifier =
-            matches!(key_event, KeyEvent::Release(key) if instant_modifier.is_key(key));
-        let instant = if role_key || (fn_held && !releases_instant_modifier) {
+        let instant_mode = state.instant_mode;
+        let instant = if fn_held && !role_key {
             InstantInput::Pass
         } else {
-            handle_instant_key_event(
-                &mut state,
-                key_event,
-                &event,
-                &held,
-                instant_modifier,
-                first_instant_modifier,
-            )
+            handle_instant_key_event(&mut state, key_event, &event, &held, instant_session)
         };
+        if instant == InstantInput::Pass && state.instant_mode != instant_mode {
+            let instant_mode = state.instant_mode;
+            self.observable.set_state(|state| ChordInputState {
+                instant_mode,
+                ..state
+            })?;
+        }
         match instant {
             InstantInput::Execute {
                 input,
@@ -247,17 +272,17 @@ impl ChordInputManager {
                 if hold {
                     self.play_typing_sound();
                 }
-                return self.execute_input(
-                    &input,
-                    &quotes,
+                // Push coming up runs what was buffered, as it does to end a chord.
+                let triggers: &[ChordEventTrigger] = if hold {
                     &[
                         ChordEventTrigger::Keydown,
                         ChordEventTrigger::Keypress,
                         ChordEventTrigger::Input,
-                    ],
-                    &event,
-                    hold,
-                );
+                    ]
+                } else {
+                    &[ChordEventTrigger::Input]
+                };
+                return self.execute_input(&input, &quotes, triggers, &event, hold);
             }
             InstantInput::Changed => {
                 let typed_prefix = state.input.len() > input_len;
@@ -300,7 +325,7 @@ impl ChordInputManager {
             KeyEvent::Release(key) => {
                 self.dispatch_current_buffer(&[ChordEventTrigger::Keyup], &event)?;
                 let state = self.observable.get_state()?;
-                if *key == activation.push && Self::should_execute_key_buffer_on_release(&state) {
+                if *key == push && Self::should_execute_key_buffer_on_release(&state) {
                     self.execute_input(
                         &state.input,
                         &state.quotes,
@@ -310,7 +335,7 @@ impl ChordInputManager {
                     )?;
                 }
             }
-            KeyEvent::Press(key) if Some(*key) == activation.leader => {
+            KeyEvent::Press(key) if *key == activation.leader => {
                 let state = self.observable.get_state()?;
                 // Blocks alone never run, so Leader repeats the last chord as on an empty buffer.
                 if !state.has_loose_keys() {
@@ -803,7 +828,6 @@ impl ChordInputManager {
         self.observable.set_state(|state| ChordInputState {
             blocks: vec![],
             open_block: false,
-            instant_mode: None,
             ..state
         })?;
         self.clear_loose_keys()
@@ -843,32 +867,17 @@ impl ChordInputManager {
             sequence.keys.open_quote();
         }
         drop(sequence);
-        self.observable.set_state(|state| {
-            // Instant Mode's locked prefix is the first block. When Shift is not the
-            // Instant Mode key, Shift blocks typed after it add to what stays, and
-            // Backspace can remove them again without unlocking the prefix.
-            let locked_len = state
-                .blocks
-                .first()
-                .map_or(0, |&end| (end as usize).min(state.input.len()));
-            let instant_mode = state.instant_mode.filter(|_| {
-                locked_len > 0
-                    && blocks.first() == state.blocks.first()
-                    && input.starts_with(&state.input[..locked_len])
-            });
-            ChordInputState {
-                input,
-                quotes,
-                inserting,
-                blocks,
-                open_block,
-                instant_mode,
-                description: None,
-                selected_input_event: None,
-                pressed_input_event: None,
-                error: None,
-                ..state
-            }
+        self.observable.set_state(|state| ChordInputState {
+            input,
+            quotes,
+            inserting,
+            blocks,
+            open_block,
+            description: None,
+            selected_input_event: None,
+            pressed_input_event: None,
+            error: None,
+            ..state
         })
     }
 
@@ -1102,7 +1111,7 @@ mod tests {
             ActivationKeys::default(),
             &[],
             InstantModeModifier::default(),
-            false,
+            None,
         );
         keys.chord_event(&Press(Key(Quote)));
         keys.open_quote();
@@ -1246,7 +1255,7 @@ mod tests {
             ActivationKeys::default(),
             &[Key(ShiftRight)],
             InstantModeModifier::default(),
-            false,
+            None,
         );
         assert!(session.chord_event(&Press(Key(KeyG))).shift_key);
     }

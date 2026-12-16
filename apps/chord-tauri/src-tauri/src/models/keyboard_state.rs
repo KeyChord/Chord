@@ -1,6 +1,6 @@
 use crate::models::{
-    ActivationKeys, CapsActivation, CapsActivationMode, CapturedKeyEvent, InstantActivation,
-    InstantModeModifier, Key, KeyEvent, KeyEventAction,
+    ActivationKeys, CapsActivation, CapsActivationMode, CapturedKeyEvent, InstantModeModifier, Key,
+    KeyEvent, KeyEventAction,
 };
 use crate::state::KeyboardObservable;
 use keycode::KeyMappingCode::{Backspace, CapsLock, Equal, Quote, ShiftLeft, ShiftRight, Tab};
@@ -122,14 +122,10 @@ struct CapsPress {
 pub(crate) struct PhysicalKeyboard {
     configured: ActivationKeys,
     active: Option<ActivationKeys>,
-    instant_activation: InstantActivation,
     instant_modifier: InstantModeModifier,
-    /// Push went down with the Instant Mode key alone and is held back (see
-    /// `InstantActivation::require_key`) until the next event says what it was.
-    pending_instant: Option<InstantModeModifier>,
-    /// The press held back goes to the focused app after all; the action for the next
-    /// event the tap answers replays it (see `KeyEventAction::Replay`).
-    replay_due: bool,
+    /// The Instant Mode key that took over from Push in the active gesture: the gesture
+    /// ends when it comes up, not Push (see `InstantModeModifier`).
+    instant_push: Option<Key>,
     gesture: u64,
     held: HashMap<Key, PhysicalPress>,
     caps_armed: bool,
@@ -181,13 +177,9 @@ impl PhysicalKeyboard {
         self.pending_caps = None;
     }
 
-    /// `modifier` is the Instant Mode key, which `activation` pairs with Push.
-    pub(crate) fn set_instant_activation(
-        &mut self,
-        activation: InstantActivation,
-        modifier: InstantModeModifier,
-    ) {
-        self.instant_activation = activation;
+    /// The key that takes over from Push, with Leader or during a chord. Applies from
+    /// the next press of it.
+    pub(crate) fn set_instant_mode_modifier(&mut self, modifier: InstantModeModifier) {
         self.instant_modifier = modifier;
     }
 
@@ -199,7 +191,7 @@ impl PhysicalKeyboard {
     /// A Caps toggle has no held key to match against. Leave the lock change to
     /// its source and remember it only long enough to pair with the next press.
     pub(crate) fn caps_toggled(&mut self, stamp: InputStamp) {
-        if self.keys().leader == Some(Key(CapsLock))
+        if self.keys().leader == Key(CapsLock)
             && !self.held.contains_key(&Key(CapsLock))
             && self.caps_activation.mode != CapsActivationMode::Hold
         {
@@ -225,8 +217,7 @@ impl PhysicalKeyboard {
     pub(crate) fn reset(&mut self) {
         self.held.clear();
         self.active = None;
-        self.pending_instant = None;
-        self.replay_due = false;
+        self.instant_push = None;
         self.caps_armed = false;
         self.pending_caps = None;
         self.inserting = false;
@@ -238,8 +229,7 @@ impl PhysicalKeyboard {
     pub(crate) fn interrupt(&mut self, keep_caps: bool) {
         let caps = keep_caps && self.held.contains_key(&Key(CapsLock));
         self.active = None;
-        self.pending_instant = None;
-        self.replay_due = false;
+        self.instant_push = None;
         self.held.retain(|key, _| caps && *key == Key(CapsLock));
         self.caps_armed &= caps;
         self.pending_caps = None;
@@ -276,7 +266,7 @@ impl PhysicalKeyboard {
             log::error!("Keyboard event queue unavailable; cancelling the incomplete gesture");
             self.overflowed = true;
             self.active = None;
-            self.pending_instant = None;
+            self.instant_push = None;
             self.caps_armed = false;
             self.pending_caps = None;
             self.inserting = false;
@@ -302,125 +292,22 @@ impl PhysicalKeyboard {
             self.pending_quote_edits = self.pending_quote_edits.saturating_sub(1);
             self.inserting = inserting;
         }
-        if !chord
-            || self
-                .active
-                .is_some_and(|keys| !self.held.contains_key(&keys.push))
-                && self.pending_quote_edits == 0
-                && !self.inserting
-        {
+        let push_up = self
+            .active
+            .is_some_and(|keys| !self.held.contains_key(&self.push(keys)));
+        if !chord || push_up && self.pending_quote_edits == 0 && !self.inserting {
             self.active = None;
         }
     }
 
-    /// Of the modifiers, only the keys of `modifier` are held: its one side, or for an
-    /// either-side key, either side or both.
-    fn holds_only(&self, modifier: InstantModeModifier) -> bool {
-        Key::MODIFIERS
-            .iter()
-            .all(|key| modifier.is_key(key) || !self.held.contains_key(key))
-            && modifier
-                .keys()
-                .iter()
-                .any(|key| self.held.contains_key(key))
-    }
-
-    /// A fresh press of Push with only the Instant Mode key held (see
-    /// `InstantActivation`). Push must be a key of its own: not Caps Lock, whose
-    /// presses are toggles, and not a side of the modifier itself.
-    fn starts_instant(&self, key: Key, keys: ActivationKeys) -> Option<InstantModeModifier> {
-        let modifier = self.instant_modifier;
-        (self.instant_activation.enabled
-            && key == keys.push
-            && key != Key(CapsLock)
-            && !modifier.is_key(&key)
-            && self.holds_only(modifier))
-        .then_some(modifier)
-    }
-
-    /// Push is held back, waiting for the event that says whether it started a chord.
-    /// Returns what to do with `event` when it settles that here; otherwise the event
-    /// is captured as usual, with Push given back first if the event decided against
-    /// the chord.
-    fn settle_pending_instant(
-        &mut self,
-        modifier: InstantModeModifier,
-        keys: ActivationKeys,
-        event: &KeyEvent,
-        native_repeat: bool,
-    ) -> Option<(KeyEventAction, Option<CapturedKeyEvent>)> {
-        let (KeyEvent::Press(key) | KeyEvent::Release(key)) = *event;
-        match event {
-            // Push repeating stays with the gesture.
-            KeyEvent::Press(_) if key == keys.push => {
-                return Some((KeyEventAction::Consume, None));
-            }
-            // The Instant Mode key can come up and go down again while Push is held: the
-            // next key decides. Held back too, so that the app gets it in order if Push
-            // is given back.
-            KeyEvent::Press(_) | KeyEvent::Release(_) if modifier.is_key(&key) => {
-                match event {
-                    KeyEvent::Press(_) => {
-                        self.held.insert(key, PhysicalPress::default());
-                    }
-                    KeyEvent::Release(_) => {
-                        self.held.remove(&key);
-                    }
-                }
-                return Some((KeyEventAction::Defer, None));
-            }
-            // Another key with the modifier held alone: the chord starts with it.
-            KeyEvent::Press(_)
-                if !native_repeat
-                    && !self.held.contains_key(&key)
-                    && !Key::MODIFIERS.contains(&key)
-                    && key != Key(CapsLock)
-                    && self.holds_only(modifier) =>
-            {
-                self.pending_instant = None;
-                self.start_gesture(keys);
-                // Push now belongs to the chord, which ends with its release.
-                self.held.insert(
-                    keys.push,
-                    PhysicalPress {
-                        owner: Some(self.gesture),
-                        activation_role: true,
-                    },
-                );
-                self.held.insert(
-                    key,
-                    PhysicalPress {
-                        owner: Some(self.gesture),
-                        activation_role: false,
-                    },
-                );
-                let input = self.captured(
-                    KeyEvent::Press(key),
-                    keys,
-                    None,
-                    true,
-                    false,
-                    Some(modifier),
-                );
-                return Some((KeyEventAction::Discard, Some(input)));
-            }
-            // Releasing some other key decides nothing.
-            KeyEvent::Release(_) if key != keys.push => return None,
-            _ => {}
-        }
-        // Push came up, or a key went down without the modifier alone: Push was an
-        // ordinary shortcut or keystroke, and the rest of it goes to the app too.
-        self.pending_instant = None;
-        if let Some(push) = self.held.get_mut(&keys.push) {
-            push.owner = None;
-            push.activation_role = false;
-        }
-        self.replay_due = true;
-        None
+    /// The key whose release ends the active gesture.
+    fn push(&self, keys: ActivationKeys) -> Key {
+        self.instant_push.unwrap_or(keys.push)
     }
 
     fn start_gesture(&mut self, keys: ActivationKeys) {
         self.active = Some(keys);
+        self.instant_push = None;
         self.gesture = self.gesture.wrapping_add(1);
         self.inserting = false;
         self.pending_quote_edits = 0;
@@ -491,8 +378,6 @@ impl PhysicalKeyboard {
         self.capture_with_stamp(event, native_repeat, caps_lock_on, evidence, stamp)
     }
 
-    /// The action is the one for the event this call is about: it replays a press held
-    /// back earlier when the event, or a release before it, gave that press back.
     pub(crate) fn capture_with_stamp(
         &mut self,
         event: KeyEvent,
@@ -501,13 +386,7 @@ impl PhysicalKeyboard {
         evidence: LeaderEvidence,
         stamp: InputStamp,
     ) -> (KeyEventAction, Option<CapturedKeyEvent>) {
-        let (action, input) =
-            self.capture_event(event, native_repeat, caps_lock_on, evidence, stamp);
-        if !std::mem::take(&mut self.replay_due) {
-            return (action, input);
-        }
-        let forward = action.forwards();
-        (KeyEventAction::Replay { forward }, input)
+        self.capture_event(event, native_repeat, caps_lock_on, evidence, stamp)
     }
 
     fn capture_event(
@@ -519,20 +398,13 @@ impl PhysicalKeyboard {
         stamp: InputStamp,
     ) -> (KeyEventAction, Option<CapturedKeyEvent>) {
         let keys = self.keys();
-        if let Some(modifier) = self.pending_instant {
-            if let Some(settled) =
-                self.settle_pending_instant(modifier, keys, &event, native_repeat)
-            {
-                return settled;
-            }
-        }
         let (KeyEvent::Press(key) | KeyEvent::Release(key)) = event;
         let timed_caps = match event {
             KeyEvent::Press(_) => {
                 let pending = self.pending_caps.take();
                 if key == Key(CapsLock)
                     && caps_lock_on.is_some()
-                    && keys.leader == Some(key)
+                    && keys.leader == key
                     && self.caps_activation.mode == CapsActivationMode::Timed
                     && evidence != LeaderEvidence::BlindCaps
                     && !native_repeat
@@ -544,7 +416,7 @@ impl PhysicalKeyboard {
                     });
                 }
                 pending.filter(|caps| {
-                    keys.leader == Some(Key(CapsLock))
+                    keys.leader == Key(CapsLock)
                         && key == keys.push
                         && !native_repeat
                         && !stamp.modified
@@ -556,7 +428,7 @@ impl PhysicalKeyboard {
         };
         let was_active = self.active();
         let mut activates = false;
-        // The Instant Mode key this press starts a chord with (see `InstantActivation`).
+        // This press of the Instant Mode key takes over from Push (see `InstantModeModifier`).
         let mut instant = None;
         let (consume, deliver) = match event {
             KeyEvent::Press(_) => {
@@ -568,7 +440,7 @@ impl PhysicalKeyboard {
                         && was_active
                         && (self.inserting
                             || self.pending_quote_edits != 0
-                            || (key != keys.push && Some(key) != keys.leader))
+                            || (key != keys.push && key != keys.leader))
                         && key != Key(CapsLock);
                     (owner.is_some(), deliver)
                 } else if native_repeat {
@@ -578,41 +450,38 @@ impl PhysicalKeyboard {
                     if key == Key(CapsLock) {
                         self.caps_armed = caps_lock_on == Some(false);
                     }
+                    let leader_down = self.held.contains_key(&keys.leader)
+                        && (keys.leader != Key(CapsLock) || self.caps_armed);
+                    // Once the Instant Mode key has taken over, Push is only held to
+                    // buffer keys: pressing it again with Leader starts nothing.
+                    let instant_gesture =
+                        was_active && self.instant_push.is_some() && !self.inserting;
                     activates = !self.overflowed
+                        && !instant_gesture
                         && (key != Key(CapsLock) || caps_lock_on.is_some())
                         && key == keys.push
-                        && match keys.leader {
-                            None => true,
-                            Some(_)
-                                if evidence == LeaderEvidence::ControlSpace
-                                    && keys == ActivationKeys::default() =>
-                            {
+                        && match evidence {
+                            LeaderEvidence::ControlSpace if keys == ActivationKeys::default() => {
                                 true
                             }
-                            Some(_) if evidence == LeaderEvidence::BlindCaps => false,
-                            Some(leader) => {
-                                timed_caps.is_some()
-                                    || (self.held.contains_key(&leader)
-                                        && (leader != Key(CapsLock) || self.caps_armed))
-                            }
+                            LeaderEvidence::BlindCaps => false,
+                            _ => timed_caps.is_some() || leader_down,
                         };
-                    instant = (!activates && !was_active && !self.overflowed)
-                        .then(|| self.starts_instant(key, keys))
-                        .flatten();
-                    if let Some(modifier) = instant {
-                        if self.instant_activation.require_key {
-                            self.pending_instant = Some(modifier);
-                            self.held.insert(
-                                key,
-                                PhysicalPress {
-                                    owner: Some(self.gesture),
-                                    activation_role: true,
-                                },
-                            );
-                            return (KeyEventAction::Defer, None);
-                        }
-                        activates = true;
-                    }
+                    // The Instant Mode key takes over from Push: pressed with Leader it
+                    // starts the chord, and pressed while Push holds one it switches it.
+                    let takes_push = !self.overflowed
+                        && !activates
+                        && self.instant_modifier.is_key(&key)
+                        && key != keys.leader
+                        && key != keys.push
+                        && if was_active {
+                            self.instant_push.is_none()
+                                && !self.inserting
+                                && self.held.contains_key(&keys.push)
+                        } else {
+                            evidence == LeaderEvidence::PhysicalKeys && leader_down
+                        };
+                    activates |= takes_push && !was_active;
                     let consume = if key == Key(CapsLock) {
                         caps_lock_on.is_some()
                     } else {
@@ -621,8 +490,13 @@ impl PhysicalKeyboard {
                     if activates {
                         self.start_gesture(keys);
                     }
-                    let activation_role =
-                        activates || (was_active && !self.inserting && keys.leader == Some(key));
+                    if takes_push {
+                        self.instant_push = Some(key);
+                        instant = Some(self.instant_modifier);
+                    }
+                    let activation_role = activates
+                        || takes_push
+                        || (was_active && !self.inserting && keys.leader == key);
                     self.held.insert(
                         key,
                         PhysicalPress {
@@ -631,9 +505,7 @@ impl PhysicalKeyboard {
                         },
                     );
                     if activates {
-                        if let Some(leader) =
-                            keys.leader.and_then(|leader| self.held.get_mut(&leader))
-                        {
+                        if let Some(leader) = self.held.get_mut(&keys.leader) {
                             leader.activation_role = true;
                         }
                         // A remote Control+Space activation can also have a physical
@@ -658,7 +530,14 @@ impl PhysicalKeyboard {
                     self.caps_armed = false;
                 }
                 if was_active
-                    && key == keys.push
+                    && self.instant_push == Some(key)
+                    && self.held.contains_key(&keys.push)
+                {
+                    // With Push still held, the chord goes back to it, and the next
+                    // press of the Instant Mode key takes over again.
+                    self.instant_push = None;
+                } else if was_active
+                    && key == self.push(keys)
                     && self.pending_quote_edits == 0
                     && !self.inserting
                 {
@@ -686,7 +565,7 @@ impl PhysicalKeyboard {
             && !activates
             && matches!(event, KeyEvent::Press(_))
             && key != keys.push
-            && Some(key) != keys.leader
+            && key != keys.leader
             && (matches!(key.0, Quote | Backspace | Equal | Tab) || key.is_digit());
         if may_edit_quote {
             self.pending_quote_edits += 1;
@@ -711,7 +590,7 @@ impl PhysicalKeyboard {
 }
 
 pub(crate) fn uses_caps(keys: ActivationKeys) -> bool {
-    keys.push == Key(CapsLock) || keys.leader == Some(Key(CapsLock))
+    keys.push == Key(CapsLock) || keys.leader == Key(CapsLock)
 }
 
 #[injectable]
@@ -777,7 +656,9 @@ mod binding_matrix {
             .filter_map(|usage| KeyMap::from_usb_code(0x07, usage).ok()?.code)
             .chain([Fn])
             .filter_map(|code| {
-                ActivationKeys::parse(None, &code.to_string())
+                let code = code.to_string();
+                ActivationKeys::parse("Space", &code)
+                    .or_else(|_| ActivationKeys::parse("CapsLock", &code))
                     .ok()
                     .map(|keys| keys.push)
             })
@@ -785,9 +666,7 @@ mod binding_matrix {
         assert!(keys.len() > 90);
         for &push in &keys {
             assert_native_key_round_trip(push);
-            for leader in std::iter::once(None)
-                .chain(keys.iter().copied().filter(|&key| key != push).map(Some))
-            {
+            for leader in keys.iter().copied().filter(|&key| key != push) {
                 let binding = ActivationKeys { leader, push };
                 let mut input = PhysicalKeyboard::default();
                 input.set_activation_keys(binding);
@@ -797,24 +676,20 @@ mod binding_matrix {
                     let activated = event.is_some_and(|event| event.activates_chord_mode());
                     (action, activated)
                 };
-                if let Some(leader) = leader {
-                    assert!(!send(KeyEvent::Press(push), false).1, "{binding:?}");
-                    assert!(!send(KeyEvent::Press(leader), false).1, "{binding:?}");
-                    assert!(!send(KeyEvent::Press(push), true).1, "{binding:?}");
-                    assert!(!send(KeyEvent::Release(push), false).1, "{binding:?}");
-                    assert!(!send(KeyEvent::Release(leader), false).1, "{binding:?}");
-                    assert!(!send(KeyEvent::Press(push), false).1, "{binding:?}");
-                    send(KeyEvent::Release(push), false);
-                    send(KeyEvent::Press(leader), false);
-                }
+                assert!(!send(KeyEvent::Press(push), false).1, "{binding:?}");
+                assert!(!send(KeyEvent::Press(leader), false).1, "{binding:?}");
+                assert!(!send(KeyEvent::Press(push), true).1, "{binding:?}");
+                assert!(!send(KeyEvent::Release(push), false).1, "{binding:?}");
+                assert!(!send(KeyEvent::Release(leader), false).1, "{binding:?}");
+                assert!(!send(KeyEvent::Press(push), false).1, "{binding:?}");
+                send(KeyEvent::Release(push), false);
+                send(KeyEvent::Press(leader), false);
                 assert_eq!(
                     send(KeyEvent::Press(push), false),
                     (KeyEventAction::Consume, true),
                     "{binding:?}"
                 );
-                if let Some(leader) = leader {
-                    assert!(!send(KeyEvent::Release(leader), false).1, "{binding:?}");
-                }
+                assert!(!send(KeyEvent::Release(leader), false).1, "{binding:?}");
                 assert_eq!(
                     send(KeyEvent::Press(push), true),
                     (KeyEventAction::Consume, false),
@@ -837,9 +712,9 @@ mod tests {
     use KeyEventAction::{Consume, Forward};
     use keycode::KeyMappingCode::{self, *};
 
-    fn keys(leader: Option<KeyMappingCode>, push: KeyMappingCode) -> ActivationKeys {
+    fn keys(leader: KeyMappingCode, push: KeyMappingCode) -> ActivationKeys {
         ActivationKeys {
-            leader: leader.map(Key),
+            leader: Key(leader),
             push: Key(push),
         }
     }
@@ -996,7 +871,7 @@ mod tests {
     #[test]
     fn timed_caps_uses_the_configured_window_and_remembers_the_prior_lock() {
         let mut keyboard = PhysicalKeyboard::default();
-        keyboard.set_activation_keys(keys(Some(CapsLock), KeyJ));
+        keyboard.set_activation_keys(keys(CapsLock, KeyJ));
         keyboard.set_caps_activation(CapsActivation::new(CapsActivationMode::Timed, 180).unwrap());
         for (push_at, expected) in [(190, true), (191, false)] {
             press_at(&mut keyboard, CapsLock, stamp(10, 0));
@@ -1077,9 +952,9 @@ mod tests {
         assert!(state.up(Space).1.is_some());
 
         for binding in [
-            keys(Some(ShiftLeft), Space),
-            keys(None, F13),
-            keys(Some(CapsLock), KeyZ),
+            keys(ShiftLeft, Space),
+            keys(KeyJ, F13),
+            keys(CapsLock, KeyZ),
         ] {
             state.set_activation_keys(binding);
             assert_eq!(
@@ -1090,7 +965,7 @@ mod tests {
             );
             state.up(Space);
         }
-        state.set_activation_keys(keys(Some(ControlRight), Space));
+        state.set_activation_keys(keys(ControlRight, Space));
         state.down(ControlRight);
         assert!(
             state
@@ -1105,16 +980,11 @@ mod tests {
     fn a_blind_caps_push_cannot_rely_on_a_leader_whose_release_may_have_been_missed() {
         let mut state = PhysicalKeyboard::default();
         let caps = || KeyEvent::Press(Key(CapsLock));
-        state.set_activation_keys(keys(Some(KeyJ), CapsLock));
+        state.set_activation_keys(keys(KeyJ, CapsLock));
         state.down(KeyJ);
         let blind =
             state.capture_with_leader(caps(), false, Some(false), LeaderEvidence::BlindCaps);
         assert!(!blind.1.unwrap().activates_chord_mode());
-        state.up(CapsLock);
-        state.set_activation_keys(keys(None, CapsLock));
-        let blind =
-            state.capture_with_leader(caps(), false, Some(false), LeaderEvidence::BlindCaps);
-        assert!(blind.1.unwrap().activates_chord_mode());
     }
 
     #[test]
@@ -1143,7 +1013,7 @@ mod tests {
     fn push_before_leader_and_repeats_never_reinterpret_the_original_down() {
         for (leader, push) in [(CapsLock, Space), (ShiftRight, KeyJ), (KeyK, AltRight)] {
             let mut state = PhysicalKeyboard::default();
-            state.set_activation_keys(keys(Some(leader), push));
+            state.set_activation_keys(keys(leader, push));
             assert_eq!(state.down(push).0, Forward);
             state.down(leader);
             for press in [state.repeat(push), state.down(push)] {
@@ -1161,7 +1031,7 @@ mod tests {
     #[test]
     fn side_specific_modifiers_and_forwarded_releases_follow_the_physical_down() {
         let mut state = PhysicalKeyboard::default();
-        let binding = keys(Some(ControlRight), ShiftLeft);
+        let binding = keys(ControlRight, ShiftLeft);
         state.set_activation_keys(binding);
         state.down(ControlLeft);
         assert_eq!(state.down(ShiftLeft).0, Forward);
@@ -1184,8 +1054,8 @@ mod tests {
     #[test]
     fn rebind_during_hold_keeps_the_original_push_and_next_gesture_uses_new_keys() {
         let mut state = PhysicalKeyboard::default();
-        let first = keys(Some(KeyD), KeyF);
-        let next = keys(None, F13);
+        let first = keys(KeyD, KeyF);
+        let next = keys(KeyG, F13);
         state.set_activation_keys(first);
         assert_eq!(state.down(KeyD).0, Forward);
         let activation = state.down(KeyF).1.unwrap();
@@ -1197,6 +1067,7 @@ mod tests {
         assert_eq!(state.up(KeyD).0, Forward);
         let first_release = state.up(KeyF).1.unwrap();
         assert_eq!(first_release.activation_keys, first);
+        assert_eq!(state.down(KeyG).0, Forward);
         let second = state.down(F13).1.unwrap();
         assert_eq!(second.activation_keys, next);
         assert!(second.activates_chord_mode());
@@ -1206,12 +1077,13 @@ mod tests {
     }
 
     #[test]
-    fn leaderless_push_requires_a_fresh_down_after_ownership_reset() {
+    fn push_requires_a_fresh_down_after_ownership_reset() {
         for push in [F13, KeyZ, ControlLeft, Space, CapsLock] {
             let mut state = PhysicalKeyboard::default();
-            state.set_activation_keys(keys(None, push));
+            state.set_activation_keys(keys(ShiftRight, push));
             for _ in 0..2 {
                 state.reset();
+                state.down(ShiftRight);
                 assert_eq!(state.repeat(push).0, Forward);
                 assert_eq!(state.up(push).0, Forward);
                 assert!(state.down(push).1.unwrap().activates_chord_mode());
@@ -1224,7 +1096,7 @@ mod tests {
     #[test]
     fn caps_mapping_and_fallback_follow_current_gesture_until_release() {
         let mut state = PhysicalKeyboard::default();
-        let f13 = keys(None, F13);
+        let f13 = keys(ShiftRight, F13);
         assert!(state.needs_caps_remap());
         state.down(CapsLock);
         state.down(Space);
@@ -1242,8 +1114,9 @@ mod tests {
         state.up(CapsLock);
         state.up(Space);
 
+        state.down(ShiftRight);
         state.down(F13);
-        state.set_activation_keys(keys(Some(KeyJ), CapsLock));
+        state.set_activation_keys(keys(KeyJ, CapsLock));
         assert!(!state.needs_caps_remap());
         state.up(F13);
         assert!(state.needs_caps_remap());
@@ -1253,12 +1126,13 @@ mod tests {
     fn quote_edits_pin_the_binding_across_push_up_until_controller_decides() {
         for edit in [Quote, Backspace, Equal, Tab, Digit2] {
             let mut state = PhysicalKeyboard::default();
-            let original = keys(None, F13);
+            let original = keys(ShiftRight, F13);
             state.set_activation_keys(original);
+            state.down(ShiftRight);
             state.down(F13);
             let opening = state.down(edit).1.unwrap();
             state.up(F13);
-            state.set_activation_keys(keys(None, F14));
+            state.set_activation_keys(keys(ShiftRight, F14));
             state.processed(&opening, true, true);
             assert!(state.active());
             assert!(!state.down(F14).1.unwrap().activates_chord_mode());
@@ -1271,7 +1145,8 @@ mod tests {
     #[test]
     fn queue_overflow_cancels_the_partial_gesture_without_losing_key_up_pairing() {
         let mut state = PhysicalKeyboard::default();
-        state.set_activation_keys(keys(None, F13));
+        state.set_activation_keys(keys(ShiftRight, F13));
+        state.down(ShiftRight);
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         let pending = state.down(F13).1.unwrap();
         state.enqueue(&tx, pending);
@@ -1292,196 +1167,147 @@ mod tests {
         action
     }
 
-    fn instant(require_key: bool, modifier: InstantModeModifier) -> PhysicalKeyboard {
+    /// Caps Lock + Space, held.
+    fn in_chord(state: &mut PhysicalKeyboard) {
+        state.down(CapsLock);
+        assert!(state.down(Space).1.unwrap().activates_chord_mode());
+    }
+
+    #[test]
+    fn caps_and_the_instant_mode_key_start_a_chord_that_ends_when_the_key_comes_up() {
         let mut state = PhysicalKeyboard::default();
-        state.set_instant_activation(
-            InstantActivation {
-                enabled: true,
-                require_key,
-            },
-            modifier,
-        );
-        state
-    }
-
-    #[test]
-    fn command_space_alone_is_held_back_and_given_back_when_space_comes_up() {
-        let mut state = instant(true, InstantModeModifier::Meta);
-        assert_eq!(unheard(state.down(MetaLeft)), Forward);
-        assert_eq!(unheard(state.down(Space)), KeyEventAction::Defer);
-        assert_eq!(unheard(state.repeat(Space)), Consume);
-        // Spotlight gets Command+Space as Space comes up.
-        assert_eq!(
-            unheard(state.up(Space)),
-            KeyEventAction::Replay { forward: true }
-        );
-        assert!(!state.active());
-        assert_eq!(unheard(state.up(MetaLeft)), Forward);
-        assert_eq!(unheard(state.down(KeyA)), Forward);
-    }
-
-    #[test]
-    fn lifting_the_modifier_with_space_down_decides_nothing_until_the_next_key() {
-        // "I a": Shift comes up before Space, then Space: a typed space.
-        let mut state = instant(true, InstantModeModifier::Shift);
-        state.down(ShiftLeft);
-        assert_eq!(unheard(state.down(Space)), KeyEventAction::Defer);
-        assert_eq!(unheard(state.up(ShiftLeft)), KeyEventAction::Defer);
-        assert_eq!(
-            unheard(state.up(Space)),
-            KeyEventAction::Replay { forward: true }
-        );
-        assert_eq!(unheard(state.down(KeyA)), Forward);
-        state.up(KeyA);
-        // Rolled over: `a` goes down before Space comes up, without Shift.
-        state.down(ShiftLeft);
-        assert_eq!(unheard(state.down(Space)), KeyEventAction::Defer);
-        assert_eq!(unheard(state.up(ShiftLeft)), KeyEventAction::Defer);
-        assert_eq!(
-            unheard(state.down(KeyA)),
-            KeyEventAction::Replay { forward: true }
-        );
-        assert_eq!(unheard(state.up(Space)), Forward);
-        assert!(!state.active());
-    }
-
-    #[test]
-    fn only_right_command_starts_a_chord_when_it_is_the_instant_mode_key() {
-        let mut state = instant(false, InstantModeModifier::MetaRight);
-        // Left Command+Space is Spotlight's, untouched.
-        assert_eq!(unheard(state.down(MetaLeft)), Forward);
-        assert_eq!(unheard(state.down(Space)), Forward);
-        assert_eq!(unheard(state.up(Space)), Forward);
-        // So is Space with both sides down: Left Command makes it another combination.
-        state.down(MetaRight);
-        assert_eq!(unheard(state.down(Space)), Forward);
-        state.up(Space);
-        state.up(MetaLeft);
-        let (_, start) = state.down(Space);
+        state.set_instant_mode_modifier(InstantModeModifier::MetaRight);
+        state.down(CapsLock);
+        let (action, start) = state.down(MetaRight);
+        assert_eq!(action, Consume);
         let start = start.unwrap();
         assert!(start.activates_chord_mode());
         assert_eq!(start.instant, Some(InstantModeModifier::MetaRight));
-    }
-
-    #[test]
-    fn a_key_with_command_held_starts_the_chord_and_space_ends_it() {
-        let mut state = instant(true, InstantModeModifier::Meta);
-        state.down(MetaRight);
-        assert_eq!(unheard(state.down(Space)), KeyEventAction::Defer);
-        let (action, start) = state.down(Minus);
-        assert_eq!(action, KeyEventAction::Discard);
-        let start = start.unwrap();
-        assert!(start.activates_chord_mode());
-        assert_eq!(start.event, KeyEvent::Press(Key(Minus)));
-        assert_eq!(start.instant, Some(InstantModeModifier::Meta));
-        assert_eq!(start.held_modifiers, [Key(MetaRight)]);
-        state.processed(&start, true, false);
-        assert_eq!(state.up(Minus).0, Consume);
+        assert_eq!(start.activation_keys, ActivationKeys::default());
         assert_eq!(state.down(KeyA).0, Consume);
         state.up(KeyA);
-        // Lifting Command only stops running keys at once; the chord goes on.
-        let (action, lifted) = state.up(MetaRight);
-        assert_eq!(action, Forward);
-        state.processed(&lifted.unwrap(), true, false);
-        assert!(state.active());
-        assert_eq!(state.down(KeyW).0, Consume);
-        state.up(KeyW);
-        assert_eq!(state.repeat(Space).0, Consume);
-        let (action, end) = state.up(Space);
+        assert_eq!(state.up(CapsLock).0, Consume);
+        // Space buffers keys and comes up without ending the chord.
+        let (action, space) = state.down(Space);
         assert_eq!(action, Consume);
-        assert_eq!(end.unwrap().instant, None);
-        assert!(!state.active());
-        assert_eq!(unheard(state.down(KeyA)), Forward);
-    }
-
-    #[test]
-    fn the_modifier_can_be_lifted_and_pressed_again_before_the_key() {
-        let mut state = instant(true, InstantModeModifier::Meta);
-        state.down(MetaLeft);
-        state.down(Space);
-        assert_eq!(unheard(state.up(MetaLeft)), KeyEventAction::Defer);
-        assert_eq!(unheard(state.down(MetaRight)), KeyEventAction::Defer);
-        let start = state.down(Slash).1.unwrap();
-        assert!(start.activates_chord_mode());
-        assert_eq!(start.held_modifiers, [Key(MetaRight)]);
-    }
-
-    #[test]
-    fn another_modifier_or_a_repeat_gives_the_gesture_back() {
-        let mut state = instant(true, InstantModeModifier::Shift);
-        state.down(ShiftLeft);
-        assert_eq!(unheard(state.down(Space)), KeyEventAction::Defer);
-        assert_eq!(
-            unheard(state.down(ControlLeft)),
-            KeyEventAction::Replay { forward: true }
-        );
-        assert_eq!(unheard(state.repeat(Space)), Forward);
-        assert_eq!(unheard(state.up(Space)), Forward);
-        state.up(ControlLeft);
-        state.up(ShiftLeft);
-        // A repeat of a key held from before decides against the chord as well.
-        state.down(ShiftLeft);
-        state.down(KeyI);
-        assert_eq!(unheard(state.down(Space)), KeyEventAction::Defer);
-        assert_eq!(
-            unheard(state.repeat(KeyI)),
-            KeyEventAction::Replay { forward: true }
-        );
-        assert!(!state.active());
-    }
-
-    #[test]
-    fn without_waiting_for_a_key_push_starts_the_chord_and_ends_it() {
-        let mut state = instant(false, InstantModeModifier::Meta);
-        state.down(MetaLeft);
-        let (action, start) = state.down(Space);
+        assert!(!space.unwrap().activates_chord_mode());
+        assert_eq!(state.down(KeyB).0, Consume);
+        state.up(KeyB);
+        let (action, space) = state.up(Space);
         assert_eq!(action, Consume);
-        let start = start.unwrap();
-        assert!(start.activates_chord_mode());
-        assert_eq!(start.instant, Some(InstantModeModifier::Meta));
-        state.processed(&start, true, false);
-        let (_, lifted) = state.up(MetaLeft);
-        state.processed(&lifted.unwrap(), true, false);
+        assert_eq!(space.unwrap().event, KeyEvent::Release(Key(Space)));
         assert!(state.active());
-        assert_eq!(state.down(Minus).0, Consume);
-        state.up(Minus);
-        state.up(Space);
+        let (action, end) = state.up(MetaRight);
+        assert_eq!(action, Consume);
+        assert_eq!(end.unwrap().event, KeyEvent::Release(Key(MetaRight)));
         assert!(!state.active());
+        assert_eq!(unheard(state.down(KeyC)), Forward);
     }
 
     #[test]
-    fn instant_starts_need_the_setting_and_the_modifier_alone() {
+    fn the_instant_mode_key_starts_nothing_without_leader_and_its_other_side_nothing_at_all() {
         let mut state = PhysicalKeyboard::default();
-        state.down(MetaLeft);
+        state.set_instant_mode_modifier(InstantModeModifier::MetaRight);
+        // Command+Space is Spotlight's.
+        assert_eq!(unheard(state.down(MetaRight)), Forward);
         assert_eq!(unheard(state.down(Space)), Forward);
-        let mut state = instant(true, InstantModeModifier::Meta);
-        state.down(MetaLeft);
-        state.down(ShiftLeft);
-        assert_eq!(unheard(state.down(Space)), Forward);
-        let mut state = instant(true, InstantModeModifier::Meta);
-        state.down(ShiftLeft);
-        assert_eq!(unheard(state.down(Space)), Forward);
-        // Caps+Space with Command held is still an ordinary start.
-        let mut state = instant(true, InstantModeModifier::Meta);
-        state.down(MetaLeft);
+        state.up(Space);
+        state.up(MetaRight);
+        // Left Command stays an ordinary modifier, with Leader too.
         state.down(CapsLock);
+        assert_eq!(unheard(state.down(MetaLeft)), Forward);
+        state.up(MetaLeft);
+        // Pressed before Leader, it is a modifier held into the chord.
+        state.up(CapsLock);
+        state.down(MetaRight);
+        state.down(CapsLock);
+        assert_eq!(unheard(state.repeat(MetaRight)), Forward);
         let start = state.down(Space).1.unwrap();
         assert!(start.activates_chord_mode());
         assert_eq!(start.instant, None);
     }
 
     #[test]
-    fn a_lost_modifier_release_still_needs_the_next_key_to_decide() {
-        let mut state = instant(true, InstantModeModifier::Meta);
-        state.down(MetaLeft);
-        assert_eq!(unheard(state.down(Space)), KeyEventAction::Defer);
-        // Command's release never arrived; the next key shows it up, without Command.
-        let released = state.release_unseen_modifiers(up_except(&[]), Some(Key(KeyA)));
-        assert_eq!(released.keys, [Key(MetaLeft)]);
-        assert_eq!(
-            unheard(state.down(KeyA)),
-            KeyEventAction::Replay { forward: true }
-        );
-        assert_eq!(unheard(state.up(Space)), Forward);
+    fn the_instant_mode_key_pressed_during_a_chord_takes_over_from_push() {
+        let mut state = PhysicalKeyboard::default();
+        state.set_instant_mode_modifier(InstantModeModifier::MetaRight);
+        in_chord(&mut state);
+        let (action, switch) = state.down(MetaRight);
+        assert_eq!(action, Consume);
+        let switch = switch.unwrap();
+        assert!(!switch.activates_chord_mode());
+        assert_eq!(switch.instant, Some(InstantModeModifier::MetaRight));
+        // Space now only buffers: lifting it keeps the chord, and pressing it again
+        // with Caps still held starts no other.
+        assert!(state.up(Space).1.is_some());
+        assert!(state.active());
+        let (action, again) = state.down(Space);
+        assert_eq!(action, Consume);
+        assert!(!again.unwrap().activates_chord_mode());
+        state.up(Space);
+        let (action, end) = state.up(MetaRight);
+        assert_eq!(action, Consume);
+        assert!(end.is_some());
+        assert!(!state.active());
+    }
+
+    #[test]
+    fn lifting_the_instant_mode_key_with_space_down_gives_the_chord_back_to_space() {
+        let mut state = PhysicalKeyboard::default();
+        state.set_instant_mode_modifier(InstantModeModifier::MetaRight);
+        state.down(CapsLock);
+        state.down(MetaRight);
+        state.down(Space);
+        state.up(CapsLock);
+        let (action, lifted) = state.up(MetaRight);
+        assert_eq!(action, Consume);
+        assert!(lifted.is_some());
+        assert!(state.active());
+        // Pressed again, it takes over again.
+        let (_, again) = state.down(MetaRight);
+        assert_eq!(again.unwrap().instant, Some(InstantModeModifier::MetaRight));
+        state.up(MetaRight);
+        assert_eq!(state.repeat(Space).0, Consume);
+        // Space ends the chord once it is Push again.
+        assert!(state.up(Space).1.is_some());
+        assert!(!state.active());
+        assert_eq!(unheard(state.down(KeyA)), Forward);
+    }
+
+    #[test]
+    fn every_instant_mode_key_takes_over_and_sided_keys_only_on_their_side() {
+        use InstantModeModifier as M;
+        for (modifier, key, other) in [
+            (M::Shift, ShiftLeft, None),
+            (M::Shift, ShiftRight, None),
+            (M::ShiftLeft, ShiftLeft, Some(ShiftRight)),
+            (M::Alt, AltRight, None),
+            (M::ControlRight, ControlRight, Some(ControlLeft)),
+            (M::Meta, MetaLeft, None),
+        ] {
+            let mut state = PhysicalKeyboard::default();
+            state.set_instant_mode_modifier(modifier);
+            state.down(CapsLock);
+            if let Some(other) = other {
+                assert_eq!(unheard(state.down(other)), Forward, "{modifier:?}");
+                state.up(other);
+            }
+            let start = state.down(key).1.unwrap();
+            assert!(start.activates_chord_mode(), "{modifier:?}");
+            assert_eq!(start.instant, Some(modifier));
+            state.up(key);
+            assert!(!state.active(), "{modifier:?}");
+        }
+    }
+
+    #[test]
+    fn the_instant_mode_key_does_not_take_over_while_a_quote_is_typed() {
+        let mut state = PhysicalKeyboard::default();
+        state.set_instant_mode_modifier(InstantModeModifier::MetaRight);
+        in_chord(&mut state);
+        let quote = state.down(Quote).1.unwrap();
+        state.processed(&quote, true, true);
+        let (_, press) = state.down(MetaRight);
+        assert_eq!(press.unwrap().instant, None);
     }
 }

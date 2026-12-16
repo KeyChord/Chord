@@ -119,43 +119,7 @@ export function isPrintableActivationKey(code: string): boolean {
 }
 
 export function activationKeysLabel({ leader, push }: ActivationKeys): string {
-  return leader
-    ? `${activationKeyName(leader)} + ${activationKeyName(push)}`
-    : activationKeyName(push);
-}
-
-/** How a chord starts: Leader then Push, or a single Chord key (stored as Push with no Leader). */
-export type ActivationStyle = "leaderPush" | "chordKey";
-
-export function activationStyle(keys: ActivationKeys): ActivationStyle {
-  return keys.leader ? "leaderPush" : "chordKey";
-}
-
-/**
- * The keys to switch to when the activation style changes: Caps Lock + Space, or a right-hand
- * modifier for the thumb that the Instant Mode key leaves free.
- */
-export function activationKeysForStyle(
-  style: ActivationStyle,
-  modifier: InstantModeModifier,
-): ActivationKeys {
-  if (style === "leaderPush") return DEFAULT_ACTIVATION_KEYS;
-  const taken = instantModeModifierCodes(modifier);
-  const push = CHORD_KEY_CHOICES.find((code) => !taken.includes(code)) ?? "F18";
-  return { leader: null, push };
-}
-
-const CHORD_KEY_CHOICES = ["MetaRight", "AltRight", "ControlRight"];
-
-/**
- * Whether a chord can start in Instant Mode with this modifier and Push: Push has to be a
- * key of its own, not Caps Lock, whose presses are toggles, nor a key of the modifier.
- */
-export function canStartInInstantMode(
-  modifier: InstantModeModifier,
-  keys: ActivationKeys,
-): boolean {
-  return keys.push !== "CapsLock" && !instantModeModifierCodes(modifier).includes(keys.push);
+  return `${activationKeyName(leader)} + ${activationKeyName(push)}`;
 }
 
 /**

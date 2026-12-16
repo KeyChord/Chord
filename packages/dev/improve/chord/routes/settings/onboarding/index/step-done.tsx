@@ -56,10 +56,8 @@ export function DoneStep({
       )}
       <div className="divide-y divide-black/[0.06] rounded-[12px] border border-black/[0.08] dark:divide-white/10 dark:border-white/10">
         <Tip title="Use any chord">
-          <StartChordInstruction keys={activation} />
-          {activation.leader && (
-            <> You can now release {activationKeyName(activation.leader)}.</>
-          )}{" "}
+          <StartChordInstruction keys={activation} /> You can now release{" "}
+          {activationKeyName(activation.leader)}.{" "}
           Keep holding {push} while you type the letters, then release it to run the chord.
         </Tip>
         <Tip title="Forgot a chord?">

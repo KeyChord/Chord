@@ -63,12 +63,10 @@ export function PracticeView({
   const task = currentTask(progress, sequence);
   const activation = useActivationKeys();
   const push = activationKeyName(activation.push);
-  const leader = activation.leader && activationKeyName(activation.leader);
+  const leader = activationKeyName(activation.leader);
   const highlighted =
     task === "hold"
-      ? activation.leader
-        ? [activation.leader, activation.push]
-        : [activation.push]
+      ? [activation.leader, activation.push]
       : [activation.push, ...(task === "type" ? practiceKeyCodes(sequence) : [])];
   const stateOf = (step: "hold" | "type" | "release") => {
     if (progress.ran) return "done";
@@ -85,7 +83,7 @@ export function PracticeView({
       <ol className="space-y-3">
         <Instruction number={1} state={stateOf("hold")}>
           <StartChordInstruction keys={activation} />
-          {leader && <> You can now release {leader}.</>}
+          <> You can now release {leader}.</>
         </Instruction>
         <Instruction number={2} state={stateOf("type")}>
           Still holding {push}, type{" "}

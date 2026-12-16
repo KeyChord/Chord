@@ -498,6 +498,4 @@ test("library keycaps name the configured activation before the chord sequence",
   const pair = renderToString(<ChordKeys sequence="ab" activationKeys={keys} />);
   expect(pair).toContain('aria-label="Left Shift + 7, then ab"');
   expect(pair).not.toContain("caps-space-glyph");
-  const single = renderToString(<ChordKeys sequence="ab" activationKeys={{ push: "Numpad4" }} />);
-  expect(single).toContain('aria-label="Numpad 4, then ab"');
 });

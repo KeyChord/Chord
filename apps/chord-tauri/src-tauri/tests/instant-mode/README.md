@@ -1,66 +1,55 @@
-# LEON-562: global locked-prefix Instant Mode
+# Instant Mode
 
-While Chord mode is active (Caps Lock + Space by default), type a global symbol-led
-prefix such as `-` and press the Instant Mode key. The current buffer becomes one
-retained prefix. Every fresh action-key press while either side of that key is held
-executes prefix + key, without putting that key in the buffer. Release both sides to
-buffer a multikey suffix. The next transition from neither side to either side
-executes that suffix once and restores the original prefix. An empty suffix never
-runs the prefix. Key-first activation locks the first global symbol key, including
-the key already held when Chord mode begins. Key autorepeat does not repeat input
-actions.
+Every chord starts with the Leader (Caps Lock by default). Leader + Push (Caps Lock +
+Space) starts an ordinary chord: keys buffer while Space is held and run when it comes
+up. Leader + the Instant Mode key (Caps Lock + Right Command by default) starts one in
+Instant Mode. Pressing the Instant Mode key during an ordinary chord switches it to
+Instant Mode as well. There is no other way to start a chord: a single "Chord key"
+with no Leader, and starting with Command + Space alone, are gone, and a saved binding
+without a Leader falls back to Caps Lock + Space.
+
+Once the Instant Mode key is in, it takes over from Push. The chord lasts while it is
+held, and lifting it ends the chord (`SessionKeys::push`, `PhysicalKeyboard::push`).
+While it is held:
+
+- Each fresh key runs at once, after the locked keys if there are any. It does not
+  stay in the buffer, and autorepeat does not repeat it.
+- On its own only the first key locks, and only a global one: a symbol, or a digit
+  other than `0` (not a quote or backtick, which start quotes). `-` locks, so `-`, `a`,
+  `b` runs `-a` and `-b`. A letter locks nothing and runs alone.
+- Holding Space buffers keys instead. Releasing Space runs them after the lock
+  (`-`, hold Space, `ab`, release Space runs `-ab`), the lock stays, and the chord goes
+  on.
+- Lifting the Instant Mode key while Space is held gives the chord back to Space:
+  keys buffer, and releasing Space runs them and ends the chord.
+- Pressing the Instant Mode key again before that locks everything typed (relock).
+  `-r` with Space held, lift and press Command again, then `=` and `-` run `-r=` and
+  `-r-`, which suits repeated actions such as resizing.
+- When Caps Lock + Space starts the chord and the Instant Mode key comes in later,
+  what was typed keeps only its first key locked, if that is global, and the rest stays
+  buffered while Space is held.
 
 The Instant Mode key is chosen under Settings → General → Keyboard Shortcuts and
 stored as `instantModeModifier`: a modifier on either side (`meta`, `shift`, `alt`,
 `control`) or one side of it (`meta-right`, `shift-left`, ...). It defaults to Right
 Command on macOS and Right Ctrl elsewhere (Windows reserves Win+L), so the left side
-keeps its ordinary shortcuts: Left Command+Space still opens Spotlight. Chord reads it
-when Chord mode begins. Holding any other modifier with it, the other side of a
-one-sided key included, is another combination and runs nothing. Unless Shift is the Instant Mode key, Shift keeps its block behavior
-everywhere, global prefixes included; a Shift block typed while buffering extends
-the retained prefix, and Backspace can remove it again without unlocking. Media-key
-actions leave the held Instant Mode key out of the modifiers they add from the
-keyboard. Most cases below are written for Shift; with Command, read "Command" for
-"Shift", except that Shift+Backspace and Shift+Esc stay Shift's.
+keeps its ordinary shortcuts. Chord reads it when it changes and when a chord begins.
+It takes over only when it is neither Leader nor Push. Holding any other modifier
+with it, the other side of a one-sided key included, is another combination and runs
+nothing. Unless Shift is the Instant Mode key, Shift keeps its block behavior.
+Media-key actions leave the held Instant Mode key out of the modifiers they add from
+the keyboard.
 
-The existing `blocks` boundary holds the original prefix; `instant_mode` is `Some(true)`
-while instant, `Some(false)` while buffering, and `None` outside this mode. There is
-no separate global-prefix character setting in this input path. Scope follows the
-existing symbol-led global chord namespace. Letter-led local chords keep their
-Shift blocks; leading `0`, repeat counts, quote insertion and backtick configuration
-retain their existing behavior. Quote/backtick starters are syntax, not Instant
-Mode prefixes. Chord keys retain their physical-key mapping: Shift+Minus is `-`
-although a JavaScript KeyboardEvent reports `_`.
+`ChordInputState.blocks` holds the lock. `instant_mode` is `Some(true)` while keys run
+at once, `Some(false)` while Space buffers them, and `None` outside Instant Mode; the
+Hint Panel hides the locked columns while it is `Some(true)`. Escape clears the input
+and the lock and the chord goes on, Backspace removes buffered keys first and then the
+lock as a whole, and Tab keeps its escape role. A run that fails leaves Instant Mode as it was. Macro and escape expansion
+edits only the buffered keys, so it cannot rewrite the lock.
 
-Escape and Shift+Backspace clear the lock (with the Instant Mode key released, unless
-it is Shift). Unshifted Backspace removes suffix keys
-first, then the locked block. Leaving Chord mode resets everything. Caps, Space
-completion and Tab keep their existing roles. Macro/escape expansion edits only a
-buffered suffix, so it cannot rewrite the locked prefix. Keyboard callbacks remain
-included when a Shift press completes buffered input.
-
-## Starting in Instant Mode
-
-Settings → General → Keyboard Shortcuts → "Start in Instant Mode with Command + Space"
-(stored as `instantActivation`, off by default, macOS only) starts a chord with the
-Instant Mode key and Push alone, with no Leader. Like any chord it ends when Push comes
-up, whatever else is held; the Instant Mode key only switches between running keys at
-once and buffering them, as above. The thumbs hold Command and Space and the other
-fingers type: Command+Space, `-`, `a`, `b` runs `-a` and `-b`. Lifting Command with
-Space down buffers keys, and pressing it again runs them once or, before anything was
-locked, locks them as the prefix (Command+Space, lift Command, `-w`, Command, `a` runs
-`-wa`).
-
-With "Wait for a key" (`requireKey`, on by default) the tap holds Push back
-(`KeyEventAction::Defer`) until the next key decides. A key pressed with the Instant
-Mode key held alone starts the chord with that key as its first
-(`KeyEventAction::Discard`), so the first key locks and a multikey prefix needs this
-off. Releasing Push first, pressing a key without the Instant Mode key, another
-modifier, or a repeat of a key held from before gives the gesture back: the tap posts
-the held events and then the deciding one (`KeyEventAction::Replay`), so Command+Space
-still opens Spotlight and Shift+Space still types a space. The Instant Mode key's own
-presses and releases meanwhile are held back with Push, so that they keep their
-order. There is no timeout.
+Caps Lock + Command needs Caps held physically: a timed tap or a Caps Lock toggle
+starts only Caps Lock + Space. Unlike Caps Lock + Space it has no Secure Input
+fallback, so it does nothing while Secure Input is on.
 
 ## Reproducible cloud checks
 
@@ -74,10 +63,10 @@ bun apps/chord-tauri/_build.ts
 
 The portable Rust target drives synthetic key-down, repeat and key-up events through
 the production capture state, controller and chord input manager. It checks every
-supported Leader and Push pair, Push alone, changing bindings during a chord,
-and interactions with quote editing and Instant Mode. The harness simulates the
-app services, action execution and panel. The normal full Rust test command still needs to run
-on a configured development machine:
+supported Leader and Push pair, changing bindings during a chord, and interactions
+with quote editing and Instant Mode. The harness simulates the app services, action
+execution and panel. The normal full Rust test command still needs to run on a
+configured development machine:
 
 ```sh
 cargo test --manifest-path apps/chord-tauri/src-tauri/Cargo.toml --lib
@@ -108,50 +97,37 @@ fixture log before each scenario, and inspect it with:
 tail -f /tmp/chord-leon562-native.log
 ```
 
-Keep Space held after entering Caps+Space except where a step explicitly says to
-release it. Perform the physical key presses manually; this task has not done so.
+The Instant Mode key is Right Command. Perform the physical key presses manually;
+this task has not done so.
 
-1. **Prefix first:** type `-`, hold left Shift. The log stays empty. Press and hold
-   `a`: one `-a` marker must appear before releasing `a`. Tap `a` twice more, then
-   `b`: expect exactly `-a`, `-a`, `-a`, `-b`. No `UNEXPECTED_PREFIX` marker.
-2. **Shift first and fast order:** enter a fresh Chord mode, hold Shift, then tap
-   physical Minus, then `a`. Expect only `-a`. Repeat with near-simultaneous
-   Minus/Shift in both orders, and with right Shift. Also hold Shift before
-   Caps+Space activation. No `_` prefix or extra prefix action.
-3. **Buffered suffix and cycles:** lock `-`, release Shift, type `ab`, press Shift.
-   Expect exactly one `-ab` at that press. Repeat release/type/press with `cd` and
-   `ef`, then tap `a` while Shift stays held. Expect `-ab`, `-cd`, `-ef`, `-a`;
-   no prior suffix may leak into the next input.
-4. **Whole current buffer:** type `-wm`, then hold Shift and tap `a`: expect `-wma`.
-   Release Shift, type `ab`, press Shift: expect `-wmab`. Repeat with `cd`:
-   `-wmcd`. The retained prefix must stay `-wm`.
-5. **Empty suffix, autorepeat and two Shift keys:** lock `-`; repeatedly release
-   and re-press Shift without typing. Hold Shift long enough for repeat events;
-   press the other Shift; release only one. No marker until `a` is pressed,
-   which must still execute `-a` immediately. Only releasing both enables buffering.
-   Press and hold `a` long enough for key repeat: expect one input action.
-6. **Punctuation and event order:** lock `-`, tap Semicolon and Slash while Shift is
-   held. Expect `-;`, `-/`. Release Shift before releasing the punctuation key and
-   repeat the activation cycle. No phantom suffix, underscore, colon or question-mark
-   sequence may appear. Check a non-US layout separately if that is the target setup;
-   the existing physical-key mapping intentionally remains unchanged.
-7. **Cancellation and completion:** with a lock and a buffered suffix, Esc clears
-   everything; Shift+Backspace also clears it. Unshifted Backspace removes suffix
-   keys before removing the locked prefix as a whole. Re-entering after Space
-   release must start clean. Space release with only a prefix produces no sentinel;
-   Space with a suffix and Caps completion keep existing execution/repeat behavior.
-8. **Other modes and modifiers:** in Finder, type `g`, hold Shift and type `d`, release
-   Shift, type `e`, release Space. Expect `gde`, retaining the existing local block
-   behavior. Check ordinary letter-led chords, `0` commands, numeric repeats,
-   quote insertion/Caps+Space closing, Tab escapes, and Ctrl/Alt/Command/Fn combinations
-   for regressions. Modifier combinations must not cause instant input actions.
-9. **Hint Panel and action lifetime:** in both floating and sidebar layouts, see
-   “Instant Mode” while held and “Buffering” while released; the locked portion stays
-   highlighted. Completed-action display may show the last executed chord. Confirm
-   no clipping or stale panel after rapid cycles. Exercise an existing harmless held
-   shortcut/handler and confirm its keys release when the action key is released;
-   confirm errors retain the prefix and the following action still works.
+1. **Caps + Command:** hold Caps Lock, press and hold Right Command, release Caps
+   Lock. Type `-`: the log stays empty. Press and hold `a`: one `-a` marker must
+   appear before releasing `a`. Tap `a` twice more, then `b`: expect exactly `-a`,
+   `-a`, `-a`, `-b`. Release Right Command: the chord ends. No `UNEXPECTED_PREFIX`.
+2. **Letters and Spotlight:** start with Caps + Command and tap `a`: expect `a` alone.
+   Hold Space, type `bc`, release Space: expect `bc`, and Spotlight must not open.
+   Left Command + Space outside a chord still opens Spotlight.
+3. **Buffer with Space:** Caps + Command, `-`, hold Space, type `ab`, release Space:
+   expect `-ab`. Then tap `c` with Command still held: expect `-c`.
+4. **Command during Caps + Space:** Caps + Space, type `-wm`, press Right Command,
+   release Space: expect `-wm`. Tap `a`: expect `-a` (only `-` locks). Release Right
+   Command: the chord ends.
+5. **Relock:** Caps + Command, hold Space, type `-r`, lift Right Command and press it
+   again with Space still held, release Space, then tap `=` and `-`: expect `-r=` and
+   `-r-`.
+6. **Hand back to Space:** Caps + Command, hold Space, type `-ab`, lift Right Command:
+   no marker, Chord mode stays. Release Space: expect `-ab`, and the chord ends.
+7. **Cancellation:** with a lock and buffered keys, Backspace removes buffered keys,
+   then the lock as a whole. Esc clears the input and the lock; Chord mode stays until
+   Right Command comes up.
+8. **Other modes and modifiers:** in Finder, Caps + Space, type `g`, hold Shift and
+   type `d`, release Shift, type `e`, release Space: expect `gde`. Check ordinary
+   chords, `0` commands, numeric repeats, quote insertion, Tab escapes, and Ctrl/Alt/
+   Left Command/Fn combinations with Right Command held: none may run an instant
+   action.
+9. **Hint Panel:** in both floating and sidebar layouts, see "Instant Mode" while keys
+   run at once and "Buffering" while Space is held; the locked columns are hidden in
+   Instant Mode. Confirm no clipping or stale panel after rapid cycles.
 
-Record OS, layout, left/right Shift, app identity, fixture markers, keyboard/UI
-observations and pass/fail per scenario. Synthetic test success is not native
-verification. No merge, push, release or deployment is part of this task.
+Record OS, layout, app identity, fixture markers, keyboard/UI observations and
+pass/fail per scenario. Synthetic test success is not native verification.

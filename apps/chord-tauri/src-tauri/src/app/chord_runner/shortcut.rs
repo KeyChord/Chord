@@ -310,7 +310,7 @@ mod tests {
         use KeyMappingCode::*;
         let mut keyboard = crate::models::PhysicalKeyboard::default();
         keyboard.set_activation_keys(ActivationKeys {
-            leader: Some(Key(AltRight)),
+            leader: Key(AltRight),
             push: Key(ControlLeft),
         });
         for code in [AltLeft, AltRight, ControlLeft] {

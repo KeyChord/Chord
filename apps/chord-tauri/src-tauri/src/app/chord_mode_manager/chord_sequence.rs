@@ -515,11 +515,10 @@ fn describe_run(repeat: ChordRepeat, config: &ChordRunConfig, steps: &[String]) 
 }
 
 fn insert_mode_help(keys: ActivationKeys) -> String {
-    let mut help = format!("Insert mode · {} closes the quote", keys.label());
-    if keys.leader.is_some() || keys.push != Key(keycode::KeyMappingCode::Escape) {
-        help.push_str(" · Esc cancels");
-    }
-    help
+    format!(
+        "Insert mode · {} closes the quote · Esc cancels",
+        keys.label()
+    )
 }
 
 fn describe_quote(text: &str, intervals: &[Duration]) -> String {
@@ -1210,8 +1209,8 @@ name = "fixture"
             Some("Press Tab to expand the escape")
         );
         for binding in [
-            ActivationKeys::parse(Some("Tab"), "F6").unwrap(),
-            ActivationKeys::parse(None, "Tab").unwrap(),
+            ActivationKeys::parse("Tab", "F6").unwrap(),
+            ActivationKeys::parse("CapsLock", "Tab").unwrap(),
         ] {
             sequence.keys.activation = binding;
             let escape = sequence
@@ -1378,7 +1377,7 @@ name = "fixture"
             ..event(input)
         };
         sequence.keys.activation = ActivationKeys {
-            leader: None,
+            leader: Key(keycode::KeyMappingCode::CapsLock),
             push: Key(keycode::KeyMappingCode::F6),
         };
         let typing = sequence
@@ -1392,7 +1391,7 @@ name = "fixture"
         assert!(typing.tasks.is_empty() && typing.input_event.is_none() && typing.error.is_none());
         assert_eq!(
             typing.description.as_deref(),
-            Some("Insert mode · F6 closes the quote · Esc cancels")
+            Some("Insert mode · Caps Lock + F6 closes the quote · Esc cancels")
         );
 
         let input = raw(r"02`i5`''\n/w]", &["Hello, 'World'!"]);

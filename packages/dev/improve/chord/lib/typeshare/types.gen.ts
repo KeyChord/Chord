@@ -11,9 +11,13 @@ export type FilePathslug = string;
 
 export type TomlValue = any;
 
-/** The physical keys that start a chord. With no Leader, pressing Push starts it directly. */
+/**
+ * The physical keys that start a chord: Push pressed while Leader is held. Every
+ * chord starts with Leader. Leader with the Instant Mode key starts one in Instant
+ * Mode instead (see `InstantModeModifier`).
+ */
 export interface ActivationKeys {
-	leader?: Key | null;
+	leader: Key;
 	push: Key;
 }
 
@@ -34,10 +38,13 @@ export interface CapsActivation {
 }
 
 /**
- * The modifier held for Instant Mode: with a global prefix locked, each key pressed
- * while it is held runs the prefix and that key at once. Chosen in Settings. Either
- * side of a modifier, or only one: the other side then stays an ordinary modifier, so
- * Left Command+Space still opens Spotlight while Right Command+Space starts a chord.
+ * The modifier that starts Instant Mode: pressed with Leader (Caps Lock+Command) it
+ * starts a chord in Instant Mode, and pressed during a chord (Caps Lock+Space, then
+ * Command) it switches the chord to it. It then takes over from Push: each key pressed
+ * while it is held runs at once, after the locked first key if there is one, and
+ * lifting it ends the chord. Holding Push (Space) meanwhile buffers keys, which run
+ * when Push comes up. Chosen in Settings. Either side of a modifier, or only one: the
+ * other side then stays an ordinary modifier, so Left Command shortcuts keep working.
  */
 export enum InstantModeModifier {
 	/** Command on macOS, Super or the Windows key elsewhere, either side. */
@@ -56,23 +63,6 @@ export enum InstantModeModifier {
 	ControlRight = "control-right",
 }
 
-/**
- * Starting a chord with the Instant Mode key and Push alone, as Command+Space: the chord
- * is in Instant Mode from its first key and, like any chord, ends when Push comes up.
- * The thumbs hold the two keys and the other fingers are free for the chord; lifting
- * the Instant Mode key with Push still down buffers keys as usual.
- */
-export interface InstantActivation {
-	enabled: boolean;
-	/**
-	 * Push is held back, and the chord starts only when another key follows it with
-	 * the Instant Mode key held. Releasing Push first, or pressing a key without the
-	 * Instant Mode key, gives the focused app the keys as they were typed:
-	 * Command+Space still opens Spotlight, and Shift+Space still types a space.
-	 */
-	requireKey: boolean;
-}
-
 export interface AppSettingsState {
 	bundleIdsNeedingRelaunch: string[];
 	cliCommand: string;
@@ -88,10 +78,8 @@ export interface AppSettingsState {
 	defaultGlobalPrefixForPlaceholders: string;
 	activationKeys: ActivationKeys;
 	capsActivation: CapsActivation;
-	/** Held after a global prefix to run each key pressed with it at once. */
+	/** Pressed with Leader, or during a chord, to run each key pressed with it at once. */
 	instantModeModifier: InstantModeModifier;
-	/** Starting a chord in Instant Mode with the Instant Mode key and Push. */
-	instantActivation: InstantActivation;
 	/** Offer beta releases as updates as well as stable ones. */
 	betaUpdatesEnabled: boolean;
 }
@@ -201,17 +189,18 @@ export interface ChordInputState {
 	 */
 	inserting: boolean;
 	/**
-	 * Retained prefix boundaries in `input`, ascending. Global Instant Mode fixes the
-	 * first boundary when its key (Command by default) locks the buffer. Keys typed
-	 * with Shift held, unless Shift is that key, form blocks after it. Backspace removes
-	 * a whole block when no suffix remains.
+	 * Retained prefix boundaries in `input`, ascending. In Instant Mode the first key
+	 * locks when it is global, and lifting the Instant Mode key (Right Command by
+	 * default) with Push held and pressing it again locks the whole input. Keys typed
+	 * with Shift held, unless Shift is that key, form blocks after it. Backspace
+	 * removes a whole block when no suffix remains.
 	 */
 	blocks: number[];
 	/** A block is still being typed with Shift held; it becomes solid on release. */
 	openBlock: boolean;
 	/**
-	 * A global prefix is locked in `blocks`: true while the Instant Mode key is held,
-	 * false while buffering a suffix. None outside Instant Mode.
+	 * The Instant Mode key has taken over from Push: true while each key runs at once,
+	 * false while Push is held to buffer keys. None outside Instant Mode.
 	 */
 	instantMode?: boolean;
 	/** The chord currently being pressed down. */

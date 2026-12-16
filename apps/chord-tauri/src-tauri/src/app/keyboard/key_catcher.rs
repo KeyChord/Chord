@@ -251,9 +251,8 @@ fn take_event(handle: &AppHandle, event: &NSEvent) -> bool {
         autorepeat,
         previous,
     ) {
-        if keyboard
-            .handle_caught_event(decoded, modifiers_up)
-            .forwards()
+        if keyboard.handle_caught_event(decoded, modifiers_up)
+            == crate::models::KeyEventAction::Forward
         {
             if let Some(event) = event.CGEvent() {
                 pass_on_to_front_app(&event);

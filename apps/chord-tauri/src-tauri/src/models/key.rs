@@ -32,8 +32,9 @@ pub struct CapturedKeyEvent {
     /// A timed physical Caps tap can finish before the gesture starts.
     pub(crate) caps_lock_before_leader: Option<bool>,
     pub(crate) activates: bool,
-    /// This event starts a chord with the Instant Mode key and Push (see
-    /// `InstantActivation`), from that key.
+    /// This press of the Instant Mode key takes over from Push: with Leader it starts
+    /// the chord in Instant Mode, and during a chord it switches the chord to it (see
+    /// `InstantModeModifier`). The chord then ends when this key comes up.
     pub(crate) instant: Option<crate::models::InstantModeModifier>,
     /// Identifies the gesture even if the controller is several gestures behind.
     pub(crate) gesture: u64,
@@ -50,23 +51,6 @@ impl CapturedKeyEvent {
 pub enum KeyEventAction {
     Consume,
     Forward,
-    /// Hold the event back, consumed for now, until a later event decides whether it
-    /// reaches the focused app (see `InstantActivation::require_key`).
-    Defer,
-    /// The events held back go to the focused app after all, in their order and before
-    /// this one, which follows them if `forward`.
-    Replay {
-        forward: bool,
-    },
-    /// Consume this event, and drop the events held back: they started a chord.
-    Discard,
-}
-
-impl KeyEventAction {
-    /// Whether the event reaches the focused app now, where nothing can be held back.
-    pub fn forwards(&self) -> bool {
-        matches!(self, Self::Forward | Self::Replay { forward: true })
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

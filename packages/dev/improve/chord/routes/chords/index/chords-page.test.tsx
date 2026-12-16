@@ -33,7 +33,7 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
     const html = renderToString(<ChordsPageContent {...props} />);
     expect(html).toContain("Escape suggestions");
     expect(html).toContain("Tab inserts");
-    const tabIsPush = renderToString(<ChordsPageContent {...props} activationKeys={{ push: "Tab" }} />);
+    const tabIsPush = renderToString(<ChordsPageContent {...props} activationKeys={{ leader: "CapsLock", push: "Tab" }} />);
     expect(tabIsPush).toContain("Escape suggestions");
     expect(tabIsPush).not.toContain("Tab inserts");
     expect(tabIsPush).not.toContain(">Tab</kbd>");
@@ -207,8 +207,7 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
     const custom = render({ leader: "KeyA", push: "Digit9" });
     expect(custom).toContain("A + 9 closes the quote");
     expect(custom).not.toContain("caps-space-glyph");
-    expect(render({ push: "F12" })).toContain("F12 closes the quote");
-    expect(render({ push: "Escape" })).not.toContain("Esc cancels");
+    expect(render({ leader: "CapsLock", push: "F12" })).toContain("Caps Lock + F12 closes the quote");
   });
 
   test(`${layout} uses More for an unlabeled default placeholder prefix`, () => {
@@ -396,20 +395,20 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
     };
     const instant = renderToString(<ChordsPageContent {...props} />);
     expect(instant).toContain("Instant Mode");
-    expect(instant).toContain("Release Shift to type a multikey chord");
+    expect(instant).toContain("Hold Space to type several keys · Release Shift to finish");
     expect(instant).not.toContain("border-dashed");
     const buffered = renderToString(<ChordsPageContent {...props} chordInputData={{ ...props.chordInputData!, input: ["Minus", "KeyW", "KeyA", "KeyB"], instantMode: false }} />);
     expect(buffered).toContain("Buffering");
-    expect(buffered).toContain("Press Shift to run buffered keys");
+    expect(buffered).toContain("Release Space to run the keys typed");
     expect(buffered).not.toContain("Instant Mode");
     const local = renderToString(<ChordsPageContent {...props} chordInputData={{ ...props.chordInputData!, instantMode: undefined }} />);
     expect(local).not.toContain("Instant Mode");
-    expect(local).not.toContain("Press Shift to run buffered keys");
+    expect(local).not.toContain("Release Space to run the keys typed");
     // The panel names the key chosen in Settings, and Right Command when none reached it.
     const option = renderToString(<ChordsPageContent {...props} instantModeModifier={InstantModeModifier.Alt} />);
-    expect(option).toContain("Release Option to type a multikey chord");
+    expect(option).toContain("Release Option to finish");
     const unset = renderToString(<ChordsPageContent {...props} instantModeModifier={undefined} />);
-    expect(unset).toContain("Release Right Command to type a multikey chord");
+    expect(unset).toContain("Release Right Command to finish");
   });
 }
 

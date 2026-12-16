@@ -1,7 +1,7 @@
 //! The real ChordInputManager::handle_key_event and buffer helpers, extracted by
 //! build.rs without changes. Only app services and execution are simulated.
 use crate::{
-    instant_mode::{InstantInput, handle_instant_key_event},
+    instant_mode::{InstantInput, InstantSession, handle_instant_key_event},
     models::*,
     session_keys::{QuoteChange, SessionKeys},
     state::ChordInputState,
@@ -141,13 +141,14 @@ impl ChordInputManager {
 include!(concat!(env!("OUT_DIR"), "/manager.rs"));
 
 use keycode::KeyMappingCode::*;
-/// Shift as the Instant Mode key, which most of these cases were written for.
-fn shift_manager() -> ChordInputManager {
-    manager_with(InstantModeModifier::Shift)
-}
-fn manager_with(modifier: InstantModeModifier) -> ChordInputManager {
+fn new_manager() -> ChordInputManager {
     let manager = ChordInputManager::default();
-    manager.begin(ActivationKeys::default(), &[], modifier, false);
+    manager.begin(
+        ActivationKeys::default(),
+        &[],
+        InstantModeModifier::MetaRight,
+        None,
+    );
     manager
 }
 fn keys(text: &str) -> Vec<Key> {
@@ -185,130 +186,8 @@ fn text(manager: &ChordInputManager, text: &str) {
 }
 
 #[test]
-fn keyboard_entry_handles_both_orders_and_immediate_actions_without_buffer_growth() {
-    for shift_first in [false, true] {
-        let manager = shift_manager();
-        if shift_first {
-            press(&manager, ShiftLeft);
-            tap(&manager, Minus);
-        } else {
-            tap(&manager, Minus);
-            press(&manager, ShiftLeft);
-        }
-        assert_eq!(input(&manager).input, keys("-"));
-        assert_eq!(input(&manager).instant_mode, Some(true));
-        for _ in 0..3 {
-            press(&manager, KeyA);
-            assert_eq!(input(&manager).input, keys("-"));
-            press(&manager, KeyA); // held-key repeat does not execute again
-            release(&manager, KeyA);
-        }
-        assert_eq!(ran(&manager), ["-a", "-a", "-a"]);
-        assert!(
-            manager
-                .runs
-                .lock()
-                .iter()
-                .all(|(_, hold, event)| *hold && event.shift_key && !event.repeat)
-        );
-    }
-}
-
-#[test]
-fn keyboard_entry_buffers_multiple_keys_and_executes_once_on_shift_across_cycles() {
-    let manager = shift_manager();
-    text(&manager, "-wm");
-    press(&manager, ShiftLeft);
-    for suffix in ["ab", "cd", "ef"] {
-        release(&manager, ShiftLeft);
-        text(&manager, suffix);
-        assert_eq!(input(&manager).input, keys(&format!("-wm{suffix}")));
-        press(&manager, ShiftLeft);
-        assert_eq!(input(&manager).input, keys("-wm"));
-        assert_eq!(input(&manager).blocks, [3]);
-        assert_eq!(
-            input(&manager).selected_input_event.unwrap().input,
-            keys(&format!("-wm{suffix}"))
-        );
-        press(&manager, ShiftLeft);
-        press(&manager, ShiftRight);
-        release(&manager, ShiftLeft);
-        assert_eq!(input(&manager).instant_mode, Some(true));
-        release(&manager, ShiftRight);
-        press(&manager, ShiftLeft); // empty suffix
-    }
-    release(&manager, Space); // prefix alone is not executable
-    assert_eq!(ran(&manager), ["-wmab", "-wmcd", "-wmef"]);
-    assert!(manager.runs.lock().iter().all(|(_, hold, _)| !hold));
-}
-
-#[test]
-fn keyboard_entry_supports_shift_carried_in_and_both_near_simultaneous_orders() {
-    for order in [[Minus, ShiftLeft], [ShiftLeft, Minus]] {
-        let manager = shift_manager();
-        for key in order {
-            press(&manager, key);
-        }
-        release(&manager, Minus);
-        tap(&manager, Slash);
-        assert_eq!(ran(&manager), ["-/"]);
-        assert_eq!(input(&manager).input, keys("-"));
-    }
-    let manager = shift_manager();
-    manager.begin(
-        ActivationKeys::default(),
-        &[Key(ShiftRight)],
-        InstantModeModifier::Shift,
-        false,
-    );
-    tap(&manager, Minus);
-    tap(&manager, Semicolon);
-    assert_eq!(ran(&manager), ["-;"]);
-}
-
-#[test]
-fn keyboard_entry_preserves_cancel_backspace_reset_and_failed_action_lock() {
-    for cancel in [Escape, Backspace] {
-        // Shift+Backspace is the existing clear control
-        let manager = shift_manager();
-        tap(&manager, Minus);
-        press(&manager, ShiftLeft);
-        tap(&manager, cancel);
-        assert_eq!(input(&manager).instant_mode, None);
-        assert!(input(&manager).input.is_empty());
-        release(&manager, ShiftLeft);
-        text(&manager, "ab");
-        release(&manager, Space);
-        assert_eq!(ran(&manager), ["ab"]);
-    }
-    let manager = shift_manager();
-    tap(&manager, Minus);
-    press(&manager, ShiftLeft);
-    release(&manager, ShiftLeft);
-    text(&manager, "ab");
-    tap(&manager, Backspace);
-    assert_eq!(input(&manager).input, keys("-a"));
-    tap(&manager, Backspace); // suffix gone, lock remains
-    assert_eq!(input(&manager).instant_mode, Some(false));
-    tap(&manager, Backspace); // remove the locked block
-    assert_eq!(input(&manager).instant_mode, None);
-    tap(&manager, Minus);
-    press(&manager, ShiftLeft);
-    manager.fail_next.store(true, Ordering::SeqCst);
-    tap(&manager, KeyZ);
-    assert_eq!(input(&manager).input, keys("-"));
-    assert_eq!(input(&manager).instant_mode, Some(true));
-    assert!(input(&manager).error.is_some());
-    tap(&manager, KeyA);
-    assert_eq!(ran(&manager), ["-z", "-a"]);
-    assert!(input(&manager).error.is_none());
-    manager.reset().unwrap();
-    assert_eq!(input(&manager), ChordInputState::default());
-}
-
-#[test]
 fn keyboard_entry_preserves_local_blocks_meta_config_and_insert_modes() {
-    let manager = shift_manager();
+    let manager = new_manager();
     text(&manager, "g");
     press(&manager, ShiftLeft);
     tap(&manager, KeyD);
@@ -319,12 +198,6 @@ fn keyboard_entry_preserves_local_blocks_meta_config_and_insert_modes() {
     release(&manager, Space);
     assert_eq!(ran(&manager), ["gde"]);
     assert_eq!(input(&manager).input, keys("gd"));
-    for prefix in ["0", "12", "`d5`"] {
-        manager.reset().unwrap();
-        text(&manager, prefix);
-        press(&manager, ShiftLeft);
-        assert_eq!(input(&manager).instant_mode, None);
-    }
     manager.reset().unwrap();
     press(&manager, ShiftLeft);
     tap(&manager, Quote);
@@ -333,80 +206,9 @@ fn keyboard_entry_preserves_local_blocks_meta_config_and_insert_modes() {
 }
 
 #[test]
-fn keyboard_entry_preserves_original_lock_when_expanding_suffix_escapes() {
-    let manager = shift_manager();
-    text(&manager, "-w");
-    press(&manager, ShiftLeft);
-    release(&manager, ShiftLeft);
-    tap(&manager, Backslash);
-    tap(&manager, KeyU);
-    tap(&manager, KeyP);
-    tap(&manager, Tab);
-    assert_eq!(
-        input(&manager).input,
-        [keys("-w"), vec![Key(ArrowUp)]].concat()
-    );
-    press(&manager, ShiftLeft);
-    assert_eq!(ran(&manager), [r"-w\up"]);
-    assert_eq!(input(&manager).input, keys("-w"));
-    assert_eq!(input(&manager).blocks, [2]);
-}
-
-#[test]
-fn keyboard_entry_ignores_non_shift_modifiers_and_keeps_empty_suffix_inert() {
-    let manager = shift_manager();
-    tap(&manager, Minus);
-    press(&manager, ShiftLeft);
-    for modifier in [ControlLeft, MetaLeft, AltLeft, Fn] {
-        press(&manager, modifier);
-        tap(&manager, KeyA);
-        release(&manager, modifier);
-        assert!(ran(&manager).is_empty());
-        assert_eq!(input(&manager).input, keys("-"));
-    }
-    for _ in 0..4 {
-        release(&manager, ShiftLeft);
-        press(&manager, ShiftLeft);
-    }
-    release(&manager, Space);
-    assert!(ran(&manager).is_empty());
-}
-
-#[test]
-fn keyboard_entry_defaults_to_the_platform_key_and_follows_the_chosen_one() {
-    let unconfigured = ChordInputManager::default();
-    assert_eq!(
-        unconfigured.sequence.lock().keys.instant_modifier,
-        InstantModeModifier::default()
-    );
-    use InstantModeModifier::*;
-    for modifier in [Meta, Shift, Alt, Control] {
-        let [left, right] = modifier.keys() else {
-            unreachable!("{modifier:?} has both sides")
-        };
-        let (left, right) = (left.0, right.0);
-        let manager = manager_with(modifier);
-        text(&manager, "-w");
-        press(&manager, left);
-        tap(&manager, KeyA);
-        press(&manager, KeyA);
-        press(&manager, KeyA); // held-key repeat does not execute again
-        release(&manager, KeyA);
-        release(&manager, left);
-        text(&manager, "bc");
-        press(&manager, right);
-        assert_eq!(input(&manager).input, keys("-w"), "{modifier:?}");
-        assert_eq!(input(&manager).instant_mode, Some(true));
-        release(&manager, right);
-        release(&manager, Space); // the prefix alone is not executable
-        assert_eq!(ran(&manager), ["-wa", "-wa", "-wbc"], "{modifier:?}");
-    }
-}
-
-#[test]
-fn keyboard_entry_with_command_leaves_shift_to_its_blocks() {
-    let manager = manager_with(InstantModeModifier::Meta);
-    // Shift after a global prefix types a block, as before Instant Mode.
+fn shift_types_blocks_in_a_chord_when_it_is_not_the_instant_mode_key() {
+    let manager = new_manager();
+    // Shift after a global prefix types a block.
     tap(&manager, Minus);
     press(&manager, ShiftLeft);
     tap(&manager, KeyW);
@@ -417,36 +219,15 @@ fn keyboard_entry_with_command_leaves_shift_to_its_blocks() {
     release(&manager, Space);
     assert_eq!(ran(&manager), ["-wa"]);
     assert_eq!(input(&manager).input, keys("-w"));
-
-    // Command first, then the prefix key.
-    let manager = manager_with(InstantModeModifier::Meta);
-    press(&manager, MetaLeft);
+    // Command held in an ordinary chord is a shortcut: it runs and locks nothing.
+    let manager = new_manager();
+    press(&manager, MetaRight);
     tap(&manager, Minus);
-    tap(&manager, Slash);
-    // Shift with Command held is another combination.
-    press(&manager, ShiftLeft);
     tap(&manager, KeyA);
-    release(&manager, ShiftLeft);
-    assert_eq!(ran(&manager), ["-/"]);
-    assert_eq!(input(&manager).input, keys("-"));
-
-    // A Shift block typed while buffering stays with the lock and can be removed again.
-    release(&manager, MetaLeft);
-    press(&manager, ShiftLeft);
-    tap(&manager, KeyW);
-    release(&manager, ShiftLeft);
-    text(&manager, "b");
-    press(&manager, MetaLeft);
-    assert_eq!(ran(&manager), ["-/", "-wb"]);
-    assert_eq!(input(&manager).input, keys("-w"));
-    assert_eq!(input(&manager).instant_mode, Some(true));
-    release(&manager, MetaLeft);
-    tap(&manager, Backspace);
-    assert_eq!(input(&manager).input, keys("-"));
-    assert_eq!(input(&manager).instant_mode, Some(false));
-    press(&manager, MetaLeft);
-    tap(&manager, KeyC);
-    assert_eq!(ran(&manager), ["-/", "-wb", "-c"]);
+    release(&manager, MetaRight);
+    assert!(ran(&manager).is_empty());
+    assert_eq!(input(&manager).instant_mode, None);
+    assert!(input(&manager).blocks.is_empty());
 }
 
 #[test]
@@ -454,10 +235,10 @@ fn custom_push_release_submits_and_leader_presses_execute_and_repeat() {
     // Both roles would otherwise change how the input is interpreted.
     let manager = ChordInputManager::default();
     let keys = ActivationKeys {
-        leader: Some(Key(Backspace)),
+        leader: Key(Backspace),
         push: Key(ShiftRight),
     };
-    manager.begin(keys, &[Key(ShiftRight)], InstantModeModifier::Shift, false);
+    manager.begin(keys, &[Key(ShiftRight)], InstantModeModifier::Shift, None);
     release(&manager, Backspace);
     text(&manager, "ab");
     release(&manager, Space);
@@ -481,33 +262,34 @@ fn custom_push_release_submits_and_leader_presses_execute_and_repeat() {
 fn activation_modifiers_are_reserved_by_physical_side() {
     let manager = ChordInputManager::default();
     let keys = ActivationKeys {
-        leader: Some(Key(MetaRight)),
+        leader: Key(MetaRight),
         push: Key(ControlLeft),
     };
     manager.begin(
         keys,
         &[Key(MetaRight), Key(ControlLeft)],
         InstantModeModifier::Meta,
-        false,
+        None,
     );
     text(&manager, "-w");
     assert_eq!(input(&manager).instant_mode, None);
-    press(&manager, MetaLeft);
+    // Leader and Push are not read as modifiers.
     tap(&manager, KeyA);
+    release(&manager, ControlLeft);
     assert_eq!(ran(&manager), ["-wa"]);
     let runs = manager.runs.lock();
-    assert!(runs[0].2.meta_key && !runs[0].2.ctrl_key);
+    assert!(!runs[0].2.meta_key && !runs[0].2.ctrl_key);
 }
 
 #[test]
-fn push_alone_can_start_successive_chords_with_an_ordinary_control_as_push() {
+fn successive_chords_can_use_an_ordinary_control_as_push() {
     let manager = ChordInputManager::default();
     for push in [Tab, Escape, Quote, KeyJ, ControlRight] {
         let activation = ActivationKeys {
-            leader: None,
+            leader: Key(F5),
             push: Key(push),
         };
-        manager.begin(activation, &[], InstantModeModifier::Meta, false);
+        manager.begin(activation, &[], InstantModeModifier::Meta, None);
         text(&manager, "a");
         press(&manager, push); // OS repeat of the activation
         press(&manager, CapsLock);
@@ -536,6 +318,7 @@ enum AppMode {
 struct Controller {
     mode: std::cell::Cell<AppMode>,
     handle: ControllerHandle,
+    instant_modifier: std::cell::Cell<InstantModeModifier>,
 }
 #[derive(Default)]
 struct ControllerHandle(ChordInputManager);
@@ -559,14 +342,14 @@ impl Controller {
         &self,
         activation: ActivationKeys,
         held_modifiers: &[Key],
-        instant: Option<InstantModeModifier>,
+        instant: Option<Key>,
     ) -> Result<()> {
         self.mode.set(AppMode::Chord);
         self.handle.0.begin(
             activation,
             held_modifiers,
-            instant.unwrap_or(InstantModeModifier::Meta),
-            instant.is_some(),
+            self.instant_modifier.get(),
+            instant,
         );
         Ok(())
     }
@@ -580,7 +363,9 @@ impl Controller {
         event: KeyEvent,
         repeat: bool,
     ) -> KeyEventAction {
-        let (action, input) = physical.capture(event, repeat, None);
+        // Caps Lock is remapped, so the tap knows its lock state.
+        let caps_lock_on = (event == KeyEvent::Press(Key(CapsLock))).then_some(false);
+        let (action, input) = physical.capture(event, repeat, caps_lock_on);
         if let Some(input) = input {
             self.handle_key_event(&input).unwrap();
             physical.processed(
@@ -631,11 +416,11 @@ fn controller_pins_push_until_release_and_uses_the_next_activation_for_the_next_
     use KeyEvent::{Press, Release};
     let controller = Controller::default();
     let first = ActivationKeys {
-        leader: None,
+        leader: Key(F5),
         push: Key(F6),
     };
     let next = ActivationKeys {
-        leader: None,
+        leader: Key(F5),
         push: Key(F7),
     };
 
@@ -660,30 +445,26 @@ fn controller_pins_push_until_release_and_uses_the_next_activation_for_the_next_
 #[test]
 fn controller_quotes_use_the_pinned_gesture_and_submit_on_its_push_release() {
     use KeyEvent::{Press, Release};
-    for leader in [None, Some(Key(KeyL)), Some(Key(Escape))] {
+    for leader in [Key(F5), Key(KeyL), Key(Escape)] {
         let controller = Controller::default();
         let bindings = ActivationKeys {
             leader,
             push: Key(Tab),
         };
         let changed = ActivationKeys {
-            leader: None,
+            leader: Key(F5),
             push: Key(F6),
         };
         let manager = &controller.handle.0;
         controller.event(Press(bindings.push), bindings, true);
         controller.event(Press(Key(Quote)), bindings, false);
-        if let Some(leader) = leader {
-            controller.event(Release(leader), bindings, false);
-        }
+        controller.event(Release(leader), bindings, false);
         controller.event(Release(bindings.push), bindings, false);
         controller.event(Press(changed.push), changed, true);
         assert!(manager.is_inserting());
         controller.event(Press(Key(KeyA)), bindings, false);
-        if let Some(leader) = leader {
-            controller.event(Press(leader), bindings, false);
-            assert!(manager.is_inserting());
-        }
+        controller.event(Press(leader), bindings, false);
+        assert!(manager.is_inserting());
         controller.event(Press(bindings.push), bindings, true);
         assert!(!manager.is_inserting());
         assert_eq!(input(manager).quotes, ["a"]);
@@ -700,7 +481,7 @@ fn physical_gestures_keep_insert_capture_when_backspace_reopens_a_quote() {
     let manager = &controller.handle.0;
     let mut physical = PhysicalKeyboard::default();
     let activation = ActivationKeys {
-        leader: Some(Key(MetaRight)),
+        leader: Key(MetaRight),
         push: Key(F6),
     };
     physical.set_activation_keys(activation);
@@ -741,10 +522,11 @@ fn a_lost_modifier_release_does_not_turn_the_next_chords_keys_into_shortcuts() {
     let manager = &controller.handle.0;
     let mut physical = PhysicalKeyboard::default();
     let activation = ActivationKeys {
-        leader: None,
+        leader: Key(F5),
         push: Key(F6),
     };
     physical.set_activation_keys(activation);
+    controller.capture(&mut physical, Press(Key(F5)), false);
     let all_up = ModifiersUp::from_keys(Key::modifiers());
     // macOS sets Fn on function keys whether or not it is down.
     let all_but_fn_up =
@@ -774,7 +556,7 @@ fn ordinary_push_autorepeat_types_in_a_quote_after_the_activation_is_released() 
     let manager = &controller.handle.0;
     let mut physical = PhysicalKeyboard::default();
     let activation = ActivationKeys {
-        leader: Some(Key(F6)),
+        leader: Key(F6),
         push: Key(Space),
     };
     physical.set_activation_keys(activation);
@@ -795,112 +577,295 @@ fn ordinary_push_autorepeat_types_in_a_quote_after_the_activation_is_released() 
     assert_eq!(input(manager).quotes, ["  "]);
 }
 
-fn instant_keyboard(require_key: bool, modifier: InstantModeModifier) -> PhysicalKeyboard {
+/// Caps Lock + Space as Leader and Push, with `modifier` the Instant Mode key.
+fn instant_setup(modifier: InstantModeModifier) -> (Controller, PhysicalKeyboard) {
+    let controller = Controller::default();
+    controller.instant_modifier.set(modifier);
     let mut physical = PhysicalKeyboard::default();
-    physical.set_instant_activation(
-        InstantActivation {
-            enabled: true,
-            require_key,
-        },
-        modifier,
-    );
-    physical
+    physical.set_instant_mode_modifier(modifier);
+    (controller, physical)
+}
+
+/// Presses and releases `key`.
+fn tap_key(send: &mut impl FnMut(KeyEvent) -> KeyEventAction, key: KeyMappingCode) {
+    send(KeyEvent::Press(Key(key)));
+    send(KeyEvent::Release(Key(key)));
 }
 
 #[test]
-fn command_space_then_a_prefix_runs_each_key_until_space_is_released() {
+fn caps_and_command_run_each_key_at_once_after_a_locked_global_first_key() {
     use KeyEvent::{Press, Release};
-    let controller = Controller::default();
+    let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
     let manager = &controller.handle.0;
-    let mut physical = instant_keyboard(true, InstantModeModifier::Meta);
     let mut send = |event| controller.capture(&mut physical, event, false);
-    // Right thumb on Command, left thumb on Space.
-    send(Press(Key(MetaRight)));
-    assert_eq!(send(Press(Key(Space))), KeyEventAction::Defer);
-    assert_eq!(controller.app_mode(), AppMode::Idle);
-    assert_eq!(send(Press(Key(Minus))), KeyEventAction::Discard);
+    send(Press(Key(CapsLock)));
+    assert_eq!(send(Press(Key(MetaRight))), KeyEventAction::Consume);
     assert_eq!(controller.app_mode(), AppMode::Chord);
-    assert_eq!(input(manager).input, keys("-"));
     assert_eq!(input(manager).instant_mode, Some(true));
-    send(Release(Key(Minus)));
+    send(Release(Key(CapsLock)));
+    tap_key(&mut send, Minus);
+    assert_eq!(input(manager).input, keys("-"));
+    assert_eq!(input(manager).blocks, [1]);
     for key in [KeyA, KeyB, KeyA] {
         assert_eq!(send(Press(Key(key))), KeyEventAction::Consume);
+        send(Press(Key(key))); // held-key repeat does not run again
         send(Release(Key(key)));
     }
-    // Lifting Command buffers keys; pressing it again runs them once.
-    send(Release(Key(MetaRight)));
-    assert_eq!(controller.app_mode(), AppMode::Chord);
-    assert_eq!(input(manager).instant_mode, Some(false));
-    send(Press(Key(KeyC)));
-    send(Release(Key(KeyC)));
-    send(Press(Key(KeyD)));
-    send(Release(Key(KeyD)));
-    send(Press(Key(MetaRight)));
-    send(Release(Key(MetaRight)));
-    assert_eq!(send(Release(Key(Space))), KeyEventAction::Consume);
+    // Only the first key locks: a second symbol runs too.
+    tap_key(&mut send, Minus);
+    assert_eq!(input(manager).input, keys("-"));
+    assert_eq!(send(Release(Key(MetaRight))), KeyEventAction::Consume);
     assert_eq!(controller.app_mode(), AppMode::Idle);
-    assert_eq!(ran(manager), ["-a", "-b", "-a", "-cd"]);
-    // The next Command+key is an ordinary shortcut again.
+    assert_eq!(ran(manager), ["-a", "-b", "-a", "--"]);
+    assert!(manager.runs.lock().iter().all(|(_, hold, _)| *hold));
+    // Command+key is an ordinary shortcut again.
     assert_eq!(send(Press(Key(MetaRight))), KeyEventAction::Forward);
     assert_eq!(send(Press(Key(KeyC))), KeyEventAction::Forward);
 }
 
 #[test]
-fn without_waiting_a_multikey_prefix_is_typed_with_command_lifted() {
+fn letter_keys_lock_nothing_and_run_alone() {
     use KeyEvent::{Press, Release};
-    let controller = Controller::default();
+    let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
     let manager = &controller.handle.0;
-    let mut physical = instant_keyboard(false, InstantModeModifier::Meta);
     let mut send = |event| controller.capture(&mut physical, event, false);
-    send(Press(Key(MetaLeft)));
-    assert_eq!(send(Press(Key(Space))), KeyEventAction::Consume);
-    assert_eq!(controller.app_mode(), AppMode::Chord);
-    send(Release(Key(MetaLeft)));
-    for key in [Minus, KeyW] {
-        send(Press(Key(key)));
-        send(Release(Key(key)));
+    send(Press(Key(CapsLock)));
+    send(Press(Key(MetaRight)));
+    for key in [KeyG, KeyD, KeyG] {
+        tap_key(&mut send, key);
     }
-    send(Press(Key(MetaLeft)));
-    assert_eq!(input(manager).input, keys("-w"));
+    assert!(input(manager).blocks.is_empty());
+    send(Release(Key(MetaRight)));
+    assert_eq!(ran(manager), ["g", "d", "g"]);
+}
+
+#[test]
+fn holding_space_buffers_keys_that_run_when_it_comes_up_and_the_chord_goes_on() {
+    use KeyEvent::{Press, Release};
+    let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
+    let manager = &controller.handle.0;
+    let mut send = |event| controller.capture(&mut physical, event, false);
+    send(Press(Key(CapsLock)));
+    send(Press(Key(MetaRight)));
+    tap_key(&mut send, Minus);
+    assert_eq!(send(Press(Key(Space))), KeyEventAction::Consume);
+    assert_eq!(input(manager).instant_mode, Some(false));
+    tap_key(&mut send, KeyW);
+    tap_key(&mut send, KeyM);
+    assert!(ran(manager).is_empty());
+    assert_eq!(send(Release(Key(Space))), KeyEventAction::Consume);
+    assert_eq!(controller.app_mode(), AppMode::Chord);
     assert_eq!(input(manager).instant_mode, Some(true));
-    send(Press(Key(KeyA)));
-    send(Release(Key(KeyA)));
-    send(Release(Key(MetaLeft)));
+    assert_eq!(input(manager).input, keys("-"));
+    tap_key(&mut send, KeyA);
+    // Space with nothing typed runs nothing.
+    send(Press(Key(Space)));
     send(Release(Key(Space)));
+    send(Release(Key(MetaRight)));
+    assert_eq!(controller.app_mode(), AppMode::Idle);
+    assert_eq!(ran(manager), ["-wm", "-a"]);
+    assert_eq!(
+        manager
+            .runs
+            .lock()
+            .iter()
+            .map(|(_, hold, _)| *hold)
+            .collect::<Vec<_>>(),
+        [false, true]
+    );
+}
+
+#[test]
+fn command_during_caps_space_takes_over_and_locks_only_the_first_key() {
+    use KeyEvent::{Press, Release};
+    let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
+    let manager = &controller.handle.0;
+    let mut send = |event| controller.capture(&mut physical, event, false);
+    send(Press(Key(CapsLock)));
+    send(Press(Key(Space)));
+    send(Release(Key(CapsLock)));
+    tap_key(&mut send, Minus);
+    tap_key(&mut send, KeyW);
+    assert_eq!(send(Press(Key(MetaRight))), KeyEventAction::Consume);
+    assert_eq!(input(manager).blocks, [1]);
+    assert_eq!(input(manager).instant_mode, Some(false));
+    // Space is still held: keys go on buffering, and run when it comes up.
+    tap_key(&mut send, KeyM);
+    assert!(ran(manager).is_empty());
+    send(Release(Key(Space)));
+    assert_eq!(controller.app_mode(), AppMode::Chord);
+    tap_key(&mut send, KeyA);
+    // Command is Push now: lifting it ends the chord.
+    send(Release(Key(MetaRight)));
+    assert_eq!(controller.app_mode(), AppMode::Idle);
+    assert_eq!(ran(manager), ["-wm", "-a"]);
+    assert_eq!(send(Press(Key(Space))), KeyEventAction::Forward);
+}
+
+#[test]
+fn lifting_and_pressing_command_again_with_space_held_locks_everything_typed() {
+    use KeyEvent::{Press, Release};
+    let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
+    let manager = &controller.handle.0;
+    let mut send = |event| controller.capture(&mut physical, event, false);
+    send(Press(Key(CapsLock)));
+    send(Press(Key(MetaRight)));
+    send(Release(Key(CapsLock)));
+    tap_key(&mut send, Minus);
+    send(Press(Key(Space)));
+    tap_key(&mut send, KeyR);
+    // Lifting Command with Space held gives the chord back to Space.
+    assert_eq!(send(Release(Key(MetaRight))), KeyEventAction::Consume);
+    assert_eq!(controller.app_mode(), AppMode::Chord);
+    assert_eq!(input(manager).instant_mode, Some(false));
+    send(Press(Key(MetaRight)));
+    assert_eq!(input(manager).input, keys("-r"));
+    assert_eq!(input(manager).blocks, [2]);
+    // Nothing loose to run.
+    send(Release(Key(Space)));
+    assert!(ran(manager).is_empty());
+    assert_eq!(input(manager).instant_mode, Some(true));
+    for key in [Equal, Equal, Minus] {
+        tap_key(&mut send, key);
+    }
+    assert_eq!(ran(manager), ["-r=", "-r=", "-r-"]);
+    // Again, to lock something else: Backspace takes the whole lock back.
+    send(Press(Key(Space)));
+    tap_key(&mut send, Backspace);
+    assert!(input(manager).input.is_empty());
+    tap_key(&mut send, Minus);
+    tap_key(&mut send, KeyM);
+    send(Release(Key(MetaRight)));
+    send(Press(Key(MetaRight)));
+    assert_eq!(input(manager).input, keys("-m"));
+    assert_eq!(input(manager).blocks, [2]);
+    send(Release(Key(Space)));
+    tap_key(&mut send, Equal);
+    send(Release(Key(MetaRight)));
+    assert_eq!(controller.app_mode(), AppMode::Idle);
+    assert_eq!(ran(manager), ["-r=", "-r=", "-r-", "-m="]);
+}
+
+#[test]
+fn lifting_command_with_space_held_leaves_space_to_run_and_end_the_chord() {
+    use KeyEvent::{Press, Release};
+    let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
+    let manager = &controller.handle.0;
+    let mut send = |event| controller.capture(&mut physical, event, false);
+    send(Press(Key(CapsLock)));
+    send(Press(Key(Space)));
+    tap_key(&mut send, Minus);
+    send(Press(Key(MetaRight)));
+    tap_key(&mut send, KeyW);
+    send(Release(Key(MetaRight)));
+    assert_eq!(controller.app_mode(), AppMode::Chord);
+    tap_key(&mut send, KeyA);
+    send(Release(Key(CapsLock)));
+    assert_eq!(send(Release(Key(Space))), KeyEventAction::Consume);
     assert_eq!(controller.app_mode(), AppMode::Idle);
     assert_eq!(ran(manager), ["-wa"]);
 }
 
 #[test]
-fn shift_space_types_a_space_unless_a_shifted_key_follows() {
+fn escape_backspace_and_a_failed_run_keep_instant_mode() {
     use KeyEvent::{Press, Release};
-    let controller = Controller::default();
+    let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
     let manager = &controller.handle.0;
-    let mut physical = instant_keyboard(true, InstantModeModifier::Shift);
     let mut send = |event| controller.capture(&mut physical, event, false);
-    // "I am": the space is typed as Space comes up.
-    send(Press(Key(ShiftLeft)));
-    assert_eq!(send(Press(Key(KeyI))), KeyEventAction::Forward);
-    send(Release(Key(KeyI)));
-    assert_eq!(send(Press(Key(Space))), KeyEventAction::Defer);
-    assert_eq!(send(Release(Key(ShiftLeft))), KeyEventAction::Defer);
-    assert_eq!(
-        send(Release(Key(Space))),
-        KeyEventAction::Replay { forward: true }
-    );
-    assert_eq!(send(Press(Key(KeyA))), KeyEventAction::Forward);
-    send(Release(Key(KeyA)));
-    assert_eq!(controller.app_mode(), AppMode::Idle);
-    // Shift+Space then Shift+Minus: Instant Mode on `-`.
-    send(Press(Key(ShiftRight)));
+    send(Press(Key(CapsLock)));
+    send(Press(Key(MetaRight)));
+    tap_key(&mut send, Minus);
+    tap_key(&mut send, Escape);
+    assert!(input(manager).input.is_empty());
+    assert!(input(manager).blocks.is_empty());
+    assert_eq!(input(manager).instant_mode, Some(true));
+    tap_key(&mut send, Slash);
     send(Press(Key(Space)));
-    send(Press(Key(Minus)));
-    send(Release(Key(Minus)));
-    send(Press(Key(Slash)));
-    send(Release(Key(Slash)));
-    send(Release(Key(ShiftRight)));
-    assert_eq!(controller.app_mode(), AppMode::Chord);
+    tap_key(&mut send, KeyW);
+    tap_key(&mut send, Backspace); // the buffered key
+    assert_eq!(input(manager).input, keys("/"));
+    tap_key(&mut send, Backspace); // then the lock
+    assert!(input(manager).input.is_empty());
     send(Release(Key(Space)));
-    assert_eq!(controller.app_mode(), AppMode::Idle);
-    assert_eq!(ran(manager), ["-/"]);
+    tap_key(&mut send, Minus);
+    manager.fail_next.store(true, Ordering::SeqCst);
+    tap_key(&mut send, KeyZ);
+    assert_eq!(input(manager).input, keys("-"));
+    assert!(input(manager).error.is_some());
+    tap_key(&mut send, KeyA);
+    assert!(input(manager).error.is_none());
+    send(Release(Key(MetaRight)));
+    assert_eq!(ran(manager), ["-z", "-a"]);
+    assert_eq!(input(manager), ChordInputState::default());
+}
+
+#[test]
+fn other_modifiers_with_command_are_other_combinations() {
+    use KeyEvent::{Press, Release};
+    let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
+    let manager = &controller.handle.0;
+    let mut send = |event| controller.capture(&mut physical, event, false);
+    send(Press(Key(CapsLock)));
+    send(Press(Key(MetaRight)));
+    tap_key(&mut send, Minus);
+    // Shift is not among them: with it, keys type a block, as anywhere in a chord.
+    for modifier in [ControlLeft, MetaLeft, AltLeft, Fn] {
+        send(Press(Key(modifier)));
+        tap_key(&mut send, KeyA);
+        send(Release(Key(modifier)));
+        assert!(ran(manager).is_empty(), "{modifier:?}");
+    }
+    tap_key(&mut send, KeyA);
+    assert_eq!(ran(manager), ["-a"]);
+}
+
+#[test]
+fn every_instant_mode_key_works_the_same() {
+    use InstantModeModifier as M;
+    use KeyEvent::{Press, Release};
+    for (modifier, key) in [
+        (M::Shift, ShiftLeft),
+        (M::ShiftRight, ShiftRight),
+        (M::Alt, AltLeft),
+        (M::ControlRight, ControlRight),
+        (M::Meta, MetaLeft),
+    ] {
+        let (controller, mut physical) = instant_setup(modifier);
+        let manager = &controller.handle.0;
+        let mut send = |event| controller.capture(&mut physical, event, false);
+        send(Press(Key(CapsLock)));
+        send(Press(Key(key)));
+        assert_eq!(controller.app_mode(), AppMode::Chord, "{modifier:?}");
+        tap_key(&mut send, Minus);
+        tap_key(&mut send, KeyA);
+        send(Press(Key(Space)));
+        tap_key(&mut send, KeyW);
+        tap_key(&mut send, KeyB);
+        send(Release(Key(Space)));
+        send(Release(Key(key)));
+        assert_eq!(controller.app_mode(), AppMode::Idle, "{modifier:?}");
+        assert_eq!(ran(manager), ["-a", "-wb"], "{modifier:?}");
+    }
+}
+
+#[test]
+fn macro_escapes_buffered_with_space_expand_after_the_lock() {
+    use KeyEvent::{Press, Release};
+    let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
+    let manager = &controller.handle.0;
+    let mut send = |event| controller.capture(&mut physical, event, false);
+    send(Press(Key(CapsLock)));
+    send(Press(Key(MetaRight)));
+    tap_key(&mut send, Minus);
+    send(Press(Key(Space)));
+    for key in [Backslash, KeyU, KeyP, Tab] {
+        tap_key(&mut send, key);
+    }
+    assert_eq!(
+        input(manager).input,
+        [keys("-"), vec![Key(ArrowUp)]].concat()
+    );
+    send(Release(Key(Space)));
+    assert_eq!(ran(manager), [r"-\up"]);
+    assert_eq!(input(manager).input, keys("-"));
 }

@@ -237,8 +237,9 @@ builds do not participate and must be quit or updated before running alongside d
 
 The input listener samples the configured Leader on the initial Push down and queues
 that decision with the key event. A later Leader press or an auto-repeat cannot
-start a chord. With no Leader, the initial Push down starts it immediately. The
-chord keeps the bindings it started with until it ends, even if Settings changes
+start a chord. Every binding has a Leader. The Instant Mode key pressed with the
+Leader held starts a chord too, in Instant Mode, and then stands in for Push until
+it comes up (`tests/instant-mode/README.md`). The chord keeps the bindings it started with until it ends, even if Settings changes
 in the meantime.
 
 macOS toggles Caps Lock in its HID filter, separately from the event stream that

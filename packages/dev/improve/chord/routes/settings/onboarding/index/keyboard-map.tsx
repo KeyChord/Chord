@@ -111,14 +111,10 @@ export function Key({ children }: { children: React.ReactNode }) {
 
 /** The first Push down must happen after Leader is already held. */
 export function StartChordInstruction({ keys }: { keys: ActivationKeys }) {
-  return keys.leader ? (
+  return (
     <>
       Hold <Key>{activationKeyName(keys.leader)}</Key>, then press and hold{" "}
       <Key>{activationKeyName(keys.push)}</Key>.
-    </>
-  ) : (
-    <>
-      Press and hold <Key>{activationKeyName(keys.push)}</Key>.
     </>
   );
 }

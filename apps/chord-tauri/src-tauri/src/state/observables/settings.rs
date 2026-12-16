@@ -1,7 +1,6 @@
 use crate::define_observable;
 use crate::models::{
-    ActivationKeys, CapsActivation, DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantActivation,
-    InstantModeModifier,
+    ActivationKeys, CapsActivation, DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantModeModifier,
 };
 use serde::Serialize;
 use typeshare::typeshare;
@@ -24,10 +23,8 @@ pub struct AppSettingsState {
     pub default_global_prefix_for_placeholders: char,
     pub activation_keys: ActivationKeys,
     pub caps_activation: CapsActivation,
-    /// Held after a global prefix to run each key pressed with it at once.
+    /// Pressed with Leader, or during a chord, to run each key pressed with it at once.
     pub instant_mode_modifier: InstantModeModifier,
-    /// Starting a chord in Instant Mode with the Instant Mode key and Push.
-    pub instant_activation: InstantActivation,
     /// Offer beta releases as updates as well as stable ones.
     pub beta_updates_enabled: bool,
 }
@@ -54,7 +51,6 @@ impl Default for AppSettingsState {
             activation_keys: ActivationKeys::default(),
             caps_activation: CapsActivation::default(),
             instant_mode_modifier: InstantModeModifier::default(),
-            instant_activation: InstantActivation::default(),
             beta_updates_enabled: crate::app::updater::is_beta_build(),
         }
     }
@@ -109,7 +105,7 @@ mod activation_keys_tests {
     #[test]
     fn failed_activation_save_keeps_the_published_binding() {
         let settings = observable();
-        let previous = ActivationKeys::parse(None, "Tab").unwrap();
+        let previous = ActivationKeys::parse("CapsLock", "Tab").unwrap();
         settings.update_activation_keys(|| Ok(previous)).unwrap();
         assert!(
             settings
@@ -122,7 +118,7 @@ mod activation_keys_tests {
     #[test]
     fn another_settings_write_cannot_publish_stale_activation_keys() {
         let settings = observable();
-        let keys = ActivationKeys::parse(Some("KeyJ"), "Space").unwrap();
+        let keys = ActivationKeys::parse("KeyJ", "Space").unwrap();
         let saving = Barrier::new(2);
         std::thread::scope(|scope| {
             scope.spawn(|| {
