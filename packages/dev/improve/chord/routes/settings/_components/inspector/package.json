@@ -1,0 +1,21 @@
+{
+  "name": "@chord/dev.improve.chord.routes.settings._components.inspector",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#inspector": "./inspector.tsx"
+  },
+  "exports": {
+    ".": "./+.ts"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.12.4",
+    "lucide-react": "^1.57.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0"
+  }
+}

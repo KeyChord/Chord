@@ -34,12 +34,16 @@ import { KeyLabel } from "@chord/dev.improve.chord.components.ui.kbd";
 import { GroupCard } from "@chord/dev.improve.chord.components.ui.group-card";
 import { Select } from "@chord/dev.improve.chord.components.ui.select";
 import {
+  SettingsInspector,
+  SettingsInspectorHeader,
+} from "@chord/dev.improve.chord.routes.settings._components.inspector";
+import {
   StateQueries,
   useChordPackageManagerState,
   useDesktopAppManagerState,
 } from "@chord/dev.improve.chord.lib.state";
 import { AppWindow, ChevronRight, FileText, Folder, Globe } from "lucide-react";
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ALL_APPS_PATHSLUG,
   chordsFileAppId,
@@ -135,21 +139,37 @@ export function PersonalChordsContent({
   const [addingTo, setAddingTo] = useState<string | null>(null);
   const current = currentFile(listing.packages, selected);
   const existing = listing.packages.map((pkg) => pkg.dirname);
+  // Hiding the editor keeps its draft; the file's row says it's unsaved.
+  const closeEditor = useCallback(() => setSelected(null), []);
 
   function editor(file: FileRef) {
     const key = editKey(file);
+    const { title, appId } = describeChordsFile(file.pathslug);
+    const appName = appId ? apps[appId]?.displayName?.trim() : undefined;
+    const path = `${file.dirname}/${file.pathslug}`;
     return (
-      <FileEditor
-        key={key}
-        file={file}
-        edit={edits[key] ?? null}
-        onEdit={(update) => {
-          setEdits(({ [key]: previous, ...others }) => {
-            const next = update(previous ?? null);
-            return next ? { ...others, [key]: next } : others;
-          });
-        }}
-      />
+      <SettingsInspector onClose={closeEditor}>
+        <section aria-label={`Edit ${path}`} className="flex h-full min-h-0 flex-col">
+          <SettingsInspectorHeader
+            icon={<FileIcon pathslug={file.pathslug} apps={apps} />}
+            title={appName || title}
+            subtitle={<span className="font-mono">{path}</span>}
+            closeLabel="Hide Editor"
+            onClose={closeEditor}
+          />
+          <FileEditor
+            key={key}
+            file={file}
+            edit={edits[key] ?? null}
+            onEdit={(update) => {
+              setEdits(({ [key]: previous, ...others }) => {
+                const next = update(previous ?? null);
+                return next ? { ...others, [key]: next } : others;
+              });
+            }}
+          />
+        </section>
+      </SettingsInspector>
     );
   }
 
@@ -172,17 +192,17 @@ export function PersonalChordsContent({
               apps={apps}
               edits={edits}
               openFile={current?.dirname === pkg.dirname ? current.pathslug : undefined}
-              renderEditor={editor}
               search={search}
               onSelect={(file) =>
-                // Like a disclosure: the open file's card closes it again.
+                // The open file's row hides the editor again.
                 setSelected(current && editKey(current) === editKey(file) ? null : file)
               }
             />
           );
         })
       )}
-      <div className="mac-list-actions">
+      {current && editor(current)}
+      <div className="mac-list-actions flex-wrap">
         <OpenInFinderButton label="Open in Finder" />
         <span className="flex-1" />
         <NewPackageButton existing={existing} />
@@ -218,8 +238,8 @@ function currentFile(packages: PersonalPackageFiles[], selected: FileRef | null)
 }
 
 /**
- * A local package's chords files, one card each like the Packages tab: the app, the file's
- * place in the package and its chord count in the header, and its editor inside when opened.
+ * A local package's chords files, one row each like the Packages tab: the app, the file's
+ * place in the package and its chord count. A row opens its file in the editor beside the page.
  */
 function PackageSection({
   pkg,
@@ -229,7 +249,6 @@ function PackageSection({
   apps,
   edits,
   openFile,
-  renderEditor,
   onSelect,
   search = "",
 }: {
@@ -241,7 +260,6 @@ function PackageSection({
   edits: Record<string, Edit>;
   /** The pathslug of the file whose editor is open, if it's in this package. */
   openFile: string | undefined;
-  renderEditor: (file: FileRef) => ReactNode;
   onSelect: (file: FileRef) => void;
   search?: string;
 }) {
@@ -291,9 +309,9 @@ function PackageSection({
               <li key={pathslug}>
                 <button
                   type="button"
-                  className="mac-row"
+                  className={open ? "mac-row bg-foreground/[0.06]" : "mac-row"}
                   aria-label={`Edit ${pathslug}`}
-                  aria-expanded={open}
+                  aria-current={open || undefined}
                   onClick={() => onSelect(file)}
                 >
                   <span className="mac-icon" aria-hidden="true">
@@ -316,7 +334,6 @@ function PackageSection({
                     aria-hidden="true"
                   />
                 </button>
-                {open && <div className="mac-card-editor">{renderEditor(file)}</div>}
               </li>
             );
           })
@@ -440,7 +457,6 @@ function LoadErrors({ errors }: { errors: string[] }) {
 }
 
 /** The icon for a chords file: the app's own icon when Chord knows it. */
-/** The icon for a chords file in its card's header: the app's own icon when Chord knows it. */
 function FileIcon({
   pathslug,
   apps,
@@ -618,7 +634,7 @@ function useChordsFileProblem(contents: string) {
   return checked;
 }
 
-/** A chords file's editor, disclosed under its row. Its actions sit in the footer. */
+/** A chords file's editor, filling the panel beside the page. Its actions sit in the footer. */
 function FileEditor({
   file,
   edit,
@@ -700,7 +716,7 @@ function FileEditor({
 
   if (contents === undefined) {
     return (
-      <section aria-label={`Edit ${path}`} className="mac-editor">
+      <div className="min-h-0 flex-1 px-4 pb-3">
         <div>
           {fileQuery.isError ? (
             <div role="alert" className="space-y-2">
@@ -715,17 +731,17 @@ function FileEditor({
             </p>
           )}
         </div>
-      </section>
+      </div>
     );
   }
 
   return (
-    <section aria-label={`Edit ${path}`} className="mac-editor">
+    <div className="flex min-h-0 flex-1 flex-col px-4 pb-3">
       <form
         id={formId}
         ref={formRef}
         aria-label={`Edit ${path}`}
-        className="contents"
+        className="flex min-h-0 flex-1 flex-col"
         onSubmit={(event) => {
           event.preventDefault();
           if (edit && dirty && !pending) save.mutate(edit);
@@ -737,7 +753,7 @@ function FileEditor({
             Revert to load the new version.
           </p>
         )}
-        <div className="mac-editor-surface">
+        <div className="min-h-0 flex-1 overflow-hidden rounded-[8px] bg-[var(--settings-group)] shadow-[0_0_0_0.5px_var(--settings-separator)] focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--focus)_40%,transparent)]">
           <Suspense fallback={<div role="status" aria-label="Loading editor" className="h-full" />}>
             <CodeEditor
               aria-label={`Contents of ${path}`}
@@ -756,7 +772,7 @@ function FileEditor({
             />
           </Suspense>
         </div>
-        <div aria-live="polite" className="mac-editor-status">
+        <div aria-live="polite" className="mac-editor-status flex-wrap">
           {checked?.problem ? (
             <span className="text-destructive">
               {checked.problem.from !== null && (
@@ -781,7 +797,7 @@ function FileEditor({
         {save.isError && <ErrorMessage error={save.error} />}
         {remove.isError && <ErrorMessage error={remove.error} />}
       </form>
-    </section>
+    </div>
   );
 }
 

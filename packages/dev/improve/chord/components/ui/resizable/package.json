@@ -1,0 +1,20 @@
+{
+  "name": "@chord/dev.improve.chord.components.ui.resizable",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#resizable": "./resizable.tsx"
+  },
+  "exports": {
+    ".": "./+.ts"
+  },
+  "dependencies": {
+    "@chord/com.npmjs.react-resizable-panels": "workspace:*",
+    "@chord/com.npmjs.utils-cn": "workspace:*",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0"
+  }
+}

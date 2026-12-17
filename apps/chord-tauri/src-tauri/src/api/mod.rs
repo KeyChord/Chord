@@ -124,7 +124,7 @@ pub trait Api {
     async fn toggle_menu_bar_icon() -> AppResult<()>;
     async fn toggle_dock_icon() -> AppResult<()>;
     async fn toggle_hide_hint_panel_by_default() -> AppResult<()>;
-    async fn toggle_settings_sidebar() -> AppResult<()>;
+    async fn set_settings_sidebar_collapsed(collapsed: bool) -> AppResult<()>;
     async fn quit_app() -> AppResult<()>;
     async fn install_update() -> AppResult<()>;
     async fn restart_to_update() -> AppResult<()>;

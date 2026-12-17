@@ -183,6 +183,12 @@
         "pathe": "^2.0.3",
       },
     },
+    "packages/com/npmjs/react-resizable-panels": {
+      "name": "@chord/com.npmjs.react-resizable-panels",
+      "dependencies": {
+        "react-resizable-panels": "^4.27.5",
+      },
+    },
     "packages/com/npmjs/rename-fn": {
       "name": "@chord/com.npmjs.rename-fn",
       "dependencies": {
@@ -437,6 +443,18 @@
         "@types/react-dom": "^19.3.0",
       },
     },
+    "packages/dev/improve/chord/components/ui/resizable": {
+      "name": "@chord/dev.improve.chord.components.ui.resizable",
+      "dependencies": {
+        "@chord/com.npmjs.react-resizable-panels": "workspace:*",
+        "@chord/com.npmjs.utils-cn": "workspace:*",
+        "react": "^19.3.1",
+      },
+      "devDependencies": {
+        "@types/react": "^19.3.0",
+        "@types/react-dom": "^19.3.0",
+      },
+    },
     "packages/dev/improve/chord/components/ui/select": {
       "name": "@chord/dev.improve.chord.components.ui.select",
       "dependencies": {
@@ -647,12 +665,16 @@
       "name": "@chord/dev.improve.chord.routes.settings",
       "dependencies": {
         "@chord/com.npmjs.tanstack__react-devtools": "workspace:*",
+        "@chord/com.npmjs.tanstack__react-query": "workspace:*",
         "@chord/com.npmjs.tanstack__react-router": "workspace:*",
         "@chord/com.npmjs.tanstack__react-router-devtools": "workspace:*",
+        "@chord/dev.improve.chord.api.taurpc": "workspace:*",
         "@chord/dev.improve.chord.components.ui.button": "workspace:*",
         "@chord/dev.improve.chord.components.ui.collapsible": "workspace:*",
+        "@chord/dev.improve.chord.components.ui.resizable": "workspace:*",
         "@chord/dev.improve.chord.components.ui.toast": "workspace:*",
         "@chord/dev.improve.chord.lib.state": "workspace:*",
+        "@chord/dev.improve.chord.routes.settings._components.inspector": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.log-stream": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.permissions-dialog": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.update-card": "workspace:*",
@@ -750,6 +772,19 @@
         "@chord/dev.improve.chord.components.ui.card": "workspace:*",
         "@chord/dev.improve.chord.lib.state": "workspace:*",
         "react": "^19.3.1",
+      },
+      "devDependencies": {
+        "@types/react": "^19.3.0",
+        "@types/react-dom": "^19.3.0",
+      },
+    },
+    "packages/dev/improve/chord/routes/settings/_components/inspector": {
+      "name": "@chord/dev.improve.chord.routes.settings._components.inspector",
+      "dependencies": {
+        "@tauri-apps/api": "^2.12.4",
+        "lucide-react": "^1.57.0",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
@@ -862,6 +897,7 @@
         "@chord/dev.improve.chord.components.ui.select": "workspace:*",
         "@chord/dev.improve.chord.lib.state": "workspace:*",
         "@chord/dev.improve.chord.lib.typeshare": "workspace:*",
+        "@chord/dev.improve.chord.routes.settings._components.inspector": "workspace:*",
         "lucide-react": "^1.57.0",
         "react": "^19.3.1",
       },
@@ -1196,6 +1232,8 @@
 
     "@chord/com.npmjs.pathe": ["@chord/com.npmjs.pathe@workspace:packages/com/npmjs/pathe"],
 
+    "@chord/com.npmjs.react-resizable-panels": ["@chord/com.npmjs.react-resizable-panels@workspace:packages/com/npmjs/react-resizable-panels"],
+
     "@chord/com.npmjs.rename-fn": ["@chord/com.npmjs.rename-fn@workspace:packages/com/npmjs/rename-fn"],
 
     "@chord/com.npmjs.smol-toml": ["@chord/com.npmjs.smol-toml@workspace:packages/com/npmjs/smol-toml"],
@@ -1252,6 +1290,8 @@
 
     "@chord/dev.improve.chord.components.ui.popover": ["@chord/dev.improve.chord.components.ui.popover@workspace:packages/dev/improve/chord/components/ui/popover"],
 
+    "@chord/dev.improve.chord.components.ui.resizable": ["@chord/dev.improve.chord.components.ui.resizable@workspace:packages/dev/improve/chord/components/ui/resizable"],
+
     "@chord/dev.improve.chord.components.ui.select": ["@chord/dev.improve.chord.components.ui.select@workspace:packages/dev/improve/chord/components/ui/select"],
 
     "@chord/dev.improve.chord.components.ui.switch": ["@chord/dev.improve.chord.components.ui.switch@workspace:packages/dev/improve/chord/components/ui/switch"],
@@ -1303,6 +1343,8 @@
     "@chord/dev.improve.chord.routes.settings._components.apps-needing-relaunch-card": ["@chord/dev.improve.chord.routes.settings._components.apps-needing-relaunch-card@workspace:packages/dev/improve/chord/routes/settings/_components/apps-needing-relaunch-card"],
 
     "@chord/dev.improve.chord.routes.settings._components.command-line-card": ["@chord/dev.improve.chord.routes.settings._components.command-line-card@workspace:packages/dev/improve/chord/routes/settings/_components/command-line-card"],
+
+    "@chord/dev.improve.chord.routes.settings._components.inspector": ["@chord/dev.improve.chord.routes.settings._components.inspector@workspace:packages/dev/improve/chord/routes/settings/_components/inspector"],
 
     "@chord/dev.improve.chord.routes.settings._components.launch-on-login-card": ["@chord/dev.improve.chord.routes.settings._components.launch-on-login-card@workspace:packages/dev/improve/chord/routes/settings/_components/launch-on-login-card"],
 
@@ -2029,6 +2071,8 @@
     "react-dom": ["react-dom@19.3.1", "", { "dependencies": { "scheduler": "^0.28.0" }, "peerDependencies": { "react": "^19.3.1" } }, "sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ=="],
 
     "react-is": ["react-is@17.0.2", "", {}, "sha512-w2GsyukL62IJnlaff/nRegPQR94C/XXamvMWmSHRJ4y7Ts/4ocGRmTHvOs8PSE6pB3dWOrD/nueuU5sduBsQ4w=="],
+
+    "react-resizable-panels": ["react-resizable-panels@4.27.5", "", { "peerDependencies": { "@types/react": "^18.2.6 || ^19.0.0", "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-XZ0xHXUgs6DKxnRbcadH5NU8E973mOKn4GK816E3WWRWj3ldKgPJ7cWqhLzuDfVrgsj0lirhkm9S1DrbMk53Lw=="],
 
     "react-stately": ["react-stately@3.51.0", "", { "dependencies": { "@internationalized/date": "^3.12.4", "@internationalized/number": "^3.6.9", "@internationalized/string": "^3.2.10", "@react-types/shared": "^3.37.0", "@swc/helpers": "^0.5.0", "use-sync-external-store": "^1.6.0" }, "peerDependencies": { "react": "^16.8.0 || ^17.0.0-rc.1 || ^18.0.0 || ^19.0.0-rc.1" } }, "sha512-YJcmkAXu2XOQP97hO/qz/cC3qv9kni3oVhwBlxWr358BHePJUpY15XwL3YSRMKxYt4EkslPqAz11JRirMfANGw=="],
 

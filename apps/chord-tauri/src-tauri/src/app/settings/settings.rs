@@ -263,18 +263,17 @@ impl AppSettings {
         })
     }
 
-    /// Writes only its own key: `update_state` would re-apply the Dock and menu bar on every click.
-    pub fn toggle_settings_sidebar(&self) -> anyhow::Result<()> {
+    /// Takes the state rather than toggling it, since Settings collapses the sidebar both from
+    /// its button and by dragging its edge. Writes only its own key: `update_state` would
+    /// re-apply the Dock and menu bar on every click.
+    pub fn set_settings_sidebar_collapsed(&self, collapsed: bool) -> anyhow::Result<()> {
         self.observable.try_set_state(|mut state| {
-            state.is_settings_sidebar_collapsed = !state.is_settings_sidebar_collapsed;
+            state.is_settings_sidebar_collapsed = collapsed;
             let store = self
                 .handle
                 .store(APP_STATE_STORE_PATH)
                 .context("failed to open app state store")?;
-            store.set(
-                SETTINGS_SIDEBAR_COLLAPSED_KEY,
-                state.is_settings_sidebar_collapsed,
-            );
+            store.set(SETTINGS_SIDEBAR_COLLAPSED_KEY, collapsed);
             store.save().context("failed to save app state store")?;
             Ok(state)
         })
