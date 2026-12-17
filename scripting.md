@@ -348,6 +348,16 @@ export function tap(shortcut: string): void;
 export function press(shortcut: string): void;
 export function release(shortcut: string): void;
 
+// One key press sent to a single process, or posted system-wide without `pid` (macOS only).
+export function sendKey(options: {
+  pid?: number;
+  // Exactly one of these three names the key.
+  key?: string; // a key name as in a `shortcut`, such as "d" or "f13"
+  keyCode?: number; // a macOS virtual key code, including codes no keyboard has
+  character?: string; // one character in place of a key, such as "\uE000"
+  modifiers?: ("cmd" | "ctrl" | "alt" | "shift" | "fn")[];
+}): void;
+
 // Called whenever an app with this app ID (normally its bundle ID; see "App IDs") launches or quits.
 export function onAppLaunch(
   bundleId: string,
@@ -419,6 +429,27 @@ interface ImportMeta {
 `setAppNeedsRelaunch` marks or clears an app in the settings UI and gives the user a one-click relaunch button.
 
 `tap`, `press`, `release`, the global hotkey functions, `setAppNeedsRelaunch`, `onAppLaunch`, and `onAppTerminate` need the running app; under `chord bun` they throw. `registerGlobalHotkey` returns the existing assignment when there is one, and `undefined` when the pool is used up.
+
+`sendKey` presses and releases one key. Unlike `tap`, the event carries only the modifiers
+you list, so keys the user is holding are not part of it, and it also works under `chord bun`.
+Use it to run an app's action through the shortcut the user already has for it: read that
+shortcut from the app's own settings each time, since the user may have changed it, and send it
+without rebinding anything.
+
+- With `pid`, only that process receives the key (each window from `getAppWindows` carries
+  its `processId`). No other app and no system-wide hot key sees it. Most apps act on a key
+  only while they are in front.
+- Without `pid`, the key is posted system-wide. A hot key that an app registered with macOS
+  fires only this way; macOS then hands the key to that app and to no other. Check that the app
+  is running first: with no hot key on the combination, the key lands in the app in front. An
+  app that holds the same combination exclusively (Raycast does) receives it in place of the
+  app you meant.
+- `keyCode` takes any virtual key code, including codes above 127 that no keyboard produces.
+  A hot key on such a code cannot be pressed by accident or collide with a real shortcut.
+- `character` is for apps whose keymap matches the character typed, not the key. A
+  private-use character such as `"\uE000"` gives an action a binding no keyboard can produce.
+  A menu key equivalent does not match an event that carries `character`; send `key` or
+  `keyCode` for those.
 
 `Applescript` uses the macOS `OSAKit` framework via the Rust `osakit` crate. Call `compile()` before `execute()`.
 When constructed with a string it runs AppleScript source directly. When constructed with a function, Chord serializes the trailing args, uses `fn.toString()`, wraps it as JXA, and executes it as `JavaScript` in OSAKit.

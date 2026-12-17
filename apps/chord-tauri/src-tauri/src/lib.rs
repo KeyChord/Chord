@@ -28,6 +28,8 @@ mod logging;
 mod mode;
 mod models;
 pub mod native_input;
+#[cfg(target_os = "macos")]
+pub mod native_key;
 mod panic_guard;
 mod process;
 mod scheduling;

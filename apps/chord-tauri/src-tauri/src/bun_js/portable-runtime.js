@@ -171,6 +171,7 @@ function chordModule(root, host, launches, terminations) {
           press: (key) => hostCall({ Press: key }),
           release: (key) => hostCall({ Release: key }),
           tap: (key) => hostCall({ Tap: key }),
+          sendKey: () => unsupported("sendKey"),
           getGlobalHotkey: (bundle_id, hotkey_id) => hostCall({ GetGlobalHotkey: { bundle_id, hotkey_id } }),
           registerGlobalHotkey: (bundle_id, hotkey_id) => hostCall({ RegisterGlobalHotkey: { bundle_id, hotkey_id } }),
           setAppNeedsRelaunch: (bundle_id, needs_relaunch) => hostCall({ SetAppNeedsRelaunch: { bundle_id, needs_relaunch } }),

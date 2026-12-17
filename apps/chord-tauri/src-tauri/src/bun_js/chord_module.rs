@@ -223,6 +223,15 @@ fn tap(ctx: Ctx, key: String) -> rbun::Result<()> {
     host_call(&ctx, HostRequest::Tap(key)).map(|_| ())
 }
 
+/// Posted from the calling process, like a window-targeted click: one press holds no state
+/// for Chord to keep, and `chord bun` scripts can use it without the running app.
+fn send_key<'js>(ctx: Ctx<'js>, options: Value<'js>) -> rbun::Result<()> {
+    let options: crate::native_key::KeyOptions =
+        rbun::serde::from_value(options).or_throw_msg(&ctx, "invalid key options")?;
+    crate::native_key::send_key(&options)
+        .map_err(|error| Exception::throw_message(&ctx, &format!("sendKey failed: {error:#}")))
+}
+
 fn get_global_hotkey(
     ctx: Ctx,
     bundle_id: String,
@@ -538,6 +547,7 @@ impl ModuleDef for ChordModule {
         declare.declare("press")?;
         declare.declare("release")?;
         declare.declare("tap")?;
+        declare.declare("sendKey")?;
         declare.declare("click")?;
         declare.declare("getAppWindows")?;
         declare.declare("getScreenBounds")?;
@@ -561,6 +571,7 @@ impl ModuleDef for ChordModule {
         exports.export("press", Func::from(press))?;
         exports.export("release", Func::from(release))?;
         exports.export("tap", Func::from(tap))?;
+        exports.export("sendKey", Func::from(send_key))?;
         exports.export("click", Func::from(Async(click)))?;
         exports.export("getAppWindows", Func::from(get_app_windows))?;
         exports.export("getScreenBounds", Func::from(get_screen_bounds))?;
@@ -593,6 +604,41 @@ mod tests {
     use super::*;
     use crate::bun_js::{format_js_error, with_test_js};
     use rbun::Module;
+
+    #[tokio::test]
+    async fn send_key_refuses_bad_options_before_posting_anything() {
+        with_test_js(|ctx| {
+            Box::pin(async move {
+                let result = async {
+                    Module::evaluate(
+                        ctx.clone(),
+                        "send_key_options.js",
+                        r#"
+import { sendKey } from "chord";
+for (const [options, message] of [
+    [{}, "exactly one of"],
+    [{ key: "d", keyCode: 2 }, "exactly one of"],
+    [{ key: "d", modifiers: ["hyper"] }, "unknown modifier"],
+    [{ key: "d", window: 1 }, "invalid key options"],
+    [{ pid: 2000000, key: "d" }, "no process with ID 2000000"],
+]) {
+    let thrown;
+    try { sendKey(options); } catch (error) { thrown = String(error?.message ?? error); }
+    if (!thrown?.includes(message)) throw new Error(`${JSON.stringify(options)}: ${thrown}`);
+}
+"#,
+                    )?
+                    .into_future::<()>()
+                    .await?;
+                    Ok::<(), rbun::Error>(())
+                }
+                .await;
+                result.map_err(|error| anyhow::anyhow!(format_js_error(&ctx, error)))
+            })
+        })
+        .await
+        .unwrap();
+    }
 
     #[tokio::test]
     async fn legacy_package_resolvers_use_the_bound_module_namespace() {
