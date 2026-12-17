@@ -773,7 +773,7 @@ pub async fn serve(address: String, token: String) -> Result<()> {
     // native add-on callbacks between requests, and sleeps when none is due.
     super::with_package_js(config, host, move |ctx| {
         Box::pin(async move {
-            let mut keep_alive = Some(ctx.keep_event_loop_alive()?);
+            let mut keep_alive = Some(ctx.keep_event_loop_alive());
             while let Some(request) = incoming.recv().await {
                 let result = if matches!(request, Request::HasOwnWork) {
                     has_work_of_its_own(&ctx, &mut keep_alive).map(serde_json::Value::Bool)
@@ -800,10 +800,10 @@ fn has_work_of_its_own<'js>(
     if super::lifecycle::has_callbacks() {
         return Ok(true);
     }
-    // The worker's own timer holds the loop open; without it, is anything else?
+    // The worker holds the loop open itself; without that, does anything else?
     drop(keep_alive.take());
     let busy = ctx.is_event_loop_alive();
-    *keep_alive = Some(ctx.keep_event_loop_alive()?);
+    *keep_alive = Some(ctx.keep_event_loop_alive());
     if busy {
         return Ok(true);
     }

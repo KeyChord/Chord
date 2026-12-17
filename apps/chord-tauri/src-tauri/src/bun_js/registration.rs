@@ -1,5 +1,5 @@
 //! Handler factories execute exclusively in the package child process.
-use rbun::prelude::{Args, Object, OptionExt, Value};
+use rbun::prelude::{Args, Object, ResultExt, Value};
 use rbun::{Ctx, Module};
 
 pub async fn register<'js>(

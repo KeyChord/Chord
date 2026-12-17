@@ -46,8 +46,8 @@ have a five-minute deadline to allow interactive native UI.
 An idle worker is not polled. The GUI learns that a worker died from its closed
 connection, and a liveness check travels with each action and lifecycle callback,
 answered within the 15-second deadline, so a worker stuck in package code since
-its last request does not get the five minutes. In the worker, a timer that is
-never due holds Bun's event loop open, so the loop itself serves the package's
+its last request does not get the five minutes. The worker holds Bun's event
+loop open, so the loop itself serves the package's
 timers, sockets and native callbacks and sleeps in between; the main run loop
 waits with no time limit.
 

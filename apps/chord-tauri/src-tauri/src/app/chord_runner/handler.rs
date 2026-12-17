@@ -6,7 +6,7 @@ use crate::models::HandlerChordAction;
 use anyhow::Result;
 use nject::injectable;
 #[cfg(target_os = "macos")]
-use rbun::prelude::{Args, Object, OptionExt, ResultExt, Value};
+use rbun::prelude::{Args, Object, ResultExt, Value};
 #[cfg(target_os = "macos")]
 use rbun::{Array, Ctx, Function};
 use tauri::AppHandle;

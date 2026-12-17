@@ -171,16 +171,29 @@ fn runtime_cwd() -> PathBuf {
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"))
 }
 
-async fn build_engine(package: Option<PackageContext>) -> anyhow::Result<BunEngine> {
+/// A file that is run on its own, and the `process.argv` it gets after its path.
+struct Program {
+    entrypoint: PathBuf,
+    arguments: Vec<String>,
+}
+
+async fn build_engine(
+    package: Option<PackageContext>,
+    program: Option<Program>,
+) -> anyhow::Result<BunEngine> {
+    let (entrypoint, arguments) = match program {
+        Some(program) => (Some(program.entrypoint), program.arguments),
+        None => (None, Vec::new()),
+    };
     let rt = AsyncRuntime::new_with(RuntimeOptions {
         cwd: package
             .as_ref()
             .map(|package| package.config.cwd.clone())
             .unwrap_or_else(|| runtime_cwd()),
-        argv: Some(vec!["chord".into()]),
-        install_crash_handler: false,
+        entrypoint,
+        arguments: arguments.into_iter().map(Into::into).collect(),
+        ..RuntimeOptions::default()
     })?;
-    rt.set_max_stack_size(1024 * 1024).await;
     rt.set_loader((ModuleResolver::new(),), (ModuleLoader::new(),))
         .await;
     // Attach `import.meta.chord` to every module loaded from disk. Installed before any
@@ -209,7 +222,7 @@ async fn ensure_engine(package: Option<PackageContext>) -> anyhow::Result<AsyncC
         return Ok(ctx);
     }
 
-    let engine = build_engine(package).await?;
+    let engine = build_engine(package, None).await?;
     let out = engine.ctx.clone();
     BUN_ENGINE.with(|cell| {
         *cell.borrow_mut() = Some(engine);
@@ -303,13 +316,17 @@ where
     JsWorker::global().run(f)
 }
 
-/// Lets the timers and servers a script started finish, like `bun run`, and returns what it
-/// set `process.exitCode` to.
+/// Lets the timers and servers a script started finish, like `bun run`, and returns its exit
+/// code: what it set `process.exitCode` to, or 1 if an error that nothing handled ended it.
 async fn finish_script(engine: &BunEngine) -> anyhow::Result<i32> {
     engine
         .ctx
         .with(|ctx| {
             ctx.run_until_idle();
+            // Already reported on stderr. `process.exitCode` does not tell.
+            if ctx.is_program_over() {
+                return Ok(1);
+            }
             let code: rbun::Result<f64> =
                 ctx.eval("process.exitCode == null ? 0 : Math.trunc(Number(process.exitCode))");
             code.map(|code| code as i32)
@@ -323,14 +340,15 @@ pub async fn run_standalone_module_with_args(
     path: &Path,
     args: Vec<String>,
 ) -> anyhow::Result<i32> {
-    let module_path = canonicalize_module_path(path)?.display().to_string();
+    let entrypoint = canonicalize_module_path(path)?;
+    let module_path = entrypoint.display().to_string();
     run_on_worker(move |runtime| {
         runtime.block_on(async move {
-            let engine = build_engine(None).await?;
-            engine
-                ._rt
-                .inner()
-                .configure_entrypoint(&module_path, &args)?;
+            let program = Program {
+                entrypoint,
+                arguments: args,
+            };
+            let engine = build_engine(None, Some(program)).await?;
             engine
                 .ctx
                 .async_with(|ctx| {
@@ -374,7 +392,7 @@ pub async fn run_standalone_export(
     let args: Vec<serde_json::Value> = args.into_iter().map(parse_cli_arg).collect();
     run_on_worker(move |runtime| {
         runtime.block_on(async move {
-            let engine = build_engine(None).await?;
+            let engine = build_engine(None, None).await?;
             engine
                 .ctx
                 .async_with(|ctx| {
@@ -459,4 +477,53 @@ async fn execute_package_request(
         Ok(js_error) => anyhow::anyhow!(format_js_error(&ctx, js_error)),
         Err(error) => error,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::{Command, Stdio};
+
+    /// `chord bun` ends like `bun run`, also when a script fails after its last line.
+    #[test]
+    #[ignore = "requires a freshly built chord executable; see tests/package-isolation/README.md"]
+    fn a_script_exits_with_its_code() {
+        let executable = std::env::var_os("CHORD_PACKAGE_TEST_HOST")
+            .expect("set CHORD_PACKAGE_TEST_HOST to the freshly built chord executable");
+        let script = std::env::temp_dir().join(format!("chord-exit-{}.ts", uuid::Uuid::new_v4()));
+        // The interval would keep a script going that had not ended.
+        for (source, code, stderr) in [
+            ("setTimeout(() => {}, 5)", 0, ""),
+            ("setTimeout(() => { process.exitCode = 3 }, 5)", 3, ""),
+            (
+                "setInterval(() => {}, 50); setTimeout(() => process.exit(4), 5)",
+                4,
+                "",
+            ),
+            ("throw new Error('at the top')", 1, "at the top"),
+            (
+                "setInterval(() => {}, 50); setTimeout(() => { throw new Error('later') }, 5)",
+                1,
+                "later",
+            ),
+            (
+                "setInterval(() => {}, 50); setTimeout(() => { Promise.reject(new Error('rejected')) }, 5)",
+                1,
+                "rejected",
+            ),
+        ] {
+            std::fs::write(&script, source).unwrap();
+            let output = Command::new(&executable)
+                .arg("bun")
+                .arg(&script)
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(code), "{source}: {output:?}");
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains(stderr),
+                "{source}: {output:?}"
+            );
+        }
+        std::fs::remove_file(script).unwrap();
+    }
 }

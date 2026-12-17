@@ -24,6 +24,7 @@ enum ApplescriptLanguage {
 #[derive(rbun::derive::Trace)]
 struct Applescript {
     #[cfg(target_os = "macos")]
+    #[qjs(skip_trace)]
     script: OsaScript,
     #[cfg(not(target_os = "macos"))]
     source: String,
