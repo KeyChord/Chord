@@ -1,7 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// Each run starts a dozen processes, which takes seconds on a busy machine.
+setDefaultTimeout(60_000);
 
 const SHA = "1234567890abcdef";
 const workflow = Bun.YAML.parse(
@@ -102,8 +105,8 @@ async function fixture(branch = "production", overrides: Partial<State> = {}) {
       join(dir, "apps/chord-tauri/src-tauri/tauri.conf.json"),
       JSON.stringify({ version }),
     );
-    await Bun.write(join(dir, "assets/gatekeeper.txt"), "notarized\n");
     for (const arch of ["aarch64", "x86_64"]) {
+      await Bun.write(join(dir, `assets/gatekeeper-${arch}.txt`), "notarized\n");
       for (const [suffix, contents] of [
         ["dmg", "disk"],
         ["app.tar.gz", "signed archive"],
@@ -125,6 +128,7 @@ async function fixture(branch = "production", overrides: Partial<State> = {}) {
   }
   await stage("0.2.10");
   return {
+    dir,
     stage,
     state: () => Bun.file(join(dir, "state.json")).json() as Promise<State>,
     async run() {
@@ -252,6 +256,30 @@ test("a draft from the same commit can be resumed", async () => {
   expect(state.releases["v0.2.10"]!.isDraft).toBe(false);
   expect(state.calls.some((call) => call.args[1] === "create")).toBe(false);
 });
+
+for (const [intel, expected] of [
+  ["notarized", "Signed and notarized"],
+  ["unsigned", "not notarized"],
+] as const) {
+  test(`the notes say "${expected}" when the Intel build is ${intel}`, async () => {
+    const f = await fixture("staging");
+    await Bun.write(join(f.dir, "assets/gatekeeper-x86_64.txt"), `${intel}\n`);
+    expect(await f.run()).toMatchObject({ code: 0 });
+    const { args } = (await f.state()).calls.find((call) => call.args[1] === "edit")!;
+    expect(args[args.indexOf("--notes") + 1]).toContain(expected);
+  });
+}
+
+for (const missing of ["Chord-linux-x86_64.AppImage", "Chord-windows-x86_64-setup.exe.sig"]) {
+  test(`a missing ${missing} fails without publishing`, async () => {
+    const f = await fixture();
+    rmSync(join(f.dir, "assets", missing));
+    const result = await f.run();
+    expect(result.code).not.toBe(0);
+    expect(result.output).toContain(`${missing} is missing`);
+    expect(Object.keys((await f.state()).releases)).toEqual(["prod", "beta"]);
+  });
+}
 
 test("an unavailable updater endpoint fails without publishing", async () => {
   const f = await fixture("production", { status: 503 });

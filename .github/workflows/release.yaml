@@ -24,9 +24,8 @@ on:
       - staging
       - production
 
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: true
+# A newer push replaces a build that is still running, but never a publish: one stopped
+# halfway leaves a draft that only the same commit can finish. Each job says so itself.
 
 env:
   # Read at compile time: a beta build starts with beta updates on.
@@ -34,8 +33,11 @@ env:
 
 jobs:
   build:
+    concurrency:
+      group: build-${{ github.ref }}-${{ matrix.target }}
+      cancel-in-progress: true
     permissions:
-      contents: write
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -50,8 +52,9 @@ jobs:
             target: x86_64-apple-darwin
     runs-on: ${{ matrix.runner }}
     env:
-      # `secrets` is not available in step-level `if:`, but `env` is.
-      APPLE_CERT_B64: ${{ secrets.APPLE_DEVELOPER_CERTIFICATE_FILE_BASE64 }}
+      # `secrets` is not available in step-level `if:`, but `env` is. Whether there is a
+      # certificate, not the certificate: every step of the job can read this.
+      HAS_APPLE_CERT: ${{ secrets.APPLE_DEVELOPER_CERTIFICATE_FILE_BASE64 != '' }}
     defaults:
       run:
         working-directory: Chord
@@ -63,12 +66,12 @@ jobs:
       # workspace, so nesting Chord one level down is what makes that line up.
       # The prebuilt dylib downloaded below only satisfies the *linker*; cargo
       # still needs rbun's source manifest to resolve the dependency at all.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           path: Chord
 
       - name: Checkout rbun
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: KeyChord/rbun
           # Pin the source to the ABI of the prebuilt macOS libraries used by Chord.
@@ -76,7 +79,7 @@ jobs:
           path: rbun
 
       - name: Setup node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: lts/*
 
@@ -98,7 +101,7 @@ jobs:
           echo "bun $v"
 
       - name: Setup bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ steps.tools.outputs.bun }}
 
@@ -112,7 +115,7 @@ jobs:
           rustc --version
 
       - name: Rust cache
-        uses: swatinem/rust-cache@v2
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: Chord/apps/chord-tauri/src-tauri -> target
           key: ${{ matrix.target }}
@@ -176,8 +179,8 @@ jobs:
 
       - name: Import Apple certificate
         id: cert
-        if: ${{ env.APPLE_CERT_B64 != '' }}
-        uses: apple-actions/import-codesign-certs@v3
+        if: ${{ env.HAS_APPLE_CERT == 'true' }}
+        uses: apple-actions/import-codesign-certs@63fff01cd422d4b7b855d40ca1e9d34d2de9427d # v3
         with:
           p12-file-base64: ${{ secrets.APPLE_DEVELOPER_CERTIFICATE_FILE_BASE64 }}
           p12-password: ${{ secrets.APPLE_DEVELOPER_CERTIFICATE_PASSWORD }}
@@ -186,7 +189,7 @@ jobs:
         id: signing
         run: |
           set -euo pipefail
-          if [ -n "${APPLE_CERT_B64:-}" ]; then
+          if [ "$HAS_APPLE_CERT" = true ]; then
             id="$(security find-identity -v -p codesigning signing_temp.keychain \
                   | grep "Developer ID Application" | head -n1 | awk -F'"' '{print $2}')"
             echo "identity=$id" >> "$GITHUB_OUTPUT"
@@ -292,25 +295,30 @@ jobs:
           # spctl only exists on macOS, so record the Gatekeeper verdict here for
           # the ubuntu publish job to read.
           if bun "$scripts/_notarize.ts" --check "$PWD/$app" "$dmg"; then
-            echo notarized > "$out/gatekeeper.txt"
+            echo notarized > "$out/gatekeeper-$suffix.txt"
           elif [ "$GITHUB_REF" = refs/heads/staging ]; then
-            echo unsigned > "$out/gatekeeper.txt"
+            echo unsigned > "$out/gatekeeper-$suffix.txt"
           else
             echo "::error::this build isn't fully notarized, so it can't be released; the reason is above"
             exit 1
           fi
-          cat "$out/gatekeeper.txt"
+          cat "$out/gatekeeper-$suffix.txt"
 
           ls -la "$out"
           echo "dir=$out" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: chord-${{ matrix.arch }}
           path: ${{ steps.stage.outputs.dir }}/*
           if-no-files-found: error
 
   build-desktop:
+    concurrency:
+      group: build-${{ github.ref }}-${{ matrix.target }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -333,17 +341,17 @@ jobs:
         shell: bash
         working-directory: Chord
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           path: Chord
       # Cargo reads the sibling manifest even when rbun is excluded from this target.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: KeyChord/rbun
           # Pin the source to the ABI of the prebuilt macOS libraries used by Chord.
           ref: 4d61e15430e303287aac5d33b26b094627783127
           path: rbun
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: lts/*
       - name: Resolve Bun pin
@@ -352,7 +360,7 @@ jobs:
           bun_version="$(sed -n 's/^bun[[:space:]]*=[[:space:]]*"\(.*\)"$/\1/p' .prototools)"
           test -n "$bun_version"
           echo "bun=$bun_version" >> "$GITHUB_OUTPUT"
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ steps.tools.outputs.bun }}
       - name: Install Linux desktop dependencies
@@ -362,7 +370,7 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev xdg-utils patchelf
       - name: Setup Rust
         run: rustup target add ${{ matrix.target }}
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: Chord/apps/chord-tauri/src-tauri -> target
           key: ${{ matrix.target }}
@@ -416,7 +424,7 @@ jobs:
           if [ "${{ runner.os }}" = Linux ]; then
             cp "$bundle"/deb/*.deb "$RUNNER_TEMP/desktop-assets/Chord-linux-x86_64.deb"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: chord-${{ matrix.target }}
           path: ${{ runner.temp }}/desktop-assets/*
@@ -426,13 +434,16 @@ jobs:
     # Manual runs from other branches only produce build artifacts.
     if: ${{ github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/production' }}
     needs: [build, build-desktop]
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: assets
           merge-multiple: true
@@ -448,12 +459,14 @@ jobs:
           # Say which it is rather than hardcoding a claim: the signing steps are
           # secret-gated, so an unsigned build is possible if a secret is removed.
           # The verdict comes from the macOS build job (spctl is not on ubuntu).
-          if grep -qx notarized assets/gatekeeper.txt 2>/dev/null; then
+          # Both architectures have to be, since the notes are about either download.
+          if grep -qx notarized assets/gatekeeper-aarch64.txt \
+            && grep -qx notarized assets/gatekeeper-x86_64.txt; then
             gatekeeper="Signed and notarized — just open it."
           else
             gatekeeper="This build is not notarized; on first launch, right-click the app and choose **Open**."
           fi
-          rm -f assets/gatekeeper.txt
+          rm -f assets/gatekeeper-*.txt
           # Production is the repository's latest release, which the production
           # updater endpoint (releases/latest) resolves to; beta never is.
           if [ "$GITHUB_REF" = refs/heads/production ]; then
@@ -515,7 +528,9 @@ jobs:
             url[$arch]="$base/$name"
           done
           for installer in Chord-linux-x86_64.AppImage Chord-windows-x86_64-setup.exe; do
-            test -s "assets/$installer" && test -s "assets/$installer.sig"
+            for file in "$installer" "$installer.sig"; do
+              test -s "assets/$file" || { echo "::error::$file is missing"; exit 1; }
+            done
           done
           jq -n \
             --arg version "$version" \
