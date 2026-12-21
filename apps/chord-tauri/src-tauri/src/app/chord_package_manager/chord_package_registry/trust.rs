@@ -1,12 +1,12 @@
 use super::PackageStore;
+use crate::json_store::JsonStoreExt;
 use crate::models::RawChordPackage;
 use anyhow::{Context, Result, ensure};
-use nject::{inject, injectable};
+use nject::injectable;
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use tauri::AppHandle;
-use tauri_plugin_store::StoreExt;
 use typeshare::typeshare;
 
 const STORE: &str = "package-trust.json";
@@ -35,29 +35,19 @@ pub(super) fn package_identity(root: &Path) -> Result<String> {
 #[injectable]
 pub struct PackageTrustRegistry {
     handle: AppHandle,
-    #[inject(parking_lot::Mutex::new(()))]
-    write_lock: parking_lot::Mutex<()>,
 }
 
 impl PackageTrustRegistry {
     pub fn approvals(&self) -> Result<BTreeSet<String>> {
-        let _guard = self.write_lock.lock();
-        self.read_approvals()
-    }
-
-    fn read_approvals(&self) -> Result<BTreeSet<String>> {
-        self.handle
-            .store(STORE)?
-            .get(APPROVALS)
-            .map(serde_json::from_value)
-            .transpose()
-            .context("Failed to read package approvals")
-            .map(Option::unwrap_or_default)
+        Ok(self
+            .handle
+            .json_store(STORE)?
+            .read(APPROVALS)
+            .unwrap_or_default())
     }
 
     /// Applies every change in one store write, so a batch is approved or revoked as a whole.
     pub fn set_approvals(&self, packages: &[(&Path, &str)], approved: bool) -> Result<()> {
-        let _guard = self.write_lock.lock();
         if approved {
             for (root, identity) in packages {
                 ensure!(
@@ -67,27 +57,21 @@ impl PackageTrustRegistry {
                 );
             }
         }
-        let store = self.handle.store(STORE)?;
-        let previous = store.get(APPROVALS);
-        let mut approvals = self.read_approvals()?;
-        for (_, identity) in packages {
-            if approved {
-                approvals.insert((*identity).to_owned());
-            } else {
-                approvals.remove(*identity);
-            }
-        }
-        store.set(APPROVALS, serde_json::to_value(approvals)?);
-        if let Err(error) = store.save() {
-            match previous {
-                Some(value) => store.set(APPROVALS, value),
-                None => {
-                    store.delete(APPROVALS);
+        self.handle.json_store(STORE)?.update(|values| {
+            let mut approvals: BTreeSet<String> = values
+                .get(APPROVALS)
+                .and_then(|value| serde_json::from_value(value.clone()).ok())
+                .unwrap_or_default();
+            for (_, identity) in packages {
+                if approved {
+                    approvals.insert((*identity).to_owned());
+                } else {
+                    approvals.remove(*identity);
                 }
             }
-            return Err(error.into());
-        }
-        Ok(())
+            values.insert(APPROVALS.into(), serde_json::to_value(approvals)?);
+            Ok(())
+        })
     }
 
     /// Only packages Chord has just created are approved implicitly. Existing folders,
@@ -103,14 +87,22 @@ pub(super) fn filter_packages(
     store: &PackageStore,
     packages: &mut HashMap<String, RawChordPackage>,
     approvals: &BTreeSet<String>,
-) -> Result<Vec<ThirdPartyPackage>> {
+) -> Vec<ThirdPartyPackage> {
     let mut third_party = Vec::new();
     let mut blocked = Vec::new();
     for (name, package) in packages.iter() {
         if store.is_official_root(&package.root) {
             continue;
         }
-        let identity = package_identity(&package.root)?;
+        let identity = match package_identity(&package.root) {
+            Ok(identity) => identity,
+            Err(error) => {
+                // Its folder went away, say. The others still load.
+                log::warn!("Skipping package {name}: {error:#}");
+                blocked.push(name.clone());
+                continue;
+            }
+        };
         let approved = approvals.contains(&identity);
         third_party.push(ThirdPartyPackage {
             name: name.clone(),
@@ -125,7 +117,7 @@ pub(super) fn filter_packages(
     for name in blocked {
         packages.remove(&name);
     }
-    Ok(third_party)
+    third_party
 }
 
 #[cfg(test)]
@@ -184,7 +176,7 @@ mod tests {
                 crate::models::CORE_CHORD_PACKAGE,
             ] {
                 let mut packages = fixture.package(location, name);
-                let blocked = filter_packages(&fixture.0, &mut packages, &BTreeSet::new()).unwrap();
+                let blocked = filter_packages(&fixture.0, &mut packages, &BTreeSet::new());
                 assert!(
                     packages.is_empty(),
                     "{location}: {name} must not reach compilation"
@@ -199,11 +191,7 @@ mod tests {
     fn only_the_official_directory_bypasses_approval() {
         let fixture = Fixture::new();
         let mut official = fixture.package("@keychord/chords-test", "@keychord/chords-test");
-        assert!(
-            filter_packages(&fixture.0, &mut official, &BTreeSet::new())
-                .unwrap()
-                .is_empty()
-        );
+        assert!(filter_packages(&fixture.0, &mut official, &BTreeSet::new()).is_empty());
         assert_eq!(official.len(), 1);
         for path in [
             "@keychord",
@@ -227,19 +215,17 @@ mod tests {
     fn approval_survives_reloading_but_does_not_apply_to_another_same_named_package() {
         let fixture = Fixture::new();
         let mut packages = fixture.package("downloaded", "test");
-        let pending = filter_packages(&fixture.0, &mut packages, &BTreeSet::new())
-            .unwrap()
-            .remove(0);
+        let pending = filter_packages(&fixture.0, &mut packages, &BTreeSet::new()).remove(0);
         let saved = serde_json::to_string(&BTreeSet::from([pending.identity.clone()])).unwrap();
         let approvals = serde_json::from_str(&saved).unwrap();
         let mut reloaded = fixture.package("downloaded", "test");
-        let state = filter_packages(&fixture.0, &mut reloaded, &approvals).unwrap();
+        let state = filter_packages(&fixture.0, &mut reloaded, &approvals);
         assert!(state[0].approved);
         assert_eq!(reloaded.len(), 1);
         let mut other = fixture.package("another", "test");
-        assert!(!filter_packages(&fixture.0, &mut other, &approvals).unwrap()[0].approved);
+        assert!(!filter_packages(&fixture.0, &mut other, &approvals)[0].approved);
         assert!(other.is_empty());
-        assert!(!filter_packages(&fixture.0, &mut reloaded, &BTreeSet::new()).unwrap()[0].approved);
+        assert!(!filter_packages(&fixture.0, &mut reloaded, &BTreeSet::new())[0].approved);
         assert!(reloaded.is_empty());
     }
 
@@ -249,7 +235,7 @@ mod tests {
         let name = crate::models::CORE_CHORD_PACKAGE;
         let mut trusted = fixture.package("@keychord/chords-chord", name);
         let mut untrusted = fixture.package("override", name);
-        filter_packages(&fixture.0, &mut untrusted, &BTreeSet::new()).unwrap();
+        filter_packages(&fixture.0, &mut untrusted, &BTreeSet::new());
         trusted.extend(untrusted);
         super::super::core::protect_core_package(&mut trusted, &fixture.0).unwrap();
         assert_eq!(
@@ -286,8 +272,7 @@ mod tests {
             fixture.0.import_package(&link).unwrap(),
         )]);
         assert!(
-            !filter_packages(&fixture.0, &mut packages, &BTreeSet::from([identity])).unwrap()[0]
-                .approved
+            !filter_packages(&fixture.0, &mut packages, &BTreeSet::from([identity]))[0].approved
         );
         assert!(packages.is_empty());
         // Only the verified official-download path can create the trusted managed alias.

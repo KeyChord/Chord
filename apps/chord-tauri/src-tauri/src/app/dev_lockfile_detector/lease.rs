@@ -91,6 +91,15 @@ impl InputLease {
     }
 }
 
+impl Drop for InputLease {
+    /// Closing the files isn't enough: a process that is being started right now still shares
+    /// them, and with them the locks.
+    fn drop(&mut self) {
+        let _ = self.owner.unlock();
+        let _ = self.development.unlock();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

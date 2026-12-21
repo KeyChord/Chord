@@ -17,25 +17,18 @@ pub struct AppSettingsProvider {
 
 impl AppSingleton for AppSettings {
     fn init(&self) -> Result<()> {
-        if let Err(error) = self.load_activation_keys() {
-            log::warn!("Using the default activation keys: {error:#}");
-        }
-        if let Err(error) = self.load_caps_activation() {
-            log::warn!("Using the default Caps Lock activation preference: {error:#}");
+        if let Err(error) = self.load() {
+            log::error!("Using the default settings: {error:#}");
         }
         if let Err(error) = self.refresh_cli_installation() {
             log::warn!("Could not refresh command line installation: {error:#}");
         }
-        if let Err(error) = self.load_preferences() {
-            log::warn!("Could not restore the saved preferences: {error:#}");
-        }
-        if let Err(error) = self.load_settings_sidebar() {
-            log::warn!("Could not restore the Settings sidebar: {error:#}");
-        }
 
         let state = self.handle.app_state();
         let repos_store = &state.chord_package_manager().registry.git.git_repos_store;
-        self.load_onboarding(repos_store.has_persisted_state()?)?;
+        if let Err(error) = self.load_onboarding(repos_store.has_persisted_state()?) {
+            log::error!("Could not tell whether setup is done: {error:#}");
+        }
 
         // Whoever just switched Chord on is looking at System Settings. During setup, bring
         // them back to the next step instead of leaving them to find their way.
@@ -46,12 +39,19 @@ impl AppSingleton for AppSettings {
         permissions.subscribe(Arc::new(move |previous, current| {
             let granted = previous.is_accessibility_enabled != Some(true)
                 && current.is_accessibility_enabled == Some(true);
-            let settings = handle.app_state().settings();
-            if granted && !settings.is_onboarding_complete() {
-                if let Err(error) = settings.ui.open() {
+            if !granted {
+                return;
+            }
+            // Opening a window waits for the main thread, which an observer must not do.
+            let handle = handle.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let settings = handle.app_state().settings();
+                if !settings.is_onboarding_complete()
+                    && let Err(error) = settings.ui.open()
+                {
                     log::error!("Failed to bring setup forward after the grant: {error:#}");
                 }
-            }
+            });
         }))?;
         Ok(())
     }

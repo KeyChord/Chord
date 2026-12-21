@@ -1,6 +1,7 @@
 use super::Key;
 use regex::Regex;
 use serde::ser::{Serialize, SerializeStruct, Serializer};
+use std::cell::OnceCell;
 
 #[derive(Debug, Clone)]
 pub enum ChordTrigger {
@@ -8,29 +9,47 @@ pub enum ChordTrigger {
     Pattern(Regex),
 }
 
-impl ChordTrigger {
-    pub fn matches(&self, keys: &[Key]) -> bool {
-        self.matches_in_namespace(keys, false)
+/// Typed keys as every trigger is compared with them. The text patterns match is written once
+/// for all of them, because each key is compared with every chord in scope.
+pub(crate) struct TypedKeys<'a> {
+    keys: &'a [Key],
+    is_meta: bool,
+    sequence: OnceCell<Option<String>>,
+}
+
+impl<'a> TypedKeys<'a> {
+    pub fn new(keys: &'a [Key]) -> Self {
+        Self {
+            keys,
+            is_meta: keys
+                .first()
+                .is_some_and(|key| key.to_sequence_char() == Some('0')),
+            sequence: OnceCell::new(),
+        }
     }
 
-    pub(crate) fn matches_in_namespace(&self, keys: &[Key], core: bool) -> bool {
+    fn sequence(&self) -> Option<&str> {
+        self.sequence
+            .get_or_init(|| Key::serialize_sequence(self.keys))
+            .as_deref()
+    }
+}
+
+impl ChordTrigger {
+    pub fn matches(&self, keys: &[Key]) -> bool {
+        self.matches_typed(&TypedKeys::new(keys), false)
+    }
+
+    pub(crate) fn matches_typed(&self, typed: &TypedKeys, core: bool) -> bool {
         // Even broad user regexes cannot claim the meta namespace or a repeat count.
-        if !core
-            && keys
-                .first()
-                .is_some_and(|key| key.to_sequence_char() == Some('0'))
-        {
+        if !core && typed.is_meta {
             return false;
         }
         match self {
-            ChordTrigger::Keys(trigger_keys) => trigger_keys == keys,
-            ChordTrigger::Pattern(regex) => {
-                let Some(sequence_str) = Key::serialize_sequence(keys) else {
-                    return false;
-                };
-
-                regex.is_match(&sequence_str)
-            }
+            ChordTrigger::Keys(trigger_keys) => trigger_keys == typed.keys,
+            ChordTrigger::Pattern(regex) => typed
+                .sequence()
+                .is_some_and(|sequence| regex.is_match(sequence)),
         }
     }
 }

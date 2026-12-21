@@ -1,9 +1,9 @@
+use crate::json_store::{JsonStore, JsonStoreExt};
 use nject::injectable;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::{AppHandle, Wry};
-use tauri_plugin_store::{Store, StoreExt};
+use tauri::AppHandle;
 
 pub const PLACEHOLDER_CHORDS_STORE_PATH: &str = "placeholder-chords.json";
 
@@ -35,8 +35,8 @@ pub struct PlaceholderChordStore {
 }
 
 impl PlaceholderChordStore {
-    pub fn store(&self) -> anyhow::Result<Arc<Store<Wry>>> {
-        Ok(self.handle.store(PLACEHOLDER_CHORDS_STORE_PATH)?)
+    fn store(&self) -> anyhow::Result<Arc<JsonStore>> {
+        self.handle.json_store(PLACEHOLDER_CHORDS_STORE_PATH)
     }
 
     pub fn entries(
@@ -44,12 +44,12 @@ impl PlaceholderChordStore {
     ) -> anyhow::Result<HashMap<PlaceholderChordStoreKey, PlaceholderChordStoreEntry>> {
         Ok(self
             .store()?
-            .entries()
+            .values()
             .into_iter()
             .filter_map(|(key, value)| {
                 let parsed_key = serde_json::from_str::<PlaceholderChordStoreKey>(&key).ok()?;
                 let parsed_value =
-                    serde_json::from_value::<PlaceholderChordStoreEntry>(value.clone()).ok()?;
+                    serde_json::from_value::<PlaceholderChordStoreEntry>(value).ok()?;
                 Some((parsed_key, parsed_value))
             })
             .collect())
@@ -74,22 +74,12 @@ impl PlaceholderChordStore {
         serde_json::to_string(key).expect("placeholder chord store key should serialize")
     }
 
-    fn save(&self) -> anyhow::Result<()> {
-        self.store()?.save()?;
-        Ok(())
-    }
-
     pub fn set(
         &self,
         key: PlaceholderChordStoreKey,
         entry: PlaceholderChordStoreEntry,
     ) -> anyhow::Result<()> {
-        let serialized_key = Self::serialize_key(&key);
-        let value =
-            serde_json::to_value(entry).expect("placeholder chord store entry should serialize");
-        self.store()?.set(serialized_key, value);
-        self.save()?;
-        Ok(())
+        self.store()?.set(&Self::serialize_key(&key), entry)
     }
 
     pub fn remove(
@@ -97,18 +87,17 @@ impl PlaceholderChordStore {
         key: PlaceholderChordStoreKey,
         legacy_name: Option<&str>,
     ) -> anyhow::Result<()> {
-        let store = self.store()?;
-        let serialized_key = Self::serialize_key(&key);
-        if let Some(legacy_name) = legacy_name {
-            let legacy_key = PlaceholderChordStoreKey {
-                placeholder: legacy_name.to_owned(),
-                ..key
-            };
-            store.delete(Self::serialize_key(&legacy_key));
-        }
-        store.delete(serialized_key);
-        store.save()?;
-        Ok(())
+        self.store()?.update(|values| {
+            values.remove(&Self::serialize_key(&key));
+            if let Some(legacy_name) = legacy_name {
+                let legacy_key = PlaceholderChordStoreKey {
+                    placeholder: legacy_name.to_owned(),
+                    ..key
+                };
+                values.remove(&Self::serialize_key(&legacy_key));
+            }
+            Ok(())
+        })
     }
 }
 

@@ -14,6 +14,32 @@ pub const MAX_FRAME_BYTES: usize = 1024 * 1024;
 pub struct Hello {
     pub token: String,
     pub channel: String,
+    /// Chord's version. A worker started after an update replaced the app is a newer one than
+    /// the Chord that is still running, and may not speak its protocol.
+    #[serde(default)]
+    pub version: String,
+}
+
+impl Hello {
+    pub fn new(token: String, channel: &str) -> Self {
+        Self {
+            token,
+            channel: channel.into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+        }
+    }
+
+    pub fn verify(&self, token: &str, channel: &str) -> Result<()> {
+        ensure!(
+            self.token == token && self.channel == channel,
+            "invalid package worker handshake"
+        );
+        ensure!(
+            self.version == env!("CARGO_PKG_VERSION"),
+            "Chord was updated while it was running. Restart it to load packages."
+        );
+        Ok(())
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -54,6 +80,30 @@ pub enum Request {
 #[derive(Serialize, Deserialize)]
 pub struct Response {
     pub result: Result<serde_json::Value, String>,
+}
+
+/// A worker's call into Chord. The reply names it, so one that comes after the worker gave up
+/// waiting is never taken for the answer to its next call.
+#[derive(Serialize, Deserialize)]
+pub struct HostCall<T> {
+    pub id: u64,
+    pub request: T,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct HostReply {
+    pub id: u64,
+    pub result: Result<serde_json::Value, String>,
+}
+
+/// The frame of a reply. A result too large to send becomes an error, so it costs the caller
+/// its answer rather than the connection.
+pub fn encode_reply<T: Serialize>(
+    result: Result<serde_json::Value>,
+    reply: impl Fn(Result<serde_json::Value, String>) -> T,
+) -> Result<Vec<u8>> {
+    encode(&reply(result.map_err(|error| format!("{error:#}"))))
+        .or_else(|error| encode(&reply(Err(format!("the result can't be sent: {error:#}")))))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -187,7 +237,7 @@ mod handler_payload {
     }
 }
 
-fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>> {
+pub fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>> {
     // Reserve the header in the same buffer so TCP_NODELAY doesn't send the
     // length and payload as two separate writes/packets for every message.
     let mut bytes = vec![0; 4];
@@ -252,6 +302,21 @@ mod tests {
                 .is_err()
         );
         assert!(encode(&"x".repeat(MAX_FRAME_BYTES)).is_err());
+    }
+
+    #[test]
+    fn a_reply_that_is_too_large_becomes_an_error() {
+        let reply = |result| HostReply { id: 7, result };
+        let large = serde_json::Value::String("x".repeat(MAX_FRAME_BYTES));
+        for result in [
+            Ok(large.clone()),
+            Err(anyhow::anyhow!("{}", "x".repeat(MAX_FRAME_BYTES))),
+        ] {
+            let frame = encode_reply(result, reply).unwrap();
+            let sent: HostReply = read_frame(&mut frame.as_slice()).unwrap();
+            assert_eq!(sent.id, 7);
+            assert!(sent.result.unwrap_err().contains("can't be sent"));
+        }
     }
 
     #[test]

@@ -1,11 +1,12 @@
 use super::chord_loops::{ChordLoops, run_plan, select_run_window};
-use super::chord_sequence::{ChordSequence, ChordSequenceDispatch, ChordTaskQueue};
+use super::chord_sequence::{ChordSequence, ChordSequenceDispatch, ChordTaskQueue, TaskLane};
 use super::instant_mode::{InstantInput, InstantSession, handle_instant_key_event};
 use super::session_keys::{QuoteChange, SessionKeys};
 use super::typing_sound::TypingSound;
 use crate::app::AppHandleExt;
 use crate::app::chord_runner::{ChordActionTask, release_chord_sequences};
 use crate::app::state::AppSingleton;
+use crate::json_store::JsonStoreExt;
 use crate::models::{
     ActivationKeys, CapturedKeyEvent, ChordEventTrigger, ChordInputEvent, ChordKeyboardEvent,
     ChordMacroName, ChordMacros, ChordTaskAction, InstantModeModifier, Key, KeyEvent,
@@ -22,8 +23,19 @@ use parking_lot::Mutex;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::AppHandle;
-use tauri_plugin_store::StoreExt;
 use tokio::sync::oneshot;
+
+const MACROS_STORE_PATH: &str = "named-macros.json";
+
+/// Where a run comes from, which decides where its result shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RunSource {
+    /// Typed, and shown in the Hint Panel. `hold` keeps a simulated shortcut pressed until the
+    /// chord's keys are released.
+    Typed { hold: bool },
+    /// The command line or a link. Whoever is typing meanwhile must not see it.
+    External,
+}
 
 #[injectable]
 pub struct ChordInputManager {
@@ -48,25 +60,13 @@ pub struct ChordInputManager {
 
 impl ChordInputManager {
     pub(super) fn load_macros(&self) -> Result<()> {
-        let store = self
+        let definitions = self
             .handle
-            .store_builder("named-macros.json")
-            .disable_auto_save()
-            .build()?;
-        match store.reload() {
-            Ok(()) => {}
-            Err(tauri_plugin_store::Error::Io(error))
-                if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error).context("failed to load named macros"),
-        }
-        let definitions = store
-            .get("definitions")
-            .map(serde_json::from_value)
-            .transpose()
-            .context("failed to read named macros")?
+            .json_store(MACROS_STORE_PATH)?
+            .read("definitions")
             .unwrap_or_default();
         let mut sequence = self.sequence.lock();
-        sequence.macros = ChordMacros::from_persistent(definitions)?;
+        sequence.macros = ChordMacros::from_persistent(definitions);
         self.macros_observable.set_state(|_| ChordMacrosState {
             entries: sequence.macros.entries(),
         })
@@ -82,22 +82,9 @@ impl ChordInputManager {
         sequence
             .macros
             .update(target, value, previous, |definitions| {
-                let store = self
-                    .handle
-                    .store_builder("named-macros.json")
-                    .disable_auto_save()
-                    .build()?;
-                let old = store.get("definitions");
-                store.set("definitions", serde_json::to_value(definitions)?);
-                if let Err(error) = store.save() {
-                    if let Some(old) = old {
-                        store.set("definitions", old);
-                    } else {
-                        store.delete("definitions");
-                    }
-                    return Err(error).context("failed to save named macros");
-                }
-                Ok(())
+                self.handle
+                    .json_store(MACROS_STORE_PATH)?
+                    .set("definitions", definitions)
             })?;
         self.macros_observable.set_state(|_| ChordMacrosState {
             entries: sequence.macros.entries(),
@@ -124,26 +111,29 @@ impl ChordInputManager {
             .configure_meta_commands(&self.execution_observable, hints, halt_loop_template)
     }
 
-    /// Execute a complete chord sequence without synthesizing keyboard input.
+    /// Runs a complete chord sequence from the command line or a link. It resolves in a sequence
+    /// of its own, so a chord being typed meanwhile keeps its input and its handlers' values.
     pub fn execute_sequence(&self, sequence: &str) -> Result<()> {
-        let resolved = self
-            .sequence
-            .lock()
+        let mut own = ChordSequence::default();
+        own.macros = self.sequence.lock().macros.clone();
+        let resolved = own
             .macros
             .resolve_named(sequence)?
             .with_context(|| format!("`{sequence}` references an undefined macro"))?;
         let input = Key::parse_sequence(&resolved)?;
-        self.end_active_task();
-        self.reset_matching_chords()?;
-        let dispatch = self.resolve_dispatch(&input, &[], &[ChordEventTrigger::Input], None)?;
-        let Some(event) = dispatch.input_event.clone() else {
-            self.reset_matching_chords()?;
-            bail!("no chord is configured for `{sequence}`");
-        };
+        let mut dispatch =
+            self.resolve_dispatch(&mut own, &input, &[], &[ChordEventTrigger::Input], None)?;
+        if dispatch.input_event.is_none() {
+            match dispatch.error {
+                Some(error) => bail!("`{sequence}` can't run: {error}"),
+                None => bail!("no chord is configured for `{sequence}`"),
+            }
+        }
         log::info!("{}", describe_run(&input, &dispatch));
-        self.set_executed_event(event)?;
-        self.run_dispatch(dispatch, false)?;
-        self.reset_matching_chords()
+        dispatch.description = None;
+        let run = self.run_dispatch(dispatch, RunSource::External);
+        self.release_scopes(own.reset());
+        run
     }
 
     #[cfg(target_os = "macos")]
@@ -416,6 +406,7 @@ impl ChordInputManager {
 
     fn resolve_dispatch(
         &self,
+        sequence: &mut ChordSequence,
         keys: &[Key],
         quotes: &[String],
         triggers: &[ChordEventTrigger],
@@ -423,20 +414,19 @@ impl ChordInputManager {
     ) -> Result<ChordSequenceDispatch> {
         let state = self.handle.app_state();
         let frontmost = state.frontmost();
-        frontmost.refresh_chord_context()?;
+        // It asks macOS about other apps' windows, so only where a sequence starts: the rest of
+        // the sequence belongs to the same app.
+        if keys.len() <= 1 {
+            frontmost.refresh_chord_context()?;
+        }
         let raw_event = ChordInputEvent {
             input: keys.to_vec(),
             application_id: frontmost.chord_application()?,
             quotes: quotes.to_vec(),
         };
-        self.sequence
-            .lock()
-            .dispatch_command(raw_event, triggers, keyboard_event, |event| {
-                self.handle
-                    .app_state()
-                    .chord_package_manager()
-                    .matching_chord_contexts(event)
-            })
+        sequence.dispatch_command(raw_event, triggers, keyboard_event, |event| {
+            state.chord_package_manager().matching_chord_contexts(event)
+        })
     }
 
     fn dispatch_current_buffer(
@@ -445,10 +435,14 @@ impl ChordInputManager {
         event: &ChordKeyboardEvent,
     ) -> Result<()> {
         let state = self.observable.get_state()?;
-        self.run_dispatch(
-            self.resolve_dispatch(&state.input, &state.quotes, triggers, Some(event))?,
-            false,
-        )
+        let dispatch = self.resolve_dispatch(
+            &mut self.sequence.lock(),
+            &state.input,
+            &state.quotes,
+            triggers,
+            Some(event),
+        )?;
+        self.run_dispatch(dispatch, RunSource::Typed { hold: false })
     }
 
     fn end_active_task(&self) {
@@ -457,7 +451,21 @@ impl ChordInputManager {
         }
     }
 
-    fn run_dispatch(&self, mut dispatch: ChordSequenceDispatch, hold_input: bool) -> Result<()> {
+    /// Drops the values handlers kept for these scopes, once the callbacks that are still queued
+    /// have run, without holding up later chords.
+    fn release_scopes(&self, expired: Vec<String>) {
+        if expired.is_empty() {
+            return;
+        }
+        let handle = self.handle.clone();
+        self.task_queue.after_queued(async move {
+            if let Err(error) = release_chord_sequences(handle, expired).await {
+                log::error!("failed to release chord values: {error:#}");
+            }
+        });
+    }
+
+    fn run_dispatch(&self, mut dispatch: ChordSequenceDispatch, source: RunSource) -> Result<()> {
         if let Some(description) = dispatch.description.take() {
             self.observable.set_state(|mut state| {
                 // Keyup callbacks for an emptied buffer must not replace the
@@ -506,27 +514,26 @@ impl ChordInputManager {
                     .map(|(id, cancelled)| (id, plan, cancelled))
             })
             .transpose()?;
-        if dispatch.tasks.is_empty() && dispatch.expired.is_empty() && loop_run.is_none() {
+        self.release_scopes(std::mem::take(&mut dispatch.expired));
+        if dispatch.tasks.is_empty() && loop_run.is_none() {
             return Ok(());
         }
-        let run_label = {
-            let tasks: Vec<_> = dispatch
-                .tasks
-                .iter()
-                .chain(loop_run.iter().flat_map(|(_, plan, _)| &plan.steps))
-                .collect();
-            run_label(
+        let (run_label, lanes) = {
+            let planned = loop_run.iter().flat_map(|(_, plan, _)| &plan.steps);
+            let tasks: Vec<_> = dispatch.tasks.iter().chain(planned).collect();
+            let label = run_label(
                 dispatch
                     .input_event
                     .as_ref()
                     .map(|event| event.input.as_slice()),
                 &tasks,
-            )
+            );
+            (label, tasks.into_iter().map(TaskLane::of).collect())
         };
         let release = if let Some(input_event) = dispatch
             .input_event
             .clone()
-            .filter(|_| hold_input && loop_run.is_none())
+            .filter(|_| source == RunSource::Typed { hold: true } && loop_run.is_none())
         {
             self.end_active_task();
             let (sender, receiver) = oneshot::channel();
@@ -539,7 +546,7 @@ impl ChordInputManager {
             let observable = self.observable.provide();
             let executions = self.executions.clone();
             let execution = executions.load(Ordering::SeqCst);
-            let executed = dispatch.input_event.is_some();
+            let executed = dispatch.input_event.is_some() && source != RunSource::External;
             move |error: &anyhow::Error| {
                 // Only the chord this run executed, and only while it is still shown.
                 if !executed || executions.load(Ordering::SeqCst) != execution {
@@ -557,9 +564,6 @@ impl ChordInputManager {
             }
         };
         let handle = self.handle.clone();
-        // Expired scopes have unique IDs. Releasing them can wait behind a busy
-        // package loop, but must not stall commands in unrelated packages.
-        let expired = std::mem::take(&mut dispatch.expired);
         let loops = self.loops.clone();
         let execution_observable = self.execution_observable.provide();
         let window_app = dispatch
@@ -567,7 +571,7 @@ impl ChordInputManager {
             .as_ref()
             .map(|event| event.application_id.clone());
         let window_handle = handle.clone();
-        self.task_queue.enqueue(async move {
+        self.task_queue.enqueue(lanes, async move {
             let mut loop_run = loop_run;
             // Select the target window outside the handlers, once per run, off the
             // keyboard thread. Callbacks while typing have no completed input to target.
@@ -588,16 +592,6 @@ impl ChordInputManager {
                     },
                 )
                 .await;
-            }
-            // Previous callbacks must finish creating their scopes before cleanup
-            // is scheduled. The cleanup itself need not block new callbacks.
-            if !expired.is_empty() {
-                let release_handle = handle.clone();
-                tauri::async_runtime::spawn(async move {
-                    if let Err(error) = release_chord_sequences(release_handle, expired).await {
-                        log::error!("failed to release chord values: {error:#}");
-                    }
-                });
             }
             let result = async {
                 let runner = handle.app_state().chord_action_task_runner();
@@ -631,16 +625,22 @@ impl ChordInputManager {
                     }
                 }
             } else if let Some((id, plan, cancelled)) = loop_run {
-                // Only the initializers stay in the ordered event queue. The plan must
-                // never keep a later chord or its halt command waiting on that queue.
-                tauri::async_runtime::spawn(async move {
+                let runs_in_background = plan.runs_in_background;
+                let run = async move {
                     let result = run_plan(handle, plan, cancelled).await;
                     loops.finish(id, &execution_observable);
                     if let Err(error) = result {
                         log::error!("{run_label} stopped (loop {id}): {error:#}");
                         report_failure(&error);
                     }
-                });
+                };
+                if runs_in_background {
+                    // Only the initializers keep their place in the queue, so a loop never
+                    // holds up a later chord. Halting one doesn't go through the queue.
+                    tauri::async_runtime::spawn(run);
+                } else {
+                    run.await;
+                }
             }
         });
         Ok(())
@@ -648,13 +648,8 @@ impl ChordInputManager {
 
     fn reset_matching_chords(&self) -> Result<()> {
         let expired = self.sequence.lock().reset();
-        self.run_dispatch(
-            ChordSequenceDispatch {
-                expired,
-                ..Default::default()
-            },
-            false,
-        )
+        self.release_scopes(expired);
+        Ok(())
     }
 
     fn set_executed_event(&self, event: ChordInputEvent) -> Result<()> {
@@ -710,7 +705,14 @@ impl ChordInputManager {
         event: &ChordKeyboardEvent,
         hold_input: bool,
     ) -> Result<()> {
-        match self.resolve_dispatch(keys, quotes, triggers, Some(event)) {
+        let dispatch = self.resolve_dispatch(
+            &mut self.sequence.lock(),
+            keys,
+            quotes,
+            triggers,
+            Some(event),
+        );
+        match dispatch {
             Ok(dispatch) => self.complete_dispatch(keys, quotes, dispatch, hold_input),
             Err(error) => self.fail_input(keys, quotes, format!("{error:#}")),
         }
@@ -726,11 +728,14 @@ impl ChordInputManager {
         if let Some(event) = dispatch.input_event.clone() {
             log::info!("{}", describe_run(keys, &dispatch));
             self.set_executed_event(event)?;
-            self.run_dispatch(dispatch, hold_input)?;
+            // A command that failed, such as halting a loop that has ended, says so.
+            if let Err(error) = self.run_dispatch(dispatch, RunSource::Typed { hold: hold_input }) {
+                return self.fail_input(keys, quotes, format!("{error:#}"));
+            }
             return self.reset_matching_chords();
         }
         let error = dispatch.error.take();
-        self.run_dispatch(dispatch, false)?;
+        self.run_dispatch(dispatch, RunSource::Typed { hold: false })?;
         match error {
             Some(error) => self.fail_input(keys, quotes, error),
             // Chords that only handle keyboard events have no input action to run.
@@ -937,11 +942,13 @@ impl ChordInputManager {
             state.quotes.clone(),
             false,
         )?;
-        self.sequence.lock().keys.resume(held_modifiers);
-        self.run_dispatch(
-            self.resolve_dispatch(&input, &state.quotes, &[ChordEventTrigger::Keydown], None)?,
-            false,
-        )
+        let dispatch = {
+            let mut sequence = self.sequence.lock();
+            sequence.keys.resume(held_modifiers);
+            let triggers = [ChordEventTrigger::Keydown];
+            self.resolve_dispatch(&mut sequence, &input, &state.quotes, &triggers, None)?
+        };
+        self.run_dispatch(dispatch, RunSource::Typed { hold: false })
     }
 }
 

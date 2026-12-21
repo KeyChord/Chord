@@ -6,7 +6,7 @@ use serde::Serialize;
 use specta::Type;
 use std::collections::HashMap;
 use std::fs;
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use tauri::{AppHandle, Manager};
 use typeshare::typeshare;
@@ -184,8 +184,15 @@ fn package_dirnames(dir: &Path) -> anyhow::Result<Vec<String>> {
                 let dirname = entry.file_name().to_string_lossy().into_owned();
                 if !dirname.starts_with('.') && entry.path().is_dir() {
                     if dirname.starts_with('@') {
-                        for child in fs::read_dir(entry.path())? {
-                            let child = child?;
+                        let children = match fs::read_dir(entry.path()) {
+                            Ok(children) => children,
+                            Err(error) => {
+                                // One folder that can't be opened doesn't hide the others.
+                                log::warn!("Skipping {}: {error}", entry.path().display());
+                                continue;
+                            }
+                        };
+                        for child in children.flatten() {
                             let name = child.file_name().to_string_lossy().into_owned();
                             if !name.starts_with('.') && child.path().is_dir() {
                                 dirnames.push(format!("{dirname}/{name}"));
@@ -478,46 +485,8 @@ fn save_file(
 
     let parent = path.parent().context("chords file has no parent folder")?;
     fs::create_dir_all(parent).with_context(|| format!("Failed to create {}", parent.display()))?;
-    write_atomically(&path, contents).with_context(|| format!("Failed to write {pathslug}"))
-}
-
-/// Replaces the file in one step so a reload never sees it half-written. A symlinked file is
-/// written at its target, so the link (for example into a dotfiles repository) is kept, and an
-/// existing file keeps its permissions.
-fn write_atomically(path: &Path, contents: &str) -> anyhow::Result<()> {
-    let target = match fs::canonicalize(path) {
-        Ok(target) => target,
-        Err(error) if error.kind() == ErrorKind::NotFound => path.to_path_buf(),
-        Err(error) => return Err(error.into()),
-    };
-    let permissions = fs::metadata(&target)
-        .ok()
-        .map(|metadata| metadata.permissions());
-    let parent = target
-        .parent()
-        .context("chords file has no parent folder")?;
-    let file_name = target
-        .file_name()
-        .context("chords file has no name")?
-        .to_string_lossy();
-    // Hidden, so a reload during the write never reads it as a chords file.
-    let temporary = parent.join(format!(".{file_name}.{}.tmp", uuid::Uuid::new_v4()));
-    let result = (|| {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        file.write_all(contents.as_bytes())?;
-        file.sync_all()?;
-        if let Some(permissions) = permissions {
-            fs::set_permissions(&temporary, permissions)?;
-        }
-        fs::rename(&temporary, &target)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    Ok(result?)
+    crate::json_store::replace_file(&path, contents.as_bytes())
+        .with_context(|| format!("Failed to write {pathslug}"))
 }
 
 fn delete_file(root: &Path, pathslug: &str) -> anyhow::Result<()> {

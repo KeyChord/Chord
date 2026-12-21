@@ -11,15 +11,11 @@ use rbun::prelude::*;
 #[cfg(target_os = "macos")]
 use std::cell::RefCell;
 #[cfg(target_os = "macos")]
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::AppHandle;
-use tokio::sync::Semaphore;
 
 #[cfg(target_os = "macos")]
 static NEXT_CALLBACK_ID: AtomicU64 = AtomicU64::new(1);
-static LIFECYCLE_DISPATCH_SLOTS: Semaphore = Semaphore::const_new(64);
-static LIFECYCLE_DROPPED_WARNING_EMITTED: AtomicBool = AtomicBool::new(false);
 
 #[cfg(target_os = "macos")]
 thread_local! {
@@ -124,68 +120,45 @@ pub fn clear_callbacks() {
 }
 
 pub fn dispatch_app_launch(app: ObservedApp) {
-    dispatch(app, true);
+    package_worker::dispatch_lifecycle(&app, true);
 }
 
 pub fn dispatch_app_terminate(app: ObservedApp) {
-    dispatch(app, false);
+    package_worker::dispatch_lifecycle(&app, false);
 }
 
-fn dispatch(app: ObservedApp, launch: bool) {
-    let Ok(permit) = LIFECYCLE_DISPATCH_SLOTS.try_acquire() else {
-        warn_lifecycle_event_dropped();
-        return;
-    };
-    tauri::async_runtime::spawn(async move {
-        let _permit = permit;
-        package_worker::dispatch_lifecycle(app, launch).await;
+/// Calls every callback for this app, also after one of them throws, and reports each that did.
+#[cfg(target_os = "macos")]
+pub async fn invoke_callbacks<'js>(ctx: Ctx<'js>, app: ObservedApp, launch: bool) -> Result<()> {
+    let callbacks: Vec<_> = APP_LIFECYCLE_CALLBACKS.with(|callbacks| {
+        let callbacks = callbacks.borrow();
+        let callbacks = if launch {
+            &callbacks.launch
+        } else {
+            &callbacks.terminate
+        };
+        callbacks
+            .iter()
+            .filter(|entry| entry.bundle_id == app.bundle_id)
+            .map(|entry| entry.callback.clone())
+            .collect()
     });
-}
 
-fn warn_lifecycle_event_dropped() {
-    if !LIFECYCLE_DROPPED_WARNING_EMITTED.swap(true, Ordering::Relaxed) {
-        log::warn!("Dropping app lifecycle events because the bounded Bun queue is saturated");
-    }
-}
-
-#[cfg(target_os = "macos")]
-pub async fn invoke_launch_callbacks<'js>(ctx: Ctx<'js>, app: ObservedApp) -> Result<()> {
-    let callbacks = APP_LIFECYCLE_CALLBACKS.with(|callbacks| callbacks.borrow().launch.clone());
-
+    let mut failures = Vec::new();
     for callback in callbacks {
-        if callback.bundle_id != app.bundle_id {
-            continue;
-        }
-
-        let callback = callback.callback.restore(&ctx)?;
-        let js_app = rbun::serde::to_value(ctx.clone(), app.clone())
-            .or_throw_msg(&ctx, "failed to serialize launch payload")?;
-        let result: Value<'js> = callback.call((js_app,))?;
-        if let Some(promise) = result.into_promise() {
-            promise.into_future::<Value<'js>>().await.map(|_| ())?
-        }
-    }
-
-    Ok(())
-}
-
-#[cfg(target_os = "macos")]
-pub async fn invoke_terminate_callbacks<'js>(ctx: Ctx<'js>, app: ObservedApp) -> Result<()> {
-    let callbacks = APP_LIFECYCLE_CALLBACKS.with(|callbacks| callbacks.borrow().terminate.clone());
-
-    for callback in callbacks {
-        if callback.bundle_id != app.bundle_id {
-            continue;
-        }
-
-        let callback = callback.callback.restore(&ctx)?;
-        let js_app = rbun::serde::to_value(ctx.clone(), app.clone())
-            .or_throw_msg(&ctx, "failed to serialize app terminate payload")?;
-        let result: Value<'js> = callback.call((js_app,))?;
-        if let Some(promise) = result.into_promise() {
-            promise.into_future::<Value<'js>>().await.map(|_| ())?
+        let called = async {
+            let js_app = rbun::serde::to_value(ctx.clone(), app.clone())
+                .or_throw_msg(&ctx, "failed to describe the app")?;
+            let result: Value<'js> = callback.restore(&ctx)?.call((js_app,))?;
+            if let Some(promise) = result.into_promise() {
+                promise.into_future::<Value<'js>>().await?;
+            }
+            Ok::<_, rbun::Error>(())
+        };
+        if let Err(error) = called.await {
+            failures.push(super::format_js_error(&ctx, error));
         }
     }
-
+    anyhow::ensure!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
 }

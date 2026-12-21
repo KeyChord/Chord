@@ -1,5 +1,6 @@
 use crate::IndicatorPanel;
 use crate::app::frontmost::focused_window_bounds;
+use crate::json_store::JsonStoreExt;
 use crate::models::ChordLayout;
 use crate::startup::APP_STATE_STORE_PATH;
 use crate::state::{ChordPanelObservable, ChordPanelState, Observable};
@@ -22,7 +23,6 @@ use std::time::Duration;
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, Wry};
 use tauri_nspanel::{CollectionBehavior, PanelBuilder, PanelHandle, PanelLevel, StyleMask};
-use tauri_plugin_store::StoreExt;
 use window_vibrancy::NSVisualEffectViewTagged;
 
 const INDICATOR_WIDTH: f64 = 640.0;
@@ -143,11 +143,10 @@ impl ChordModePanel {
     }
 
     pub fn init(&self) -> Result<()> {
-        let store = self.handle.store(APP_STATE_STORE_PATH)?;
-        let layout = store
-            .get(LAYOUT_STORE_KEY)
-            .map(serde_json::from_value)
-            .transpose()?
+        let layout = self
+            .handle
+            .json_store(APP_STATE_STORE_PATH)?
+            .read(LAYOUT_STORE_KEY)
             .unwrap_or_default();
         self.observable
             .set_state(|prev| ChordPanelState { layout, ..prev })?;
@@ -191,17 +190,9 @@ impl ChordModePanel {
     }
 
     pub fn set_layout(&self, layout: ChordLayout) -> Result<()> {
-        let store = self.handle.store(APP_STATE_STORE_PATH)?;
-        let previous = store.get(LAYOUT_STORE_KEY);
-        store.set(LAYOUT_STORE_KEY, serde_json::to_value(layout)?);
-        if let Err(error) = store.save() {
-            if let Some(previous) = previous {
-                store.set(LAYOUT_STORE_KEY, previous);
-            } else {
-                store.delete(LAYOUT_STORE_KEY);
-            }
-            return Err(error.into());
-        }
+        self.handle
+            .json_store(APP_STATE_STORE_PATH)?
+            .set(LAYOUT_STORE_KEY, layout)?;
         self.observable
             .set_state(|prev| ChordPanelState { layout, ..prev })?;
         let panel = self.panel.load_full();

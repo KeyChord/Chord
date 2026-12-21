@@ -80,6 +80,8 @@ pub trait Api {
     async fn list_local_chord_folders() -> AppResult<Vec<String>>;
     async fn pick_local_chord_folder() -> AppResult<Option<String>>;
     async fn add_local_chord_folder(path: String) -> AppResult<LocalChordPackage>;
+    /// Stops loading a folder. The folder itself stays where it is.
+    async fn remove_local_chord_folder(path: String) -> AppResult<()>;
     async fn list_personal_packages() -> AppResult<PersonalPackages>;
     async fn create_personal_package(dirname: String) -> AppResult<()>;
     async fn open_personal_package(dirname: Option<String>) -> AppResult<()>;
@@ -135,22 +137,40 @@ pub trait Api {
     async fn run_chord_command(command: String) -> AppResult<ChordCommandOutput>;
 }
 
+/// The TypeScript the settings page calls this API through. Debug builds rewrite it at launch.
+#[cfg(any(debug_assertions, test))]
+pub const BINDINGS_PATH: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../packages/dev/improve/chord/api/taurpc/bindings.gen.ts"
+);
+
+#[cfg(any(debug_assertions, test))]
+pub fn export_bindings(path: &std::path::Path) -> Result<(), String> {
+    taurpc::Exporter::new()
+        .export(&ApiImpl::default().into_handler(), path)
+        .map_err(|error| error.to_string())
+}
+
 #[cfg(test)]
-mod generation {
+mod tests {
     use super::*;
 
     /// Generate IPC types without starting the desktop app.
     #[test]
     #[ignore = "writes generated TypeScript bindings; run explicitly after changing the API"]
     fn export_typescript_bindings() {
-        taurpc::Exporter::new()
-            .export(
-                &ApiImpl::default().into_handler(),
-                concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/../../../packages/dev/improve/chord/api/taurpc/bindings.gen.ts"
-                ),
-            )
-            .unwrap();
+        export_bindings(BINDINGS_PATH.as_ref()).unwrap();
+    }
+
+    #[test]
+    fn the_typescript_bindings_match_the_api() {
+        let path = std::env::temp_dir().join(format!("chord-bindings-{}.ts", uuid::Uuid::new_v4()));
+        export_bindings(&path).unwrap();
+        let expected = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(path);
+        assert!(
+            std::fs::read_to_string(BINDINGS_PATH).unwrap() == expected,
+            "the bindings are out of date; run `export_typescript_bindings` (see development.md)"
+        );
     }
 }

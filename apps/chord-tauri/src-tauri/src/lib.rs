@@ -23,10 +23,12 @@ mod default_packages;
 #[cfg(not(target_os = "macos"))]
 mod desktop_platform;
 pub mod git;
+mod json_store;
 mod logging;
 mod mode;
 mod models;
 pub mod native_input;
+mod panic_guard;
 mod process;
 mod scheduling;
 mod setup;
@@ -117,6 +119,10 @@ fn run_app_with_cli_command(startup_command: Option<tauri_app::scripting::CliApp
     logging::initialize_early();
 
     let log_plugin = tauri_plugin_log::Builder::new()
+        // The plugin's own limit is 40 kB, at which it deletes the file: a few minutes of
+        // chords would push out what a bug report needs.
+        .max_file_size(2 * 1024 * 1024)
+        .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(3))
         .clear_targets()
         .level(log::LevelFilter::Trace)
         .filter(logging::enabled)
@@ -167,14 +173,7 @@ fn run_app_with_cli_command(startup_command: Option<tauri_app::scripting::CliApp
     let api_handler = api.clone().into_handler();
 
     #[cfg(debug_assertions)]
-    taurpc::Exporter::new()
-        .export(
-            &api_handler,
-            concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../../packages/dev/improve/chord/api/taurpc/bindings.gen.ts"
-            ),
-        )
+    api::export_bindings(api::BINDINGS_PATH.as_ref())
         .expect("failed to export TauRPC TypeScript bindings");
 
     let context = tauri::generate_context!();
@@ -204,7 +203,6 @@ fn run_app_with_cli_command(startup_command: Option<tauri_app::scripting::CliApp
             tauri_app::menu::handle_menu_event(handle, &event);
         })
         .plugin(log_plugin)
-        .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_single_instance::init(|handle, args, _cwd| {
             // Start at Login found Chord already running: nothing to open.
             if tauri_app::startup::is_autostart_arguments(&args) {
@@ -244,6 +242,10 @@ fn run_app_with_cli_command(startup_command: Option<tauri_app::scripting::CliApp
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             api.set_handle(app.handle().clone());
+            {
+                use tauri::Manager;
+                app.manage(json_store::JsonStores::new(app.path().app_data_dir()?));
+            }
             if let Err(error) = logging::initialize(app.handle()) {
                 log::warn!("Failed to initialize runtime log level: {error:#}");
             }
@@ -350,14 +352,17 @@ fn install_async_runtime() {
     std::mem::forget(runtime);
 }
 
-pub async fn run_script(path: impl AsRef<std::path::Path>) -> anyhow::Result<()> {
-    bun_js::run_standalone_module_with_args(path.as_ref(), Vec::new()).await
+/// Becomes a helper process of Bun if this process was started as one.
+#[cfg(target_os = "macos")]
+pub fn run_bun_helper() {
+    rbun::run_internal_process_mode();
 }
 
+/// Runs a script to its end and returns its exit code.
 pub async fn run_script_with_args(
     path: impl AsRef<std::path::Path>,
     args: Vec<String>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<i32> {
     bun_js::run_standalone_module_with_args(path.as_ref(), args).await
 }
 
@@ -365,7 +370,7 @@ pub async fn run_script_export(
     path: impl AsRef<std::path::Path>,
     export_name: impl Into<String>,
     args: Vec<String>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<i32> {
     bun_js::run_standalone_export(path.as_ref(), export_name.into(), args).await
 }
 

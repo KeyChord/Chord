@@ -237,6 +237,15 @@ impl PhysicalKeyboard {
         self.pending_quote_edits = 0;
     }
 
+    /// Chord's key window closed. The ordinary keys still down come up where Chord may not see
+    /// it, and one still counted as held would lose its first press in the next chord.
+    pub(crate) fn forget_ordinary_keys(&mut self) {
+        let keys = self.keys();
+        self.held.retain(|key, _| {
+            is_modifier(*key) || [keys.leader, keys.push, Key(CapsLock)].contains(key)
+        });
+    }
+
     pub(crate) fn seed_modifiers(&mut self, modifiers: Vec<Key>) {
         for key in modifiers {
             self.held.entry(key).or_default();
@@ -776,6 +785,25 @@ mod tests {
         let start = keyboard.down(Space).1.unwrap();
         assert!(start.activates_chord_mode());
         assert_eq!(start.held_modifiers, []);
+    }
+
+    #[test]
+    fn a_key_let_go_where_chord_cannot_see_it_counts_as_new_in_the_next_chord() {
+        let mut keyboard = PhysicalKeyboard::default();
+        keyboard.down(CapsLock);
+        assert!(keyboard.down(Space).1.unwrap().activates_chord_mode());
+        keyboard.down(ShiftLeft);
+        keyboard.down(KeyF);
+        keyboard.forget_ordinary_keys();
+        assert!(keyboard.press(Key(KeyF)).is_none());
+        // What the chord is held with, and modifiers, are followed in other ways.
+        for key in [CapsLock, Space, ShiftLeft] {
+            assert!(keyboard.press(Key(key)).is_some(), "{key:?}");
+        }
+        assert_eq!(
+            keyboard.down(KeyF).1.map(|input| input.event),
+            Some(KeyEvent::Press(Key(KeyF)))
+        );
     }
 
     #[test]

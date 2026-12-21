@@ -1,20 +1,17 @@
 use crate::api::{ApiImpl, AppResult};
 use crate::app::AppHandleExt;
+use crate::app::chord_package_manager::git::with_repos_store;
 use crate::git::GitHubRepoRef;
 use crate::state::GitRepo;
 
 pub async fn add_git_repo(api: ApiImpl, repo: String) -> AppResult<GitRepo> {
     let handle = api.handle()?;
-    let store = &handle
+    let repo_ref = GitHubRepoRef::parse(&repo)?;
+    let repo = with_repos_store(&handle, move |store| store.add_repo(repo_ref)).await?;
+    handle
         .app_state()
         .chord_package_manager()
-        .registry
-        .git
-        .git_repos_store;
-    let repo_ref = GitHubRepoRef::parse(&repo)?;
-    let repo = store.add_repo(repo_ref)?;
-
-    let chord_pm = handle.app_state().chord_package_manager();
-    chord_pm.reload_all().await?;
+        .reload_all()
+        .await?;
     Ok(repo)
 }

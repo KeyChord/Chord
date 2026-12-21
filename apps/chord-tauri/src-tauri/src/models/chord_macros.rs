@@ -58,6 +58,8 @@ pub struct ChordMacroEntry {
 #[derive(Default, Clone)]
 pub struct ChordMacros {
     definitions: HashMap<ChordMacroName, String>,
+    /// Saved macros this version can't read, kept so that saving another doesn't lose them.
+    unreadable: BTreeMap<String, String>,
 }
 
 /// A numbered reference consumes two characters. A named reference, `\name=` or
@@ -95,28 +97,42 @@ impl ChordMacros {
         self.definitions.insert(name, sequence);
     }
 
-    pub fn from_persistent(definitions: BTreeMap<String, String>) -> Result<Self> {
+    /// The saved macros. One that isn't valid is left out, but stays saved.
+    pub fn from_persistent(definitions: BTreeMap<String, String>) -> Self {
         let mut macros = Self::default();
         for (name, sequence) in definitions {
-            let target = ChordMacroName::Named(name);
-            if target.is_persistent() {
-                target.validate()?;
-                Key::parse_sequence(&sequence).context("invalid saved macro sequence")?;
+            let target = ChordMacroName::Named(name.clone());
+            if !target.is_persistent() {
+                continue;
+            }
+            let valid = target
+                .validate()
+                .and_then(|()| Key::parse_sequence(&sequence).map(drop));
+            if let Err(error) = valid {
+                log::warn!("Ignoring the saved macro `{name}`: {error:#}");
+                macros.unreadable.insert(name, sequence);
+            } else {
                 macros.set(target, sequence);
             }
         }
-        Ok(macros)
+        macros
     }
 
     pub fn persistent_definitions(&self) -> BTreeMap<String, String> {
-        self.definitions
+        let definitions = self
+            .definitions
             .iter()
             .filter_map(|(target, sequence)| match target {
                 ChordMacroName::Named(name) if target.is_persistent() => {
                     Some((name.clone(), sequence.clone()))
                 }
                 _ => None,
-            })
+            });
+        // A readable macro replaces an unreadable one of the same name.
+        self.unreadable
+            .clone()
+            .into_iter()
+            .chain(definitions)
             .collect()
     }
 
@@ -293,7 +309,7 @@ mod tests {
             )
             .unwrap();
         let saved = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        let restarted = ChordMacros::from_persistent(saved).unwrap();
+        let restarted = ChordMacros::from_persistent(saved);
         assert_eq!(
             restarted.expand(r"/wd\=alias=").unwrap().as_deref(),
             Some("/wd1720x864")
@@ -325,7 +341,7 @@ mod tests {
             )
             .unwrap();
         let saved = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        let restarted = ChordMacros::from_persistent(saved).unwrap();
+        let restarted = ChordMacros::from_persistent(saved);
         assert!(restarted.expand(r"\=size=").unwrap().is_none());
         assert!(restarted.expand(r"\=2temporary=").unwrap().is_none());
         // Renaming back persists it, including later overwrites and deletion.
@@ -342,8 +358,7 @@ mod tests {
             .unwrap();
         let restarted = ChordMacros::from_persistent(
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap(),
-        )
-        .unwrap();
+        );
         assert_eq!(
             restarted.expand(r"\=size=").unwrap().as_deref(),
             Some("800x600")
@@ -351,10 +366,23 @@ mod tests {
         macros.update(named("size"), None, None, save).unwrap();
         let restarted = ChordMacros::from_persistent(
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap(),
-        )
-        .unwrap();
+        );
         assert!(restarted.expand(r"\=size=").unwrap().is_none());
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_saved_macro_that_is_not_valid_is_left_out_but_stays_saved() {
+        let saved = BTreeMap::from([
+            ("size".to_owned(), "1720x864".to_owned()),
+            ("broken".to_owned(), "\\bad".to_owned()),
+        ]);
+        let mut macros = ChordMacros::from_persistent(saved.clone());
+        assert_eq!(macros.entries().len(), 1);
+        assert_eq!(macros.persistent_definitions(), saved);
+        // Saving the name again replaces what couldn't be read.
+        macros.set(named("broken"), "ok".into());
+        assert_eq!(macros.persistent_definitions()["broken"], "ok");
     }
 
     #[test]

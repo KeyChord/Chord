@@ -2,6 +2,7 @@ use crate::app::chord_package_manager::{ChordPackage, PersonalPackageState, Thir
 use crate::define_observable;
 use serde::Serialize;
 use std::collections::HashMap;
+use std::sync::Arc;
 use typeshare::typeshare;
 
 #[allow(dead_code)]
@@ -14,7 +15,7 @@ struct ChordPackageInfo {
 #[serde(rename_all = "camelCase")]
 pub struct ChordPackageManagerState {
     /// Loaded packages in descending priority order.
-    pub packages: Vec<ChordPackage>,
+    pub packages: Vec<Arc<ChordPackage>>,
     /// Names of packages included in Chord’s default catalog.
     pub builtin_packages: Vec<String>,
     /// Problems from the last reload, by package name. Files that failed are left out of their

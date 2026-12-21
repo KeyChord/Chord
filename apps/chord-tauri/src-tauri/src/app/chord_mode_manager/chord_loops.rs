@@ -29,6 +29,8 @@ pub(super) struct ChordPlan {
     pub intervals: Vec<Duration>,
     /// Handler scopes owned by this plan, released when it ends.
     pub scopes: Vec<String>,
+    /// Whether later chords run without waiting for the plan to end.
+    pub runs_in_background: bool,
 }
 
 impl ChordPlan {
@@ -296,6 +298,7 @@ mod tests {
                 .map(Duration::from_millis)
                 .collect(),
             scopes: vec![],
+            runs_in_background: true,
         }
     }
 
@@ -448,8 +451,28 @@ mod tests {
         assert_eq!(calls, ["ab", "cd", "ab", "cd", "ab", "cd"]);
     }
 
+    #[test]
+    fn zero_intervals_never_wait_for_a_timer_tick() {
+        let (_cancel, receiver) = watch::channel(false);
+        let mut calls = 0;
+        // This runtime has no timer, so waiting for one would panic.
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(run_steps(
+                &plan(&["ab", "cd"], ChordRepeat::Times(50), &[0]),
+                receiver,
+                |_, _| {
+                    calls += 1;
+                    async { Ok(()) }
+                },
+            ))
+            .unwrap();
+        assert_eq!(calls, 100);
+    }
+
     #[tokio::test]
-    async fn configured_intervals_cycle_between_runs_and_zero_runs_immediately() {
+    async fn configured_intervals_cycle_between_runs_and_a_halt_ends_one() {
         let sequence = plan(&["ab", "cd"], ChordRepeat::Times(2), &[1, 3]);
         let intervals: Vec<_> = (0..4).map(|run| sequence.interval_after(run)).collect();
         assert_eq!(intervals, [1, 3, 1, 3].map(Duration::from_millis));
@@ -462,28 +485,11 @@ mod tests {
             DEFAULT_INTERVAL
         );
 
-        // Zero intervals never wait for a timer tick.
-        let (_cancel, receiver) = watch::channel(false);
-        let started = std::time::Instant::now();
-        let mut calls = 0;
-        run_steps(
-            &plan(&["ab", "cd"], ChordRepeat::Times(50), &[0]),
-            receiver,
-            |_, _| {
-                calls += 1;
-                async { Ok(()) }
-            },
-        )
-        .await
-        .unwrap();
-        assert_eq!(calls, 100);
-        assert!(started.elapsed() < Duration::from_millis(100));
-
         // Intervals are observed and a halt during one ends the sequence.
         let (cancel, receiver) = watch::channel(false);
         let calls = Arc::new(AtomicU32::new(0));
         let run_calls = calls.clone();
-        let slow = plan(&["ab"], ChordRepeat::Times(3), &[900]);
+        let slow = plan(&["ab"], ChordRepeat::Times(3), &[600_000]);
         let run = tokio::spawn(async move {
             run_steps(&slow, receiver, move |_, _| {
                 run_calls.fetch_add(1, Ordering::SeqCst);
@@ -494,7 +500,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         cancel.send(true).unwrap();
-        tokio::time::timeout(Duration::from_millis(200), run)
+        tokio::time::timeout(Duration::from_secs(60), run)
             .await
             .unwrap()
             .unwrap()

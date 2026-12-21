@@ -330,12 +330,15 @@ impl AppUpdater {
     }
 
     /// Starts the new build. Only an installed update has anything to restart into.
+    /// `AppHandle::restart` would skip the exit events when called on the main thread, as the
+    /// tray does, and those give Caps Lock and the keyboard back.
     pub fn restart(&self) -> Result<()> {
         anyhow::ensure!(
             matches!(self.state()?, AppUpdateState::Ready { .. }),
             "There's no installed update to restart into"
         );
-        self.handle.restart()
+        self.handle.request_restart();
+        Ok(())
     }
 
     /// The tray has no toast to report through, so a failure from there gets a dialog.
@@ -355,7 +358,7 @@ impl AppUpdater {
                     }
                 });
             }
-            Ok(AppUpdateState::Ready { .. }) => self.handle.restart(),
+            Ok(AppUpdateState::Ready { .. }) => self.handle.request_restart(),
             Ok(_) => {}
             Err(error) => log::error!("Couldn't read the update state: {error:#}"),
         }

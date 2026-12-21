@@ -1,7 +1,7 @@
 use crate::app::chord_package_manager::ChordPackageManager;
 use crate::state::{
-    ChordPackageManagerObservable, FrontmostObservable, FrontmostState, HintPanelObservable,
-    HintPanelState, Observable,
+    ChordPackageManagerObservable, FrontmostObservable, HintPanelObservable, HintPanelState,
+    Observable,
 };
 use anyhow::Result;
 use std::sync::Arc;
@@ -17,28 +17,32 @@ pub fn feed_hint_panel(
 ) -> Result<()> {
     let refresh = {
         let handle = handle.clone();
-        Arc::new(move |frontmost: &FrontmostState| {
+        let frontmost = frontmost.provide();
+        Arc::new(move || {
             // Packages load after setup; their first load refreshes this again.
             let Some(manager) = handle.try_state::<ChordPackageManager>() else {
                 return;
             };
-            let packages = manager.hint_panel_packages(
-                frontmost.chord_application(),
-                frontmost.chord_file_picker_active(),
-            );
-            if let Err(error) = hint_panel.set_state(|_| HintPanelState { packages }) {
+            // Both are read inside the update, so of an app switch and a reload that happen
+            // together, whichever is drawn last has seen the other.
+            let update = hint_panel.try_set_state(|_| {
+                let frontmost = frontmost.get_state()?;
+                Ok(HintPanelState {
+                    packages: manager.hint_panel_packages(
+                        frontmost.chord_application(),
+                        frontmost.chord_file_picker_active(),
+                    ),
+                })
+            });
+            if let Err(error) = update {
                 log::error!("Failed to update the Hint Panel's chords: {error:#}");
             }
         })
     };
     frontmost.subscribe({
         let refresh = refresh.clone();
-        Arc::new(move |_, frontmost| refresh(frontmost))
+        Arc::new(move |_, _| refresh())
     })?;
-    let frontmost = frontmost.provide();
-    packages.subscribe(Arc::new(move |_, _| match frontmost.get_state() {
-        Ok(state) => refresh(&state),
-        Err(error) => log::error!("Failed to read the frontmost app: {error:#}"),
-    }))?;
+    packages.subscribe(Arc::new(move |_, _| refresh()))?;
     Ok(())
 }

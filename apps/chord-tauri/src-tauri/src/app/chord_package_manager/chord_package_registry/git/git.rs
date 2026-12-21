@@ -1,4 +1,4 @@
-use super::{GitReposStore, load_repos};
+use super::GitReposStore;
 use crate::app::AppHandleExt;
 use crate::app::chord_package_manager::chord_package_registry::PackageStore;
 use crate::app::state::AppSingleton;
@@ -10,7 +10,6 @@ use nject::injectable;
 use std::collections::HashMap;
 use std::fs;
 use tauri::{AppHandle, Manager};
-use tauri_plugin_store::StoreExt;
 
 #[injectable]
 pub struct GitChordPackageRegistry {
@@ -25,7 +24,7 @@ impl GitChordPackageRegistry {
 
     /// Every installed repository's package, with the repository (slug) it came from.
     pub fn import_packages(&self) -> Result<RepoPackages> {
-        let repos = load_repos(self.git_repos_store.store()?.as_ref())?;
+        let repos = self.git_repos_store.repos()?;
         import_repo_packages(&PackageStore::for_app(&self.handle)?, repos.values().collect())
     }
 }
@@ -54,7 +53,13 @@ fn import_repo_packages(store: &PackageStore, mut repos: Vec<&GitRepo>) -> Resul
             continue;
         };
         if is_official_repo(&repo.slug) && package.package_name().starts_with("@keychord/") {
-            package.root = store.mount_official(&package.root)?;
+            match store.mount_official(&package.root) {
+                Ok(root) => package.root = root,
+                Err(error) => {
+                    log::warn!("Skipping {}: {error:#}", repo.slug);
+                    continue;
+                }
+            }
         }
         sources.insert(package.package_name(), repo.slug.clone());
         packages.insert(package.package_name(), package);

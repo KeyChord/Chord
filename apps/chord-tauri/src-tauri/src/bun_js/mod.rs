@@ -303,11 +303,26 @@ where
     JsWorker::global().run(f)
 }
 
-pub async fn run_standalone_module(path: &Path) -> anyhow::Result<()> {
-    run_standalone_module_with_args(path, Vec::new()).await
+/// Lets the timers and servers a script started finish, like `bun run`, and returns what it
+/// set `process.exitCode` to.
+async fn finish_script(engine: &BunEngine) -> anyhow::Result<i32> {
+    engine
+        .ctx
+        .with(|ctx| {
+            ctx.run_until_idle();
+            let code: rbun::Result<f64> =
+                ctx.eval("process.exitCode == null ? 0 : Math.trunc(Number(process.exitCode))");
+            code.map(|code| code as i32)
+                .map_err(|error| anyhow::anyhow!(format_js_error(&ctx, error)))
+        })
+        .await
 }
 
-pub async fn run_standalone_module_with_args(path: &Path, args: Vec<String>) -> anyhow::Result<()> {
+/// Returns the script's exit code.
+pub async fn run_standalone_module_with_args(
+    path: &Path,
+    args: Vec<String>,
+) -> anyhow::Result<i32> {
     let module_path = canonicalize_module_path(path)?.display().to_string();
     run_on_worker(move |runtime| {
         runtime.block_on(async move {
@@ -327,9 +342,7 @@ pub async fn run_standalone_module_with_args(path: &Path, args: Vec<String>) -> 
                     })
                 })
                 .await?;
-            // Let timers / servers started by the script finish, like `bun run`.
-            engine.ctx.with(|ctx| ctx.run_until_idle()).await;
-            Ok(())
+            finish_script(&engine).await
         })
     })
     .await
@@ -356,7 +369,7 @@ pub async fn run_standalone_export(
     path: &Path,
     export_name: String,
     args: Vec<String>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<i32> {
     let module_path = canonicalize_module_path(path)?.display().to_string();
     let args: Vec<serde_json::Value> = args.into_iter().map(parse_cli_arg).collect();
     run_on_worker(move |runtime| {
@@ -375,8 +388,7 @@ pub async fn run_standalone_export(
                     })
                 })
                 .await?;
-            engine.ctx.with(|ctx| ctx.run_until_idle()).await;
-            Ok(())
+            finish_script(&engine).await
         })
     })
     .await
@@ -432,13 +444,7 @@ async fn execute_package_request(
                 }
             }
             Request::Lifecycle { app, launch } => {
-                // Lifecycle helpers already return anyhow errors with callback context.
-                return if launch {
-                    lifecycle::invoke_launch_callbacks(ctx.clone(), app).await
-                } else {
-                    lifecycle::invoke_terminate_callbacks(ctx.clone(), app).await
-                }
-                .map(|_| serde_json::Value::Null);
+                lifecycle::invoke_callbacks(ctx.clone(), app, launch).await?;
             }
             // Answering shows the VM's thread is free; the worker's event loop runs
             // on its own (see `package_worker::serve`).

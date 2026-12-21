@@ -1,7 +1,7 @@
 use crate::models::FilePathslug;
 use anyhow::{Context, Result};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use tauri::AppHandle;
 use typeshare::typeshare;
@@ -11,7 +11,10 @@ use typeshare::typeshare;
 #[serde(rename_all = "camelCase")]
 pub struct ChordJsPackage {
     pub name: String,
-    files: HashMap<FilePathslug, String>,
+    /// The modules on disk. Bun reads their contents itself.
+    #[serde(skip)]
+    #[typeshare(skip)]
+    files: HashSet<FilePathslug>,
     /// Where the package lives on disk. Not serialized: the frontend must not learn install
     /// paths. Bun imports modules straight from here so `import.meta.dir` is real and Node-API
     /// add-ons can be resolved beside the package.
@@ -55,7 +58,7 @@ impl ChordJsPackage {
 
     /// Absolute paths of every JS file in the package.
     pub fn file_paths(&self) -> impl Iterator<Item = PathBuf> + '_ {
-        self.files.keys().map(|pathslug| self.root.join(pathslug))
+        self.files.iter().map(|pathslug| self.root.join(pathslug))
     }
 
     /// Resolves a handler file to the absolute on-disk path imported by Bun.
@@ -67,7 +70,7 @@ impl ChordJsPackage {
         let pathslug = Self::js_pathslug(chords_file_pathslug, file)?;
         Ok(self
             .files
-            .contains_key(&pathslug)
+            .contains(&pathslug)
             .then(|| self.root.join(&pathslug)))
     }
 
@@ -154,7 +157,7 @@ impl ChordJsPackageBuilder {
 
         Ok(ChordJsPackage {
             name: self.name,
-            files,
+            files: files.into_keys().collect(),
             root: self.root,
         })
     }

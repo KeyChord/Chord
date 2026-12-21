@@ -312,7 +312,7 @@ async fn package_worker_benchmarks() {
             root: baseline_fixture.0.clone(),
             cwd: baseline_fixture.0.clone(),
         },
-        host: Arc::new(HostClient(Mutex::new(socket))),
+        host: Arc::new(HostClient::new(socket)),
     });
     let before_vm = usage(std::process::id());
     let start = Instant::now();

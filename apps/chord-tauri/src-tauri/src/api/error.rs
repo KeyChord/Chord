@@ -10,8 +10,8 @@ pub enum AppError {
 
 impl From<anyhow::Error> for AppError {
     fn from(e: anyhow::Error) -> Self {
-        let full_detail = format!("{:?}", e);
-        eprintln!("Error occurred: {}", full_detail);
+        // The person sees only the outermost message; the log keeps the causes.
+        log::error!("{e:#}");
         AppError::Message(e.to_string())
     }
 }

@@ -154,6 +154,33 @@ fn resolve_event_argument<'js>(
     }
 }
 
+/// Makes the `KeyboardEvent`-like object handlers get as `this.event`. Compiled once per worker.
+#[cfg(target_os = "macos")]
+fn keyboard_event_factory<'js>(ctx: &Ctx<'js>) -> rbun::Result<Function<'js>> {
+    const FACTORY: &str = "__RUST_CHORD_KEYBOARD_EVENT";
+    if let Some(factory) = ctx.globals().get::<_, Option<Function>>(FACTORY)? {
+        return Ok(factory);
+    }
+    let factory: Function = ctx.eval(
+        r#"(function(data) {
+    const event = new Event(data.type);
+    for (const [key, value] of Object.entries(data)) {
+        if (key !== 'type') Object.defineProperty(event, key, { value, enumerable: true });
+    }
+    Object.defineProperties(event, {
+        view: { value: null },
+        detail: { value: 0 },
+        getModifierState: { value: function(key) {
+            return ({ Alt: this.altKey, Control: this.ctrlKey, Meta: this.metaKey, Shift: this.shiftKey })[key] === true;
+        } }
+    });
+    return event;
+})"#,
+    )?;
+    ctx.globals().set(FACTORY, factory.clone())?;
+    Ok(factory)
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) async fn invoke_js_handler<'js>(
     ctx: Ctx<'js>,
@@ -189,21 +216,7 @@ pub(crate) async fn invoke_js_handler<'js>(
         handler_context.set("input", action.input.clone())?;
         if let Some(event) = &action.keyboard_event {
             let event_value = rbun::serde::to_value(ctx.clone(), event)?;
-            let create_event: Function = ctx.eval(r#"(function(data) {
-                const event = new Event(data.type);
-                for (const [key, value] of Object.entries(data)) {
-                    if (key !== 'type') Object.defineProperty(event, key, { value, enumerable: true });
-                }
-                Object.defineProperties(event, {
-                    view: { value: null },
-                    detail: { value: 0 },
-                    getModifierState: { value: function(key) {
-                        return ({ Alt: this.altKey, Control: this.ctrlKey, Meta: this.metaKey, Shift: this.shiftKey })[key] === true;
-                    } }
-                });
-                return event;
-            })"#)?;
-            let event_object: Object = create_event.call((event_value,))?;
+            let event_object: Object = keyboard_event_factory(&ctx)?.call((event_value,))?;
             handler_context.set("event", event_object)?;
         } else {
             handler_context.set("event", Value::new_null(ctx.clone()))?;

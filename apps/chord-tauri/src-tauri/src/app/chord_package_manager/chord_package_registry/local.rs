@@ -1,5 +1,6 @@
 use crate::app::AppHandleExt;
 use crate::app::state::AppSingleton;
+use crate::json_store::JsonStoreExt;
 use crate::models::RawChordPackage;
 use anyhow::Context;
 use nject::injectable;
@@ -9,10 +10,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use tauri::{AppHandle, Wry};
+use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_store::{Store, StoreExt};
 use walkdir::WalkDir;
 
 pub const CHORD_SOURCES_STORE_PATH: &str = "chord-sources.json";
@@ -146,15 +145,27 @@ impl LocalPackageRegistry {
     pub fn add(&self, folder_path: &str) -> anyhow::Result<LocalChordPackage> {
         let package = self.package_from_user_input(folder_path)?;
         let canonical_path = package.path().display().to_string();
-        let mut paths = self.read_paths()?;
-
-        if !paths.contains(&canonical_path) {
-            paths.push(canonical_path);
-            paths.sort();
-            self.write_paths(paths.as_slice())?;
-        }
-
+        self.update_paths(|paths| {
+            if !paths.contains(&canonical_path) {
+                paths.push(canonical_path);
+                paths.sort();
+            }
+            Ok(())
+        })?;
         Ok(package)
+    }
+
+    /// Stops loading a folder's package. The folder itself stays, and needn't exist anymore.
+    pub fn remove(&self, folder_path: &str) -> anyhow::Result<()> {
+        self.update_paths(|paths| {
+            let count = paths.len();
+            paths.retain(|path| path != folder_path);
+            anyhow::ensure!(
+                paths.len() < count,
+                "{folder_path} is not one of your folders"
+            );
+            Ok(())
+        })
     }
 
     pub fn import_all_packages(&self) -> anyhow::Result<HashMap<String, RawChordPackage>> {
@@ -184,27 +195,28 @@ impl LocalPackageRegistry {
         Ok(LocalChordPackage::new(source))
     }
 
-    fn sources_store(&self) -> anyhow::Result<Arc<Store<Wry>>> {
-        self.handle
-            .store(CHORD_SOURCES_STORE_PATH)
-            .context("failed to open chord sources store")
-    }
-
     fn read_paths(&self) -> anyhow::Result<Vec<String>> {
-        let store = self.sources_store()?;
-        let Some(value) = store.get(LOCAL_FOLDERS_KEY) else {
-            return Ok(Vec::new());
-        };
-
-        serde_json::from_value(value).context("failed to parse local chord folder list")
+        Ok(self
+            .handle
+            .json_store(CHORD_SOURCES_STORE_PATH)?
+            .read(LOCAL_FOLDERS_KEY)
+            .unwrap_or_default())
     }
 
-    fn write_paths(&self, paths: &[String]) -> anyhow::Result<()> {
-        let store = self.sources_store()?;
-        let value =
-            serde_json::to_value(paths).context("failed to serialize local chord folder list")?;
-        store.set(LOCAL_FOLDERS_KEY, value);
-        Ok(())
+    fn update_paths(
+        &self,
+        change: impl FnOnce(&mut Vec<String>) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        let store = self.handle.json_store(CHORD_SOURCES_STORE_PATH)?;
+        store.update(|values| {
+            let mut paths = values
+                .get(LOCAL_FOLDERS_KEY)
+                .and_then(|value| serde_json::from_value(value.clone()).ok())
+                .unwrap_or_default();
+            change(&mut paths)?;
+            values.insert(LOCAL_FOLDERS_KEY.into(), serde_json::to_value(paths)?);
+            Ok(())
+        })
     }
 
     fn canonicalize_path(&self, path: &str) -> anyhow::Result<PathBuf> {

@@ -8,10 +8,12 @@ use super::{caps_guardian, caps_hotkey, key_catcher};
 use crate::app::AppHandleExt;
 use crate::app::dev_lockfile_detector::DevLockfileDetector;
 use crate::app::permissions::InputPermissions;
+use crate::logging::log_later;
 use crate::models::{
     ActivationKeys, AppKeyboardState, CapsActivation, CapturedKeyEvent, InputStamp, Key, KeyEvent,
     KeyEventAction, LeaderEvidence, ModifiersUp,
 };
+use crate::panic_guard::guard;
 use crate::scheduling::{ThreadPriority, raise_current_thread, raise_current_thread_and_report};
 use anyhow::Result;
 use keycode::KeyMappingCode;
@@ -58,7 +60,10 @@ impl TapEvent {
                 Some(Key(KeyMappingCode::CapsLock))
             }
             Self::ControlSpacePressed => Some(Key(KeyMappingCode::Space)),
-            Self::NativeCapsToggle | Self::CapsLockChanged | Self::CapsLockRepeated => None,
+            Self::NativeCapsToggle
+            | Self::CapsLockChanged
+            | Self::CapsLockRepeated
+            | Self::Interrupted => None,
         }
     }
 }
@@ -341,9 +346,14 @@ impl AppKeyboard {
                 );
             }
         });
-        store.install(&SystemMappingTable, ProcessIdentity::current()?)?;
-        // Held from the write on, so that it is released on exit whatever follows.
+        let installed = store.install(&SystemMappingTable, ProcessIdentity::current()?);
+        // Held as soon as one keyboard has it, even if another refused: its Caps key sends F20
+        // now, which does nothing unless Chord reads it. Exiting then gives it back.
+        if installed.is_err() && !caps_remap::is_mapped_anywhere(&SystemMappingTable)? {
+            return installed;
+        }
         let newly_held = !self.holds_caps_remap.swap(true, Ordering::SeqCst);
+        installed?;
         // Read back from the keyboards themselves: what was written is only worth
         // what they report.
         let missing = caps_remap::tables_without_chord_mapping(&SystemMappingTable)?;
@@ -482,31 +492,34 @@ impl AppKeyboard {
                 raise_current_thread(ThreadPriority::Interactive);
                 let mut permissions_error_reported = false;
                 loop {
-                    let state = handle.app_state();
-                    let permissions = match state.permissions().refresh_if_changed() {
-                        Ok(permissions) => {
-                            permissions_error_reported = false;
-                            permissions
-                        }
-                        Err(error) => {
-                            if !permissions_error_reported {
-                                permissions_error_reported = true;
-                                log::error!("Failed to refresh input permissions: {error:#}");
+                    // Without this thread a lost tap would never come back.
+                    guard("Checking the keyboard listeners", || {
+                        let state = handle.app_state();
+                        let permissions = match state.permissions().refresh_if_changed() {
+                            Ok(permissions) => {
+                                permissions_error_reported = false;
+                                permissions
                             }
-                            InputPermissions::UNAVAILABLE
+                            Err(error) => {
+                                if !permissions_error_reported {
+                                    permissions_error_reported = true;
+                                    log::error!("Failed to refresh input permissions: {error:#}");
+                                }
+                                InputPermissions::UNAVAILABLE
+                            }
+                        };
+                        state
+                            .keyboard()
+                            .reconcile_listeners(permissions, Instant::now());
+                        state.keyboard().check_secure_input();
+                        if state
+                            .keyboard()
+                            .deferred_caps_change
+                            .load(Ordering::Acquire)
+                        {
+                            state.keyboard().reconcile_caps_remap();
                         }
-                    };
-                    state
-                        .keyboard()
-                        .reconcile_listeners(permissions, Instant::now());
-                    state.keyboard().check_secure_input();
-                    if state
-                        .keyboard()
-                        .deferred_caps_change
-                        .load(Ordering::Acquire)
-                    {
-                        state.keyboard().reconcile_caps_remap();
-                    }
+                    });
                     std::thread::sleep(SUPERVISOR_INTERVAL);
                 }
             })?;
@@ -620,52 +633,61 @@ impl AppKeyboard {
                 raise_current_thread_and_report(ThreadPriority::Interactive);
                 while let Ok((generation, message)) = rx.recv() {
                     let state = handle.app_state();
-                    if state.keyboard().state().physical().recover_queue(&rx) {
-                        state
-                            .dev_lockfile_detector()
-                            .with_input_generation(generation, || {
-                                let _ = state.app_controller().set_idle_mode();
-                            });
-                        continue;
+                    let handle_message = || {
+                        if state.keyboard().state().physical().recover_queue(&rx) {
+                            state
+                                .dev_lockfile_detector()
+                                .with_input_generation(generation, || {
+                                    let _ = state.app_controller().set_idle_mode();
+                                });
+                            return;
+                        }
+                        state.dev_lockfile_detector().with_input_generation(
+                            generation,
+                            || match message {
+                                InputMessage::Key(event) => {
+                                    // In order with the controller, which decides the mode.
+                                    state.keyboard().handle_caps_event(&event.event);
+                                    if let Err(error) = state.app_controller().handle_key_event(&event)
+                                    {
+                                        log::error!("Failed to handle key event: {error:#}");
+                                    }
+                                    let chord = state.app_controller().app_mode().is_chord();
+                                    let inserting = event.may_edit_quote
+                                        && chord
+                                        && state.chord_mode_manager().is_inserting();
+                                    state
+                                        .keyboard()
+                                        .state()
+                                        .physical()
+                                        .processed(&event, chord, inserting);
+                                }
+                                InputMessage::UnseenReleases(keys) => {
+                                    let keys: Vec<_> = keys.iter().map(ToString::to_string).collect();
+                                    log::warn!(
+                                        "Chord still had {} held, but the next key event showed it up: a release Chord never received. Released it before reading that key",
+                                        keys.join(", ")
+                                    );
+                                }
+                                InputMessage::CancelChord(reason) => {
+                                    if !state.app_controller().app_mode().is_chord() {
+                                        return;
+                                    }
+                                    log::warn!("Ending the chord in progress: {reason}");
+                                    if let Err(error) = state.app_controller().set_idle_mode() {
+                                        log::error!("Failed to end the chord: {error:#}");
+                                    }
+                                }
+                            },
+                        );
+                    };
+                    // Without this thread Chord would take the keys of a chord and never
+                    // act on them.
+                    if guard("Handling a key", handle_message).is_none() {
+                        guard("Ending the chord", || {
+                            let _ = state.app_controller().set_idle_mode();
+                        });
                     }
-                    state.dev_lockfile_detector().with_input_generation(
-                        generation,
-                        || match message {
-                            InputMessage::Key(event) => {
-                                // In order with the controller, which decides the mode.
-                                state.keyboard().handle_caps_event(&event.event);
-                                if let Err(error) = state.app_controller().handle_key_event(&event)
-                                {
-                                    log::error!("Failed to handle key event: {error:#}");
-                                }
-                                let chord = state.app_controller().app_mode().is_chord();
-                                let inserting = event.may_edit_quote
-                                    && chord
-                                    && state.chord_mode_manager().is_inserting();
-                                state
-                                    .keyboard()
-                                    .state()
-                                    .physical()
-                                    .processed(&event, chord, inserting);
-                            }
-                            InputMessage::UnseenReleases(keys) => {
-                                let keys: Vec<_> = keys.iter().map(ToString::to_string).collect();
-                                log::warn!(
-                                    "Chord still had {} held, but the next key event showed it up: a release Chord never received. Released it before reading that key",
-                                    keys.join(", ")
-                                );
-                            }
-                            InputMessage::CancelChord(reason) => {
-                                if !state.app_controller().app_mode().is_chord() {
-                                    return;
-                                }
-                                log::warn!("Ending the chord in progress: {reason}");
-                                if let Err(error) = state.app_controller().set_idle_mode() {
-                                    log::error!("Failed to end the chord: {error:#}");
-                                }
-                            }
-                        },
-                    );
                 }
             })?;
         *queue = Some(tx.clone());
@@ -791,11 +813,17 @@ impl AppKeyboard {
         }
         let summary = self.caps_space_gaps.summary().unwrap_or_default();
         if gap.shortest_so_far {
-            log::info!(
-                "Caps+Space: Space followed Caps by {space_after} (arrived {arrival} apart), the shortest so far; {summary}"
+            log_later(
+                log::Level::Info,
+                format!(
+                    "Caps+Space: Space followed Caps by {space_after} (arrived {arrival} apart), the shortest so far; {summary}"
+                ),
             );
         } else {
-            log::info!("Caps+Space gaps so far: {summary}");
+            log_later(
+                log::Level::Info,
+                format!("Caps+Space gaps so far: {summary}"),
+            );
         }
     }
 
@@ -902,6 +930,22 @@ impl AppKeyboard {
                         // Only the input owner rewrites, so two instances never both do.
                         TapEvent::CapsLockChanged => return TapAction::ForwardAsCapsLockKey,
                         TapEvent::CapsLockRepeated => return TapAction::Consume,
+                        TapEvent::Interrupted => {
+                            keyboard.tap_has_caps_press.store(false, Ordering::SeqCst);
+                            let mut physical = keyboard.keyboard_state.physical();
+                            physical.interrupt(caps_hotkey::blind_caps_held());
+                            physical.seed_modifiers(Self::held_modifier_keys());
+                            physical.enqueue(
+                                &queue,
+                                (
+                                    generation,
+                                    InputMessage::CancelChord(
+                                        "macOS stopped the keyboard event tap for a moment",
+                                    ),
+                                ),
+                            );
+                            return TapAction::Forward;
+                        }
                     };
                     keyboard
                         .ingest(&queue, generation, event, InputSource::Tap(stamp))
@@ -1086,6 +1130,7 @@ impl AppKeyboard {
     /// nothing was taken.
     fn stop_catching_keys(&self) {
         if self.catching_keys.swap(false, Ordering::SeqCst) {
+            self.keyboard_state.physical().forget_ordinary_keys();
             if objc2_foundation::MainThreadMarker::new().is_some() {
                 key_catcher::hide();
             } else {

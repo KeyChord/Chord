@@ -29,9 +29,13 @@ An abort, segmentation fault, process exit, disconnected IPC stream, or timeout
 terminates that worker. A stable supervisor automatically creates a fresh VM and
 restores registered handler factories in their original order, preserving the
 handler IDs used by the compiled chords. Actions are never replayed. Recovery
-resets JS/native state, timers, and sequence return values. Retries use exponential
-backoff from 250 ms up to 30 seconds; a healthy minute resets the backoff. A reload
-replaces the whole supervisor/VM, including native modules and transitive imports.
+resets JS/native state, timers, and sequence return values. The first restart is
+immediate, and later ones use exponential backoff from 250 ms up to 30 seconds; a healthy
+minute resets it. During a backoff a chord fails at once and says when the package starts
+again. A handler factory that throws during recovery costs only its own handler. A reload
+replaces the whole supervisor/VM, including native modules and transitive imports: the new
+ones start next to those in use and take over together, and if the reload fails the ones in
+use stay.
 Cyclic, excessively deep, or excessive TOML import expansions are rejected before
 compilation. GUI source reads are limited to 8 MiB per file and 32 MiB per package,
 with at most 10,000 source entries; bin/ and target/ payloads are read only by workers.

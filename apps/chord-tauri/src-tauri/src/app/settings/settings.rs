@@ -1,16 +1,16 @@
 use crate::app::AppHandleExt;
 use crate::app::settings::settings_ui::SettingsUi;
+use crate::json_store::{JsonStore, JsonStoreExt};
 use crate::models::{
-    ActivationKeys, CapsActivation, DEFAULT_GLOBAL_PLACEHOLDER_PREFIX, InstantModeModifier,
-    parse_global_placeholder_prefix,
+    ActivationKeys, CapsActivation, InstantModeModifier, parse_global_placeholder_prefix,
 };
 use crate::startup::APP_STATE_STORE_PATH;
 use crate::state::{AppSettingsObservable, AppSettingsState, Observable};
 use crate::tray::TRAY_ID;
-use anyhow::Context;
 use nject::injectable;
+use serde::Serialize;
+use std::sync::Arc;
 use tauri::AppHandle;
-use tauri_plugin_store::StoreExt;
 
 #[injectable]
 pub struct AppSettings {
@@ -27,22 +27,89 @@ impl AppSettings {
             .unwrap_or_default()
     }
 
-    pub(super) fn load_activation_keys(&self) -> anyhow::Result<()> {
-        self.observable.update_activation_keys(|| {
-            let store = self.handle.store(APP_STATE_STORE_PATH)?;
-            let keys = saved_activation_keys(store.get(ACTIVATION_KEYS_KEY));
-            self.handle.app_state().keyboard().set_activation_keys(keys);
-            Ok(keys)
+    fn store(&self) -> anyhow::Result<Arc<JsonStore>> {
+        self.handle.json_store(APP_STATE_STORE_PATH)
+    }
+
+    /// Saves one setting, then applies and publishes it. Each is saved on its own, so changing one
+    /// never writes another back, and one that can't be saved doesn't change. Other changes wait
+    /// while `apply` runs, so work for the main thread comes after this returns.
+    fn change(
+        &self,
+        key: &str,
+        value: impl Serialize,
+        apply: impl FnOnce(&mut AppSettingsState),
+    ) -> anyhow::Result<()> {
+        self.observable.try_set_state(|mut state| {
+            self.store()?.set(key, value)?;
+            apply(&mut state);
+            Ok(state)
+        })
+    }
+
+    fn toggle(
+        &self,
+        key: &str,
+        field: impl FnOnce(&mut AppSettingsState) -> &mut bool,
+    ) -> anyhow::Result<()> {
+        self.observable.try_set_state(|mut state| {
+            let field = field(&mut state);
+            *field = !*field;
+            self.store()?.set(key, *field)?;
+            Ok(state)
+        })
+    }
+
+    /// Restores every saved setting. One that is missing, or that this version can't read, keeps
+    /// its default.
+    pub(super) fn load(&self) -> anyhow::Result<()> {
+        let store = self.store()?;
+        let defaults = AppSettingsState::default();
+        let saved = |key: &str, default: bool| store.read(key).unwrap_or(default);
+        let activation_keys = store.read(ACTIVATION_KEYS_KEY).unwrap_or_default();
+        let caps_activation = store
+            .read::<CapsActivation>(CAPS_ACTIVATION_KEY)
+            .filter(|saved| CapsActivation::WINDOW_MS.contains(&saved.window_ms))
+            .unwrap_or_default();
+        let control_space_enabled =
+            saved(CONTROL_SPACE_ENABLED_KEY, defaults.control_space_enabled);
+        let instant_mode_modifier = store.read(INSTANT_MODE_MODIFIER_KEY).unwrap_or_default();
+        let keyboard = self.handle.app_state().keyboard();
+        keyboard.set_activation_keys(activation_keys);
+        keyboard.set_caps_activation(caps_activation);
+        keyboard.set_instant_mode_modifier(instant_mode_modifier);
+        #[cfg(target_os = "macos")]
+        keyboard.set_control_space_enabled(control_space_enabled);
+        self.observable.set_state(|state| AppSettingsState {
+            show_menu_bar_icon: saved(SHOW_MENU_BAR_ICON_KEY, defaults.show_menu_bar_icon),
+            show_dock_icon: saved(SHOW_DOCK_ICON_KEY, defaults.show_dock_icon),
+            is_chord_panel_hidden_by_default: saved(
+                HIDE_HINT_PANEL_BY_DEFAULT_KEY,
+                defaults.is_chord_panel_hidden_by_default,
+            ),
+            typing_sounds_enabled: saved(TYPING_SOUNDS_ENABLED_KEY, defaults.typing_sounds_enabled),
+            control_space_enabled,
+            is_settings_sidebar_collapsed: saved(
+                SETTINGS_SIDEBAR_COLLAPSED_KEY,
+                defaults.is_settings_sidebar_collapsed,
+            ),
+            default_global_prefix_for_placeholders: store
+                .read::<String>(DEFAULT_GLOBAL_PREFIX_FOR_PLACEHOLDERS_KEY)
+                .and_then(|value| parse_global_placeholder_prefix(&value).ok())
+                .unwrap_or(defaults.default_global_prefix_for_placeholders),
+            activation_keys,
+            caps_activation,
+            instant_mode_modifier,
+            beta_updates_enabled: saved(BETA_UPDATES_ENABLED_KEY, defaults.beta_updates_enabled),
+            ..state
         })
     }
 
     pub fn set_activation_keys(&self, leader: &str, push: &str) -> anyhow::Result<()> {
         let keys = ActivationKeys::parse(leader, push)?;
-        self.observable.update_activation_keys(|| {
-            self.save_preference(ACTIVATION_KEYS_KEY, serde_json::to_value(keys)?)
-                .context("failed to save activation keys")?;
+        self.change(ACTIVATION_KEYS_KEY, keys, |state| {
             self.handle.app_state().keyboard().set_activation_keys(keys);
-            Ok(keys)
+            state.activation_keys = keys;
         })?;
         #[cfg(target_os = "macos")]
         if let Err(error) = self.handle.app_state().app_updater().refresh_tray() {
@@ -51,48 +118,14 @@ impl AppSettings {
         Ok(())
     }
 
-    pub(super) fn load_caps_activation(&self) -> anyhow::Result<()> {
-        self.observable.update_input_preferences(|settings| {
-            let store = self.handle.store(APP_STATE_STORE_PATH)?;
-            let activation = store
-                .get(CAPS_ACTIVATION_KEY)
-                .and_then(|value| serde_json::from_value::<CapsActivation>(value).ok())
-                .filter(|saved| CapsActivation::WINDOW_MS.contains(&saved.window_ms))
-                .unwrap_or_default();
-            self.handle
-                .app_state()
-                .keyboard()
-                .set_caps_activation(activation);
-            settings.caps_activation = activation;
-            Ok(())
-        })
-    }
-
     pub fn set_caps_activation(&self, activation: CapsActivation) -> anyhow::Result<()> {
-        self.observable.update_input_preferences(|settings| {
-            self.save_preference(CAPS_ACTIVATION_KEY, serde_json::to_value(activation)?)?;
+        self.change(CAPS_ACTIVATION_KEY, activation, |state| {
             self.handle
                 .app_state()
                 .keyboard()
                 .set_caps_activation(activation);
-            settings.caps_activation = activation;
-            Ok(())
+            state.caps_activation = activation;
         })
-    }
-
-    fn save_preference(&self, key: &str, value: serde_json::Value) -> anyhow::Result<()> {
-        let store = self.handle.store(APP_STATE_STORE_PATH)?;
-        let previous = store.get(key);
-        store.set(key, value);
-        if let Err(error) = store.save() {
-            if let Some(previous) = previous {
-                store.set(key, previous);
-            } else {
-                store.delete(key);
-            }
-            return Err(error.into());
-        }
-        Ok(())
     }
 
     fn cli_destination(&self, command: &str) -> anyhow::Result<std::path::PathBuf> {
@@ -129,26 +162,32 @@ impl AppSettings {
         self.refresh_cli_installation()
     }
 
+    /// Shows or hides the menu bar and Dock icons as saved. Both may wait for the main thread.
     pub fn apply_all(&self) -> anyhow::Result<()> {
         let state = self.observable.get_state()?;
-        self.apply_state(&state)
+        if let Some(tray) = self.handle.tray_by_id(TRAY_ID) {
+            tray.set_visible(state.show_menu_bar_icon)?;
+        }
+        #[cfg(target_os = "macos")]
+        self.handle.set_dock_visibility(state.show_dock_icon)?;
+        Ok(())
     }
 
     pub fn toggle_menu_bar_icon(&self) -> anyhow::Result<()> {
-        self.update_state(|state| {
-            state.show_menu_bar_icon = !state.show_menu_bar_icon;
-        })
+        self.toggle(SHOW_MENU_BAR_ICON_KEY, |state| {
+            &mut state.show_menu_bar_icon
+        })?;
+        self.apply_all()
     }
 
     pub fn toggle_dock_icon(&self) -> anyhow::Result<()> {
-        self.update_state(|state| {
-            state.show_dock_icon = !state.show_dock_icon;
-        })
+        self.toggle(SHOW_DOCK_ICON_KEY, |state| &mut state.show_dock_icon)?;
+        self.apply_all()
     }
 
     pub fn toggle_hide_hint_panel_by_default(&self) -> anyhow::Result<()> {
-        self.update_state(|state| {
-            state.is_chord_panel_hidden_by_default = !state.is_chord_panel_hidden_by_default;
+        self.toggle(HIDE_HINT_PANEL_BY_DEFAULT_KEY, |state| {
+            &mut state.is_chord_panel_hidden_by_default
         })
     }
 
@@ -166,25 +205,19 @@ impl AppSettings {
     }
 
     pub fn set_typing_sounds_enabled(&self, enabled: bool) -> anyhow::Result<()> {
-        self.observable.try_set_state(|mut state| {
-            self.save_preference(TYPING_SOUNDS_ENABLED_KEY, enabled.into())
-                .context("failed to save the typing sounds preference")?;
+        self.change(TYPING_SOUNDS_ENABLED_KEY, enabled, |state| {
             state.typing_sounds_enabled = enabled;
-            Ok(state)
         })
     }
 
     pub fn set_control_space_enabled(&self, enabled: bool) -> anyhow::Result<()> {
-        self.observable.try_set_state(|mut state| {
-            self.save_preference(CONTROL_SPACE_ENABLED_KEY, enabled.into())
-                .context("failed to save the Control+Space preference")?;
+        self.change(CONTROL_SPACE_ENABLED_KEY, enabled, |state| {
             #[cfg(target_os = "macos")]
             self.handle
                 .app_state()
                 .keyboard()
                 .set_control_space_enabled(enabled);
             state.control_space_enabled = enabled;
-            Ok(state)
         })
     }
 
@@ -197,15 +230,13 @@ impl AppSettings {
 
     pub fn set_default_global_prefix_for_placeholders(&self, value: &str) -> anyhow::Result<()> {
         let symbol = parse_global_placeholder_prefix(value)?;
-        self.observable.try_set_state(|mut state| {
-            self.save_preference(
-                DEFAULT_GLOBAL_PREFIX_FOR_PLACEHOLDERS_KEY,
-                symbol.to_string().into(),
-            )
-            .context("failed to save the default global prefix")?;
-            state.default_global_prefix_for_placeholders = symbol;
-            Ok(state)
-        })
+        self.change(
+            DEFAULT_GLOBAL_PREFIX_FOR_PLACEHOLDERS_KEY,
+            symbol,
+            |state| {
+                state.default_global_prefix_for_placeholders = symbol;
+            },
+        )
     }
 
     /// The key held for Instant Mode; see `InstantModeModifier`.
@@ -216,18 +247,14 @@ impl AppSettings {
             .unwrap_or_default()
     }
 
-    /// Writes only its own key, as `set_default_global_prefix_for_placeholders` does.
     /// Takes effect from the next chord.
     pub fn set_instant_mode_modifier(&self, modifier: InstantModeModifier) -> anyhow::Result<()> {
-        self.observable.try_set_state(|mut state| {
-            self.save_preference(INSTANT_MODE_MODIFIER_KEY, serde_json::to_value(modifier)?)
-                .context("failed to save the Instant Mode key")?;
-            state.instant_mode_modifier = modifier;
+        self.change(INSTANT_MODE_MODIFIER_KEY, modifier, |state| {
             self.handle
                 .app_state()
                 .keyboard()
                 .set_instant_mode_modifier(modifier);
-            Ok(state)
+            state.instant_mode_modifier = modifier;
         })
     }
 
@@ -238,44 +265,21 @@ impl AppSettings {
             .unwrap_or_else(|_| crate::app::updater::is_beta_build())
     }
 
-    /// Writes only its own key, then checks again, so a beta on offer goes away when this is
-    /// turned off and one appears when it's turned on.
+    /// Checks again right away, so a beta on offer goes away when this is turned off and one
+    /// appears when it's turned on.
     pub fn set_beta_updates_enabled(&self, enabled: bool) -> anyhow::Result<()> {
-        self.observable.try_set_state(|mut state| {
-            self.save_preference(BETA_UPDATES_ENABLED_KEY, enabled.into())
-                .context("failed to save the beta updates preference")?;
+        self.change(BETA_UPDATES_ENABLED_KEY, enabled, |state| {
             state.beta_updates_enabled = enabled;
-            Ok(state)
         })?;
         self.handle.app_state().app_updater().check_after_change();
         Ok(())
     }
 
-    pub fn load_settings_sidebar(&self) -> anyhow::Result<()> {
-        let collapsed = Self::read_bool_setting(
-            &self.handle,
-            SETTINGS_SIDEBAR_COLLAPSED_KEY,
-            AppSettingsState::default().is_settings_sidebar_collapsed,
-        )?;
-        self.observable.set_state(|state| AppSettingsState {
-            is_settings_sidebar_collapsed: collapsed,
-            ..state
-        })
-    }
-
     /// Takes the state rather than toggling it, since Settings collapses the sidebar both from
-    /// its button and by dragging its edge. Writes only its own key: `update_state` would
-    /// re-apply the Dock and menu bar on every click.
+    /// its button and by dragging its edge.
     pub fn set_settings_sidebar_collapsed(&self, collapsed: bool) -> anyhow::Result<()> {
-        self.observable.try_set_state(|mut state| {
+        self.change(SETTINGS_SIDEBAR_COLLAPSED_KEY, collapsed, |state| {
             state.is_settings_sidebar_collapsed = collapsed;
-            let store = self
-                .handle
-                .store(APP_STATE_STORE_PATH)
-                .context("failed to open app state store")?;
-            store.set(SETTINGS_SIDEBAR_COLLAPSED_KEY, collapsed);
-            store.save().context("failed to save app state store")?;
-            Ok(state)
         })
     }
 
@@ -283,21 +287,13 @@ impl AppSettings {
     /// and stores it: repositories exist only on an install from before onboarding, and by the
     /// next launch a new install has them too, whether or not setup was finished.
     pub fn load_onboarding(&self, has_existing_install: bool) -> anyhow::Result<()> {
-        let store = self
-            .handle
-            .store(APP_STATE_STORE_PATH)
-            .context("failed to open app state store")?;
-        let complete = match store.get(ONBOARDING_COMPLETE_KEY) {
-            Some(value) => serde_json::from_value(value)
-                .with_context(|| format!("failed to parse `{ONBOARDING_COMPLETE_KEY}`"))?,
-            None => {
-                store.set(ONBOARDING_COMPLETE_KEY, has_existing_install);
-                store.save().context("failed to save app state store")?;
-                has_existing_install
-            }
-        };
+        let store = self.store()?;
+        let complete = store.read(ONBOARDING_COMPLETE_KEY);
+        if complete.is_none() {
+            store.set(ONBOARDING_COMPLETE_KEY, has_existing_install)?;
+        }
         self.observable.set_state(|state| AppSettingsState {
-            is_onboarding_complete: complete,
+            is_onboarding_complete: complete.unwrap_or(has_existing_install),
             ..state
         })
     }
@@ -309,138 +305,9 @@ impl AppSettings {
     }
 
     pub fn set_onboarding_complete(&self, complete: bool) -> anyhow::Result<()> {
-        self.update_state(|state| {
+        self.change(ONBOARDING_COMPLETE_KEY, complete, |state| {
             state.is_onboarding_complete = complete;
         })
-    }
-
-    fn update_state<F>(&self, update: F) -> anyhow::Result<()>
-    where
-        F: FnOnce(&mut AppSettingsState),
-    {
-        self.observable.try_set_state(|prev| {
-            let mut state = prev;
-            update(&mut state);
-            self.save_state(&state)?;
-            self.apply_state(&state)?;
-            Ok(state)
-        })?;
-        Ok(())
-    }
-
-    fn apply_state(&self, state: &AppSettingsState) -> anyhow::Result<()> {
-        self.apply_menu_bar_icon_visibility(state.show_menu_bar_icon)?;
-        self.apply_dock_icon_visibility(state.show_dock_icon)?;
-        Ok(())
-    }
-
-    fn apply_menu_bar_icon_visibility(&self, visible: bool) -> anyhow::Result<()> {
-        if let Some(tray) = self.handle.tray_by_id(TRAY_ID) {
-            tray.set_visible(visible)?;
-        }
-
-        Ok(())
-    }
-
-    fn apply_dock_icon_visibility(&self, visible: bool) -> anyhow::Result<()> {
-        #[cfg(target_os = "macos")]
-        self.handle.set_dock_visibility(visible)?;
-
-        Ok(())
-    }
-
-    /// Restores what `save_state` wrote. Without it every launch starts from the defaults,
-    /// and the next toggle saves those defaults over the other preferences.
-    pub fn load_preferences(&self) -> anyhow::Result<()> {
-        let defaults = AppSettingsState::default();
-        let show_menu_bar_icon = Self::read_bool_setting(
-            &self.handle,
-            SHOW_MENU_BAR_ICON_KEY,
-            defaults.show_menu_bar_icon,
-        )?;
-        let show_dock_icon =
-            Self::read_bool_setting(&self.handle, SHOW_DOCK_ICON_KEY, defaults.show_dock_icon)?;
-        let is_chord_panel_hidden_by_default = Self::read_bool_setting(
-            &self.handle,
-            HIDE_HINT_PANEL_BY_DEFAULT_KEY,
-            defaults.is_chord_panel_hidden_by_default,
-        )?;
-        let store = self.handle.store(APP_STATE_STORE_PATH)?;
-        let typing_sounds_enabled = store
-            .get(TYPING_SOUNDS_ENABLED_KEY)
-            .and_then(|value| value.as_bool())
-            .unwrap_or(defaults.typing_sounds_enabled);
-        let control_space_enabled = store
-            .get(CONTROL_SPACE_ENABLED_KEY)
-            .and_then(|value| value.as_bool())
-            .unwrap_or(defaults.control_space_enabled);
-        #[cfg(target_os = "macos")]
-        self.handle
-            .app_state()
-            .keyboard()
-            .set_control_space_enabled(control_space_enabled);
-        let default_global_prefix_for_placeholders = store
-            .get(DEFAULT_GLOBAL_PREFIX_FOR_PLACEHOLDERS_KEY)
-            .and_then(|value| {
-                value
-                    .as_str()
-                    .and_then(|value| parse_global_placeholder_prefix(value).ok())
-            })
-            .unwrap_or(DEFAULT_GLOBAL_PLACEHOLDER_PREFIX);
-        // A name this version doesn't know, say from a newer one, falls back to the default.
-        let instant_mode_modifier = store
-            .get(INSTANT_MODE_MODIFIER_KEY)
-            .and_then(|value| serde_json::from_value(value).ok())
-            .unwrap_or_default();
-        self.handle
-            .app_state()
-            .keyboard()
-            .set_instant_mode_modifier(instant_mode_modifier);
-        let beta_updates_enabled = store
-            .get(BETA_UPDATES_ENABLED_KEY)
-            .and_then(|value| value.as_bool())
-            .unwrap_or(defaults.beta_updates_enabled);
-        self.observable.set_state(|state| AppSettingsState {
-            show_menu_bar_icon,
-            show_dock_icon,
-            is_chord_panel_hidden_by_default,
-            typing_sounds_enabled,
-            control_space_enabled,
-            default_global_prefix_for_placeholders,
-            instant_mode_modifier,
-            beta_updates_enabled,
-            ..state
-        })
-    }
-
-    fn read_bool_setting(handle: &AppHandle, key: &str, default: bool) -> anyhow::Result<bool> {
-        let store = handle
-            .store(APP_STATE_STORE_PATH)
-            .context("failed to open app state store")?;
-
-        match store.get(key) {
-            Some(value) => serde_json::from_value::<bool>(value)
-                .with_context(|| format!("failed to parse app setting `{key}`")),
-            None => Ok(default),
-        }
-    }
-
-    fn save_state(&self, state: &AppSettingsState) -> anyhow::Result<()> {
-        let store = self
-            .handle
-            .store(APP_STATE_STORE_PATH)
-            .context("failed to open app state store")?;
-
-        store.set(SHOW_MENU_BAR_ICON_KEY, state.show_menu_bar_icon);
-        store.set(SHOW_DOCK_ICON_KEY, state.show_dock_icon);
-        store.set(
-            HIDE_HINT_PANEL_BY_DEFAULT_KEY,
-            state.is_chord_panel_hidden_by_default,
-        );
-        store.set(ONBOARDING_COMPLETE_KEY, state.is_onboarding_complete);
-        store.save().context("failed to save app state store")?;
-
-        Ok(())
     }
 }
 
@@ -469,16 +336,6 @@ const BETA_UPDATES_ENABLED_KEY: &str = "betaUpdatesEnabled";
 const ACTIVATION_KEYS_KEY: &str = "activationKeys";
 const CAPS_ACTIVATION_KEY: &str = "capsActivation";
 
-fn saved_activation_keys(value: Option<serde_json::Value>) -> ActivationKeys {
-    match value.map(serde_json::from_value).transpose() {
-        Ok(keys) => keys.unwrap_or_default(),
-        Err(error) => {
-            log::warn!("Invalid saved activation keys, using Caps Lock and Space: {error}");
-            ActivationKeys::default()
-        }
-    }
-}
-
 #[cfg(test)]
 mod activation_keys_tests {
     use super::*;
@@ -495,7 +352,13 @@ mod activation_keys_tests {
             // Push alone, from the versions with a single Chord key.
             Some(json!({"leader":null, "push":"MetaRight"})),
         ] {
-            assert_eq!(saved_activation_keys(value), ActivationKeys::default());
+            let keys: Option<ActivationKeys> =
+                value.and_then(|value| serde_json::from_value(value).ok());
+            assert_eq!(
+                keys.unwrap_or_default(),
+                ActivationKeys::default(),
+                "falls back to Caps Lock and Space"
+            );
         }
     }
 
@@ -505,7 +368,8 @@ mod activation_keys_tests {
             ActivationKeys::parse("ControlRight", "KeyT").unwrap(),
             ActivationKeys::parse("CapsLock", "NumpadEnter").unwrap(),
         ] {
-            assert_eq!(saved_activation_keys(Some(to_value(keys).unwrap())), keys);
+            let saved = serde_json::from_value::<ActivationKeys>(to_value(keys).unwrap());
+            assert_eq!(saved.unwrap(), keys);
         }
     }
 }

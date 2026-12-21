@@ -14,9 +14,15 @@ use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::async_runtime::JoinHandle;
-use tokio::sync::oneshot;
+use tokio::sync::watch;
+
+/// From this many times on, a repeated chord gets an ID to halt it with, as loops do.
+const HALTABLE_REPEATS: u32 = 100;
+
+const HANDLER_NOT_LOADED: &str = "This chord's handler didn't load. The log says why.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct ChordIdentity {
@@ -65,7 +71,7 @@ impl ChordSequence {
         raw_event: ChordInputEvent,
         triggers: &[ChordEventTrigger],
         keyboard_event: Option<&ChordKeyboardEvent>,
-        mut matching: impl FnMut(&ChordInputEvent) -> Vec<(ChordPackage, ChordReference)>,
+        mut matching: impl FnMut(&ChordInputEvent) -> Vec<(Arc<ChordPackage>, ChordReference)>,
     ) -> Result<ChordSequenceDispatch> {
         if is_meta_input(&raw_event.input) {
             if !triggers.contains(&ChordEventTrigger::Input) {
@@ -173,10 +179,13 @@ impl ChordSequence {
                 config,
             } => (steps, repeat, config),
         };
-        // Plain finite repeats keep running inside one task. Loops, configured delays or
-        // intervals, and multi-step sequences run as a background plan that can be halted.
-        let is_plan =
+        // Short plain repeats run inside one task. Loops, configured delays or intervals, and
+        // multi-step sequences run as a background plan that can be halted. A long repeat can
+        // be halted too, but like a short one it finishes before later chords in its lane.
+        let runs_in_background =
             steps.len() > 1 || repeat == ChordRepeat::Loop || config != ChordRunConfig::default();
+        let is_plan = runs_in_background
+            || matches!(repeat, ChordRepeat::Times(count) if count >= HALTABLE_REPEATS);
         let (last, earlier) = steps.split_last().expect("parsed runs are never empty");
         // A quote matches no chord, so typing one also ends any lifecycle scopes.
         let mut resolve = |step: &ChordStep| match step {
@@ -266,7 +275,9 @@ impl ChordSequence {
                 // typed step's input task must not run on its own either.
                 dispatch.tasks.pop();
                 dispatch.input_event = None;
-                dispatch.error = Some(no_chord_found(steps.len(), &event.input));
+                dispatch.error = resolved
+                    .error
+                    .or_else(|| Some(no_chord_found(steps.len(), &event.input)));
                 return Ok(dispatch);
             }
             plan_steps.extend(resolved.tasks.pop());
@@ -288,8 +299,13 @@ impl ChordSequence {
             steps: plan_steps,
             repeat,
             delay: config.delay.unwrap_or_default(),
-            intervals: config.intervals,
+            intervals: if runs_in_background {
+                config.intervals
+            } else {
+                vec![Duration::ZERO]
+            },
             scopes,
+            runs_in_background,
         });
         dispatch.input_event = Some(raw_event);
         Ok(dispatch)
@@ -298,7 +314,7 @@ impl ChordSequence {
     /// The chord whose input action would run, else any chord with the same keys.
     fn describe(
         event: &ChordInputEvent,
-        contexts: &[(ChordPackage, ChordReference)],
+        contexts: &[(Arc<ChordPackage>, ChordReference)],
     ) -> Option<String> {
         contexts
             .iter()
@@ -351,7 +367,7 @@ impl ChordSequence {
     pub fn dispatch(
         &mut self,
         event: &ChordInputEvent,
-        contexts: &[(ChordPackage, ChordReference)],
+        contexts: &[(Arc<ChordPackage>, ChordReference)],
         triggers: &[ChordEventTrigger],
         keyboard_event: Option<&ChordKeyboardEvent>,
         num_times: u32,
@@ -423,6 +439,8 @@ impl ChordSequence {
                             dispatch.input_event = Some(event.clone());
                             dispatch.description = Some(reference.chord.description(&event.input));
                             dispatch.tasks.push(task);
+                        } else if matches!(action, ChordAction::Emit(_)) {
+                            dispatch.error = Some(HANDLER_NOT_LOADED.into());
                         }
                         // Ordinary chord completion retains the existing first-match priority.
                         break;
@@ -552,23 +570,74 @@ fn type_task(
     }
 }
 
-/// Reserve callback order on the keyboard thread, before spawning any async work.
+/// What has to happen in the order it was typed. Work in different lanes never waits for each
+/// other, so a slow handler or command holds up only its own package.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) enum TaskLane {
+    /// Simulated keys, which every package shares.
+    Keys,
+    /// A package's handlers and shell commands.
+    Package(String),
+}
+
+impl TaskLane {
+    pub fn of(task: &ChordActionTask) -> Self {
+        match task.action {
+            ChordTaskAction::Shortcut(_) | ChordTaskAction::Type(_) => Self::Keys,
+            ChordTaskAction::Handler(_) | ChordTaskAction::Shell(_) => {
+                Self::Package(task.package_name.clone())
+            }
+        }
+    }
+}
+
+/// Reserves the order of runs on the keyboard thread, before any async work is spawned.
 #[derive(Default)]
 pub(super) struct ChordTaskQueue {
-    tail: Mutex<Option<oneshot::Receiver<()>>>,
+    /// Per lane, the end of the last run in it. Nothing is ever sent: a run ends by dropping
+    /// its sender, also when it panics.
+    tails: Mutex<HashMap<TaskLane, watch::Receiver<()>>>,
 }
 
 impl ChordTaskQueue {
-    pub fn enqueue(&self, job: impl Future<Output = ()> + Send + 'static) -> JoinHandle<()> {
-        let (completed, next) = oneshot::channel();
-        let previous = self.tail.lock().replace(next);
+    /// Runs `job` once every earlier run in `lanes` has ended.
+    pub fn enqueue(
+        &self,
+        lanes: HashSet<TaskLane>,
+        job: impl Future<Output = ()> + Send + 'static,
+    ) -> JoinHandle<()> {
+        let (running, ended) = watch::channel(());
+        let previous: Vec<_> = {
+            let mut tails = self.tails.lock();
+            lanes
+                .into_iter()
+                .filter_map(|lane| tails.insert(lane, ended.clone()))
+                .collect()
+        };
         tauri::async_runtime::spawn(async move {
-            if let Some(previous) = previous {
-                let _ = previous.await;
-            }
+            Self::wait_for(previous).await;
             job.await;
-            let _ = completed.send(());
+            drop(running);
         })
+    }
+
+    /// Runs `job` once everything queued so far has ended, without holding up later runs.
+    pub fn after_queued(&self, job: impl Future<Output = ()> + Send + 'static) {
+        let queued: Vec<_> = {
+            let mut tails = self.tails.lock();
+            tails.retain(|_, tail| tail.has_changed().is_ok());
+            tails.values().cloned().collect()
+        };
+        tauri::async_runtime::spawn(async move {
+            Self::wait_for(queued).await;
+            job.await;
+        });
+    }
+
+    async fn wait_for(runs: Vec<watch::Receiver<()>>) {
+        for mut run in runs {
+            while run.changed().await.is_ok() {}
+        }
     }
 }
 
@@ -580,7 +649,7 @@ mod tests {
         ParsedChordsFile,
     };
     use keycode::KeyMappingCode;
-    use std::sync::Arc;
+    use tokio::sync::oneshot;
 
     fn fixture(source: &str) -> ChordPackage {
         let parsed: ParsedChordsFile = source.parse().unwrap();
@@ -606,7 +675,7 @@ mod tests {
             version: None,
             display_name: None,
             js_package: None,
-            raw_chords_files: HashMap::new(),
+            chords_files: vec![],
             compiled_chords_files: HashMap::from([(path, file)]),
             global_chords: vec![],
         }
@@ -645,11 +714,11 @@ mod tests {
     fn contexts(
         package: &ChordPackage,
         event: &ChordInputEvent,
-    ) -> Vec<(ChordPackage, ChordReference)> {
+    ) -> Vec<(Arc<ChordPackage>, ChordReference)> {
         package
             .matching_app_chords(event)
             .into_iter()
-            .map(|r| (package.clone(), r))
+            .map(|r| (Arc::new(package.clone()), r))
             .collect()
     }
 
@@ -675,7 +744,7 @@ mod tests {
             .dispatch_command(event(input), &[ChordEventTrigger::Input], None, |e| {
                 core.matching_global_chords(e)
                     .into_iter()
-                    .map(|r| (core.clone(), r))
+                    .map(|r| (Arc::new(core.clone()), r))
                     .collect()
             })
             .unwrap();
@@ -774,7 +843,7 @@ name = "Instagram"
             .dispatch_command(event("0h12"), &[ChordEventTrigger::Input], None, |e| {
                 core.matching_global_chords(e)
                     .into_iter()
-                    .map(|r| (core.clone(), r))
+                    .map(|r| (Arc::new(core.clone()), r))
                     .collect()
             })
             .unwrap();
@@ -1248,7 +1317,7 @@ name = "fixture"
             .dispatch_command(event("0unknown"), &[ChordEventTrigger::Input], None, |e| {
                 core.matching_global_chords(e)
                     .into_iter()
-                    .map(|r| (core.clone(), r))
+                    .map(|r| (Arc::new(core.clone()), r))
                     .collect()
             })
             .unwrap();
@@ -1436,7 +1505,7 @@ name = "fixture"
                     matches.extend(
                         core.matching_global_chords(e)
                             .into_iter()
-                            .map(|r| (core.clone(), r)),
+                            .map(|r| (Arc::new(core.clone()), r)),
                     );
                     matches
                 })
@@ -1452,7 +1521,7 @@ name = "fixture"
             |e| {
                 core.matching_global_chords(e)
                     .into_iter()
-                    .map(|r| (core.clone(), r))
+                    .map(|r| (Arc::new(core.clone()), r))
                     .collect()
             },
         );
@@ -1543,7 +1612,7 @@ name = "fixture"
                 .dispatch_command(input, &[ChordEventTrigger::Input], None, |e| {
                     core.matching_global_chords(e)
                         .into_iter()
-                        .map(|r| (core.clone(), r))
+                        .map(|r| (Arc::new(core.clone()), r))
                         .collect()
                 })
                 .unwrap();
@@ -1577,7 +1646,7 @@ name = "fixture"
                 .dispatch_command(event(input), &[ChordEventTrigger::Input], None, |e| {
                     core.matching_global_chords(e)
                         .into_iter()
-                        .map(|r| (core.clone(), r))
+                        .map(|r| (Arc::new(core.clone()), r))
                         .collect()
                 })
                 .unwrap();
@@ -1606,28 +1675,80 @@ name = "fixture"
         );
     }
 
+    fn queued(package: &str, action: ChordTaskAction) -> ChordActionTask {
+        ChordActionTask {
+            package_name: package.into(),
+            action,
+            ..type_task(ChordInputEvent::default(), "", &[], 1)
+        }
+    }
+
+    fn shell(package: &str) -> ChordActionTask {
+        let command = "true".into();
+        queued(
+            package,
+            ChordTaskAction::Shell(crate::models::ShellChordAction { command }),
+        )
+    }
+
     #[tokio::test]
-    async fn async_callbacks_cannot_overtake_init_or_earlier_events() {
+    async fn runs_keep_their_order_within_a_lane_and_never_wait_for_another() {
         let queue = ChordTaskQueue::default();
         let calls = Arc::new(Mutex::new(Vec::new()));
-        let (started, ready) = oneshot::channel();
-        let (release, gate) = oneshot::channel();
-        let first_calls = calls.clone();
-        let first = queue.enqueue(async move {
-            first_calls.lock().push("init-start");
-            started.send(()).unwrap();
-            gate.await.unwrap();
-            first_calls.lock().push("init-end");
+        let call = |name: &'static str| {
+            let calls = calls.clone();
+            async move { calls.lock().push(name) }
+        };
+        let lanes = |tasks: &[ChordActionTask]| tasks.iter().map(TaskLane::of).collect();
+        let keys = type_task(ChordInputEvent::default(), "a", &[], 1);
+        let (release, gate) = oneshot::channel::<()>();
+        let (slow, next) = (call("slow"), call("next"));
+        let first = queue.enqueue(lanes(&[shell("slow")]), async move {
+            let _ = gate.await;
+            slow.await;
         });
-        let second_calls = calls.clone();
-        let second = queue.enqueue(async move {
-            second_calls.lock().push("keydown");
-        });
-        ready.await.unwrap();
-        assert_eq!(*calls.lock(), ["init-start"]);
+        let second = queue.enqueue(lanes(&[shell("slow")]), next);
+        // A run in two lanes waits for both.
+        let both = queue.enqueue(lanes(&[shell("slow"), shell("other")]), call("both"));
+        queue.after_queued(call("released"));
+
+        // Keys and other packages run right away.
+        queue.enqueue(lanes(&[keys]), call("keys")).await.unwrap();
+        queue
+            .enqueue(lanes(&[shell("third")]), call("third"))
+            .await
+            .unwrap();
+        assert_eq!(*calls.lock(), ["keys", "third"]);
+
         release.send(()).unwrap();
-        first.await.unwrap();
-        second.await.unwrap();
-        assert_eq!(*calls.lock(), ["init-start", "init-end", "keydown"]);
+        for run in [first, second, both] {
+            run.await.unwrap();
+        }
+        queue
+            .enqueue(lanes(&[shell("other")]), async {})
+            .await
+            .unwrap();
+        assert_eq!(calls.lock()[2..5], ["slow", "next", "both"]);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while calls.lock().len() < 6 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(calls.lock()[5], "released");
+    }
+
+    #[tokio::test]
+    async fn a_run_that_panics_does_not_block_its_lane() {
+        let queue = ChordTaskQueue::default();
+        let lane = || HashSet::from([TaskLane::Keys]);
+        let failed = queue.enqueue(lane(), async { panic!("expected by this test") });
+        assert!(failed.await.is_err());
+        let next = queue.enqueue(lane(), async {});
+        tokio::time::timeout(Duration::from_secs(5), next)
+            .await
+            .unwrap()
+            .unwrap();
     }
 }

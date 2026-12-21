@@ -1,10 +1,10 @@
-use anyhow::Result;
+use crate::json_store::{JsonStore, JsonStoreExt};
+use anyhow::{Context, Result};
 use nject::injectable;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::{AppHandle, Wry};
-use tauri_plugin_store::{Store, StoreExt};
+use tauri::AppHandle;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct GlobalHotkeyStoreEntry {
@@ -28,60 +28,42 @@ pub struct GlobalShortcutMappingInfo {
 }
 
 impl GlobalHotkeyStore {
-    pub fn store(&self) -> Result<Arc<Store<Wry>>> {
-        let store = self.handle.store("global-hotkeys.json")?;
-        Ok(store)
+    fn store(&self) -> Result<Arc<JsonStore>> {
+        self.handle.json_store("global-hotkeys.json")
     }
 
     pub fn entries(&self) -> Result<HashMap<String, GlobalHotkeyStoreEntry>> {
-        // We clone it to avoid deadlocks (since .entries() calls a lock)
         Ok(self
             .store()?
-            .entries()
+            .values()
             .into_iter()
-            .filter_map(|(k, v)| {
-                serde_json::from_value::<GlobalHotkeyStoreEntry>(v.clone())
-                    .ok()
-                    .map(|entry| (k.to_string(), entry))
-            })
+            .filter_map(|(shortcut, entry)| Some((shortcut, serde_json::from_value(entry).ok()?)))
             .collect())
     }
 
     pub fn entry(&self, shortcut: &str) -> Result<Option<GlobalHotkeyStoreEntry>> {
-        Ok(self.entries()?.get(shortcut).cloned())
-    }
-
-    fn save(&self) -> Result<()> {
-        self.store()?.save()?;
-        Ok(())
+        Ok(self.store()?.read(shortcut))
     }
 
     pub fn set(&self, shortcut: &str, entry: GlobalHotkeyStoreEntry) -> Result<()> {
-        let value = serde_json::to_value(entry)?;
-        self.store()?.set(shortcut, value);
-        self.save()?;
-        Ok(())
+        self.store()?.set(shortcut, entry)
     }
 
     pub fn remove(&self, shortcut: &str) -> Result<()> {
-        self.store()?.delete(shortcut);
-        self.save()?;
-        Ok(())
+        self.store()?.remove(shortcut)
     }
 
     pub fn update_shortcut(&self, old_shortcut: &str, new_shortcut: &str) -> Result<()> {
-        let Some(entry) = self.entry(old_shortcut)? else {
-            anyhow::bail!("global shortcut mapping not found");
-        };
-
-        if old_shortcut != new_shortcut && self.entry(new_shortcut)?.is_some() {
-            anyhow::bail!("shortcut is already assigned");
-        }
-
-        self.store()?.delete(old_shortcut);
-        let value = serde_json::to_value(entry)?;
-        self.store()?.set(new_shortcut, value);
-        self.save()?;
-        Ok(())
+        self.store()?.update(|entries| {
+            let entry = entries
+                .remove(old_shortcut)
+                .context("global shortcut mapping not found")?;
+            anyhow::ensure!(
+                !entries.contains_key(new_shortcut),
+                "shortcut is already assigned"
+            );
+            entries.insert(new_shortcut.to_owned(), entry);
+            Ok(())
+        })
     }
 }

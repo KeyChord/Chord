@@ -64,14 +64,14 @@ the file so the controls remain available without external package sources.
 
 `0` followed by decimal digits sets a chord's repeat count: `02ab` executes `ab` twice
 and `012ab` twelve times. Without a count the chord executes once; the count `01` starts
-an indefinite loop. Chords that start with 1–9 are ordinary chords that work in every
+an indefinite loop. A count of 100 or more gets a halt ID, as a loop does. Chords that start with 1–9 are ordinary chords that work in every
 app, like chords that start with a symbol, so packages and users can bind them.
 For example, `01ab` keeps executing `ab` after the keys are released, chord mode ends,
 or another chord runs. Each loop receives a distinct ID displayed in the Hint Panel
 alongside its `0h<ID>` command. Halting a loop stops further iterations. An in-flight
 JavaScript callback finishes before its values are released, preserving other handlers
 in the same package worker. Shell commands are cancelled and simulated shortcut keys
-are released. A failed iteration ends its loop; configuration reload and quitting stop
+are released. A chord that is waiting for its turn, behind an earlier one, is dropped. A failed iteration ends its loop; configuration reload and quitting stop
 all loops. IDs are not reused during an app session.
 
 Repeat counts apply to completed input actions; init and keyboard callbacks still run
@@ -146,6 +146,23 @@ special keys and macro references; bare or unknown escapes cannot define chords 
 help hints. Inside parenthesized regex sections, backslash keeps its regex meaning
 (for example, `(\d+)`). Use literal TOML strings (single quotes) to preserve
 backslashes. Backspace continues to edit the chord buffer.
+
+### What runs at the same time
+
+A chord starts as soon as its keys are in, unless it needs something an earlier chord is
+still using:
+
+- Handlers of one package run one at a time, in the order their chords were entered.
+  Handlers of different packages don't wait for each other.
+- Simulated shortcuts and typed text share one queue, whichever package they come from, so
+  that keystrokes never mix.
+- A shell command that no other chord has to follow waits for nothing.
+
+A shell command ends when the command itself does. A program it leaves running in the
+background (`some-app &`) keeps running after the chord, and what it prints from then on is
+dropped. On Windows the chord waits until that program closes its output, for at most five
+minutes. A command that exits with a code other than 0 fails the chord, and its error output
+is shown and logged.
 
 ### Macros and temporary buffers
 
@@ -540,90 +557,46 @@ once.
 
 # Native code
 
-Every chord handler is a JavaScript module, and Chord runs it on an embedded [Bun](https://bun.sh) runtime via the [`rbun`](https://github.com/KeyChord/rbun) crate. Native Swift is exposed as a Node-API add-on built with [NodeSwift](https://github.com/kabiroberai/node-swift):
+Every chord handler is a JavaScript module, and Chord runs it on an embedded [Bun](https://bun.sh) runtime via the [`rbun`](https://github.com/KeyChord/rbun) crate. A handler reaches native Swift through a Node-API add-on. Chord's own packages declare theirs with [Rex](https://github.com/ImproveLabs/Rex): a Rust crate lists the functions, and Rex generates the Swift protocol to implement and the TypeScript to call it with.
 
-`Sources/KeychordChordsMenuNativeMenu/menu.swift` → `target/<triple>/menu/menu.node`
-
-`@keychord/config` builds the dynamic library products in the package's root `Package.swift` and resolves normal `.node` imports in handlers. Its plugin packages each addon under `js/native/<triple>/<name>/`, with NodeSwift's dynamic `libNodeAPI.dylib` beside it. Keeping that runtime dynamic lets Chord safely load add-ons from several packages in one process; the package does not need an npm dependency on NodeSwift at runtime.
+[`@keychord/config`](https://github.com/KeyChord/config#native-add-ons) builds these add-ons as part of `vp pack`, and its readme is the guide to writing one: the package layout, the manifests, a complete example and the build options. This section covers what Chord does with the result.
 
 > **Trust:** native code runs inside Chord with your full user permissions. Only enable packages from sources you trust.
 
 ## Package layout
 
-```text
-my-package/
-├── chords/macos.toml
-├── src/
-│   ├── js/menu.ts                 # imports ./menu.node
-│   └── types/native.d.ts          # declares the addon's TypeScript API
-├── Package.swift                 # Swift products and dependencies
-├── Sources/KeychordChordsMenuNativeMenu/
-│   ├── menu.swift                 # entry point: exports #NodeModule
-│   └── helpers.swift
-├── js/
-│   ├── menu.js                    # generated JavaScript bundle
-│   └── native/aarch64-apple-darwin/menu/
-│       ├── menu-<hash>.node       # packaged addon
-│       └── libNodeAPI.dylib
-└── target/                        # platform-specific output — commit/publish it like js/
-    └── aarch64-apple-darwin/
-        └── menu/
-            ├── menu.node          # Node-API add-on
-            └── libNodeAPI.dylib   # shared NodeSwift runtime, found through @loader_path
-```
+| Folder | Holds | In the repository |
+| --- | --- | --- |
+| `chords/` | Chord configuration | yes |
+| `src/js/` | Handler sources, and `generated/` with each add-on's typed loader | yes |
+| `rex/` | The Rust crate that declares the add-on | yes |
+| `Sources/`, `Package.swift` | The Swift that implements it | yes |
+| `js/` | Built handlers, with each add-on under `js/native/<triple>/<name>/` | yes: Chord loads this |
+| `target/<triple>/<name>/` | The add-on as built, with the libraries it needs beside it | yes |
+| `node_modules/.cache/chord/native/` | Build state | no |
 
-`src/` and `Sources/` are authored source, `chords/` is Chord configuration, and `js/` holds the generated bundles and their native assets. `target/<triple>/` holds native build products. Native build state lives in `node_modules/.cache/chord/native/`, covered by the usual `node_modules/` ignore. Keep distributable `js/` and `target/` files tracked.
+Chord installs a package from its repository without building it, so commit `js/` and
+`target/` whenever their sources change.
 
-## Writing one
-
-Import `NodeAPI` and declare the add-on exports with `#NodeModule`. NodeSwift converts supported Swift values and thrown errors at the Node-API boundary, so no C ABI or manual pointer ownership is needed:
-
-```swift
-// Sources/KeychordExampleNativeBeep/beep.swift
-import AppKit
-import NodeAPI
-
-enum BeepError: Error {
-    case invalidCount
-}
-
-#NodeModule(exports: [
-    "beep": try NodeFunction { (times: Int) throws in
-        guard times > 0 else { throw BeepError.invalidCount }
-        for _ in 0..<times { NSSound.beep() }
-        return try NodeUndefined()
-    },
-])
-```
-
-The handler imports the addon normally. `config()` supplies the native-addon plugin automatically, so the handler needs no build alias or runtime path resolver:
+A handler calls the add-on through its generated loader, which opens it on first use:
 
 ```ts
-// src/js/beep.ts
-import addon from "./beep.node";
+import { loadMenu } from "./generated/menu.ts";
 
-export default function build(times = 1) {
-  return function beep() {
-    addon.beep(times);
-  };
+export default function build() {
+  return (action: string) => loadMenu().runMenuAction(null, action, "");
 }
 ```
 
-Declare the imported API in `src/types/native.d.ts`:
+## How Chord runs it
 
-```ts
-declare module "*/beep.node" {
-  const addon: { beep(times: number): void };
-  export default addon;
-}
-```
-
-- The plugin packages each configured target triple and selects the matching platform and architecture at runtime. Static imports load the addon with the handler module; a `require("./beep.node")` inside a function keeps loading lazy. Generated native asset URLs are relative to the emitted JavaScript, including after vendoring.
+- The add-on for the Mac's architecture is found relative to the handler's own file, including after vendoring.
 - Existing handlers may still use `import.meta.chord.resolveNative("beep")`, which resolves `target/<Chord's triple>/beep/beep.node`. `import.meta.chord.resolvePackageFile("any/relative/path")` resolves arbitrary package files. Both remain bound to the calling module's logical package.
-- Each installed package runs in its own supervised process with a persistent embedded Bun VM. Imports, handler factories, lifecycle callbacks, timers, and native add-ons all stay in that process. On macOS the worker services AppKit events and Swift's `@MainActor`; keep NodeAPI values on `@NodeActor` and pass Swift values to the main actor. Return or await native Promises so Chord waits for completion and reports errors.
-- JavaScript and Swift exceptions are reported as handler errors. A native abort, bad pointer, or `process.exit()` terminates only the package worker. Its supervisor automatically starts a fresh VM and restores the registered handler factories in their original order. Existing handler IDs remain usable, other packages keep running, and the interrupted action is never replayed. Repeated crashes or startup failures use exponential backoff from 250 ms to 30 seconds, resetting after a healthy minute. Setup and health checks have a 15-second deadline; actions and lifecycle callbacks have a five-minute deadline for interactive UI.
+- Each package runs in its own process with a persistent embedded Bun VM. Imports, handler factories, lifecycle callbacks, timers, and native add-ons all stay in that process. It starts when one of its chords is first within reach, and may exit while the package is unused. On macOS it services AppKit events and Swift's `@MainActor`. Return or await Promises, so that Chord waits for completion and reports errors.
+- JavaScript and Swift exceptions are reported as handler errors. A factory that throws costs only its own handler: the log says why, the chords that use it say that their handler didn't load, and the package's other chords keep working.
+- A native abort, bad pointer, or `process.exit()` ends only that package's process. Chord starts a new one at once and restores the handlers in their original order. Other packages keep running, and the interrupted action is never replayed. If it keeps failing, each further start waits longer, up to 30 seconds, until it has been healthy for a minute. Setup and health checks have a 15-second deadline; actions and lifecycle callbacks have five minutes, for interactive UI.
 - Recovery resets the package's JavaScript globals, sequence return values, timers, and native state. Factories run again to rebuild handlers and lifecycle subscriptions; keep factories suitable for reinitialization. Unloading/reloading configuration and quitting stop the supervisor and prevent it from respawning workers.
-- Reloading configuration replaces package workers, so rebuilt JavaScript, transitive imports, and native add-ons are loaded into fresh VMs. Return-value assignments preserve JavaScript object identity inside the package's VM between events in the same matching interval.
+- Reloading configuration starts a new process for each package, so rebuilt JavaScript, transitive imports, and native add-ons are loaded afresh. The old processes serve chords until the new ones are ready. Return-value assignments preserve JavaScript object identity inside the package's VM between events in the same matching interval.
 - Workers retain the user's filesystem and process access; this is crash isolation, not a permissions sandbox.
 - Package stdout and stderr inherit Chord's log streams.
 
@@ -644,27 +617,15 @@ The old `kind = "native"` declaration is rejected with a pointer to this section
 
 ## Using native handlers from other packages
 
-Vendor the dependency with `config({ vendor: ["@keychord/chords-menu"] })` and import its JavaScript normally. Its copied `js/` tree includes the packaged native addons and runtime libraries, so relative native asset URLs continue to work. Vendoring also preserves the `target/` tree for existing handlers using runtime path resolvers. Add-ons are consumed through their JavaScript API, not by importing their generated Swift modules.
+Vendor the dependency with `config({ vendor: ["@keychord/chords-menu"] })` and import its JavaScript normally. Its copied `js/` tree includes the built add-ons and the libraries beside them, so they are still found. Use an add-on through its package's JavaScript, not by linking its Swift modules.
 
 For compatibility with installed packages, the `chord` module still exports `resolveNativeModulePath(import.meta, relpath)` and `resolvePackageFile(import.meta, path)`. These delegate to the same per-module resolvers. New native handlers built with `@keychord/config` can use `.node` imports directly.
 
 ## Building
 
-Packages built with `@keychord/config` compile the package's `Package.swift` automatically as part of `vp pack` (and rebuild on change in `vp pack --watch`). To build every distributable folder at once—`js/` and `target/<triple>/`—run `vpr compile` (`--triple <triple>` to cross-build, `--skip-js`/`--skip-native` for one half, `vpr -r compile` for the whole workspace). Building needs a Swift toolchain from Xcode or the Command Line Tools. Build options go in `vite.config.ts`; Swift frameworks, compiler flags, and linker settings belong in `Package.swift`:
+`vp pack` builds the handlers and add-ons, and `vp pack --watch` rebuilds them on change. `vpr compile` also takes `--triple`, `--skip-js` and `--skip-native`. See [Compiling a package](https://github.com/KeyChord/config#compiling-a-package).
 
-```ts
-import { config } from "@keychord/config";
-
-export default config({
-  native: {
-    triples: ["aarch64-apple-darwin", "x86_64-apple-darwin"], // default: host triple
-  },
-});
-```
-
-`@keychord/config` builds the package's root `Package.swift` directly. SwiftPM build products and staging files live in each package's `node_modules/.cache/chord/native/`, grouped by target triple and add-on; distributable files are copied to `target/`. `@keychord/config` currently supports Apple triples.
-
-Any other build system works too: Chord imports the package's JavaScript from disk, and its loader must resolve a Node-API addon compatible with Bun plus any dynamic dependencies. For the standard NodeSwift build, `libNodeAPI.dylib` sits beside the addon and is found through `@loader_path`.
+Any other build system works too: Chord imports the package's JavaScript from disk, and that JavaScript only has to load a Node-API add-on that works in Bun, with any dynamic libraries it needs.
 
 ## Testing without the app
 
@@ -678,8 +639,8 @@ Package tests run under `bun test` with the `chord` module mocked by [`@keychord
 
 ## Troubleshooting
 
-- Native loading failures name the missing file or Node-API registration problem; run `vp pack` and check that the packaged addon and `libNodeAPI.dylib` under `js/native/<your triple>/` are included and that the `#NodeModule` export names match the TypeScript binding.
-- Node-API add-ons run in Chord's embedded Bun runtime; check that the add-on targets Bun's supported Node-API surface.
+- Native loading failures name the missing file or Node-API registration problem. Run `vp pack`, then check that the add-on and the libraries beside it are in `js/native/<your triple>/`.
+- Node-API add-ons run in Chord's embedded Bun runtime; check that the add-on uses only what Bun supports.
 - Accessibility calls inherit Chord's Accessibility permission—grant it to Chord.
 - A native crash reports failure for the interrupted action; the worker restarts automatically for later actions. Run the handler from the CLI while developing to inspect its diagnostics.
 
@@ -687,7 +648,7 @@ Package tests run under `bun test` with the `chord` module mocked by [`@keychord
 
 ### Why Bun rather than a lighter runtime?
 
-Bun brings JavaScriptCore's JIT and Node/Bun APIs, including the Node-API loader used by NodeSwift add-ons. Bun has no official embedding API, so Chord embeds a lightly patched Bun runtime through the [`rbun`](https://github.com/KeyChord/rbun) crate and exposes the custom `chord` module to scripts.
+Bun brings JavaScriptCore's JIT and Node/Bun APIs, including the Node-API loader that native add-ons need. Bun has no official embedding API, so Chord embeds a lightly patched Bun runtime through the [`rbun`](https://github.com/KeyChord/rbun) crate and exposes the custom `chord` module to scripts.
 
 ### Compact help ranges
 

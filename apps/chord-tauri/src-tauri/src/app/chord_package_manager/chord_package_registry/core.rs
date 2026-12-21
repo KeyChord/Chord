@@ -41,7 +41,7 @@ fn core_bindings(store: &PackageStore) -> Result<(PathBuf, String)> {
     std::fs::create_dir_all(file.parent().context("Core file has no parent")?)?;
     let manifest = root.join("package.json");
     if std::fs::read_to_string(&manifest).ok().as_deref() != Some(BUNDLED_MANIFEST) {
-        std::fs::write(manifest, BUNDLED_MANIFEST)?;
+        crate::json_store::replace_file(&manifest, BUNDLED_MANIFEST.as_bytes())?;
     }
     let mut linked = false;
     #[cfg(all(debug_assertions, unix))]
@@ -53,12 +53,7 @@ fn core_bindings(store: &PackageStore) -> Result<(PathBuf, String)> {
         }
     }
     if !linked && std::fs::read_to_string(&file).ok().as_deref() != Some(BUNDLED_BINDINGS) {
-        let temporary = file.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-        std::fs::write(&temporary, BUNDLED_BINDINGS)?;
-        if let Err(error) = std::fs::rename(&temporary, &file) {
-            let _ = std::fs::remove_file(&temporary);
-            return Err(error.into());
-        }
+        crate::json_store::replace_file(&file, BUNDLED_BINDINGS.as_bytes())?;
     }
     let mut package = store.import_package(&root)?;
     let contents = package
@@ -115,7 +110,7 @@ fn compile_core_contents(contents: &str) -> Result<ChordPackage> {
         display_name: bundled_display_name(),
         js_package: None,
         global_chords,
-        raw_chords_files: HashMap::from([(path.clone(), toml::from_str(contents)?)]),
+        chords_files: vec![path.clone()],
         compiled_chords_files: HashMap::from([(path, file)]),
     };
     meta_configuration(&package)?;
@@ -230,7 +225,9 @@ pub(in crate::app::chord_package_manager) fn meta_configuration(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{ChordAction, ChordLayout, Key, MetaChordCommand, ParsedChordsFile};
+    use crate::models::{
+        ChordAction, ChordLayout, Key, MetaChordCommand, ParsedChordsFile, TypedKeys,
+    };
 
     #[test]
     fn bootstrap_and_protected_core_read_from_the_package_store() {
@@ -287,7 +284,7 @@ mod tests {
             let chord = file
                 .chords
                 .iter()
-                .find(|chord| chord.trigger.matches_in_namespace(&keys, true))
+                .find(|chord| chord.trigger.matches_typed(&TypedKeys::new(&keys), true))
                 .unwrap();
             let ChordAction::Builtin(action) = &chord.actions[0] else {
                 panic!()
@@ -300,7 +297,7 @@ mod tests {
                 !file
                     .chords
                     .iter()
-                    .any(|chord| chord.trigger.matches_in_namespace(&keys, true))
+                    .any(|chord| chord.trigger.matches_typed(&TypedKeys::new(&keys), true))
             );
         }
     }

@@ -18,7 +18,6 @@
 		"core:window:allow-start-dragging",
 		"core:window:allow-toggle-maximize",
 		"core:window:allow-unminimize",
-		"fs:read-dirs",
-		"store:default"
+		"fs:read-dirs"
 	]
 }

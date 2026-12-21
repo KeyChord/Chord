@@ -49,7 +49,7 @@ taurpc-macros = { path = "./crates/taurpc_macros" }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2.8"
 tauri-plugin-fs = "2.7.0"
-serde = { version = "1", features = [ "derive" ] }
+serde = { version = "1", features = [ "derive", "rc" ] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 shlex = "2"
 base64 = "0.23"
@@ -70,7 +70,6 @@ clap = { version = "4.6", features = [ "derive" ] }
 keycode = "1"
 walkdir = "2.5.0"
 gix = { version = "0.89.0", features = [ "blocking-http-transport-reqwest-rust-tls" ] }
-tauri-plugin-store = "2"
 jsonc-parser = "0.34.0"
 typeshare = "1"
 specta = { version = "=2.0.0-rc.25", features = [ "derive" ] }

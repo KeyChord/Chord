@@ -2,6 +2,7 @@ use super::super::PackageStore;
 use super::{MovedRepo, RELEASE_BRANCHES, UpdateCandidate};
 use crate::app::AppHandleExt;
 use crate::app::state::AppSingleton;
+use crate::json_store::{JsonStore, JsonStoreExt, JsonValues};
 use crate::git::{
     GitHubRepoRef, materialize_repo_at_revision, materialize_repo_head, repo_head_sha,
 };
@@ -10,14 +11,13 @@ use crate::state::{
 };
 use anyhow::{Context, Result};
 use nject::injectable;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use tauri::{AppHandle, Manager, Wry};
-use tauri_plugin_store::{Store, StoreExt};
+use tauri::{AppHandle, Manager};
 
 /// TODO: This should not be a generic "git repos store", but instead should be tailored to the
 /// specific use cases of the Git package registry
@@ -25,6 +25,9 @@ use tauri_plugin_store::{Store, StoreExt};
 pub struct GitReposStore {
     observable: GitReposObservable,
     handle: AppHandle,
+    /// Held while the installed packages change, from reading them to publishing the result.
+    #[inject(parking_lot::Mutex::new(()))]
+    commits: parking_lot::Mutex<()>,
     /// Whether an update check is running, so a second one waits for the next.
     #[inject(AtomicBool::new(false))]
     checking: AtomicBool,
@@ -40,10 +43,8 @@ const REMOTE_HEAD_TIMEOUT: Duration = Duration::from_secs(60);
 
 impl GitReposStore {
     pub(in super::super) fn init(&self) -> Result<()> {
-        let mut repos = load_repos(self.store()?.as_ref())?;
+        let mut repos = saved_repos(&self.store()?.values());
         let repos_root = self.github_repos_dir()?;
-
-        let mut changed = false;
         for repo in repos.values_mut() {
             let Ok(resolved_rev) = stored_checkout_revision(repo, &repos_root) else {
                 log::warn!(
@@ -52,80 +53,68 @@ impl GitReposStore {
                 );
                 continue;
             };
-            match migrate_checkout(repo, &repos_root, &resolved_rev) {
-                Ok(migrated) => changed |= migrated,
-                Err(error) => {
-                    log::error!(
-                        "Cannot migrate {} into ~/.chord/packages: {error:#}",
-                        repo.slug
-                    );
-                    continue;
-                }
+            if let Err(error) = migrate_checkout(repo, &repos_root, &resolved_rev) {
+                log::error!(
+                    "Cannot migrate {} into ~/.chord/packages: {error:#}",
+                    repo.slug
+                );
             }
         }
+        self.commit(|installed| {
+            *installed = repos;
+            Ok(())
+        })
+    }
 
-        if changed {
-            rewrite_repos(self.store()?.as_ref(), &repos)?;
-        }
-
+    /// The one way installed packages change. `change` starts from the packages as they are now,
+    /// not from a copy read before a download, and nothing changes unless it can be saved.
+    fn commit<R>(
+        &self,
+        change: impl FnOnce(&mut HashMap<String, GitRepo>) -> Result<R>,
+    ) -> Result<R> {
+        let _commit = self.commits.lock();
+        let mut repos = self.observable.get_state()?.repos;
+        let result = change(&mut repos)?;
+        self.store()?.update(|values| write_repos(values, &repos))?;
         self.observable.set_state(|prev| prev.with_repos(repos))?;
-        Ok(())
+        Ok(result)
+    }
+
+    /// The installed repositories, by slug.
+    pub fn repos(&self) -> Result<HashMap<String, GitRepo>> {
+        Ok(self.observable.get_state()?.repos)
+    }
+
+    fn installed(&self, slug: &str) -> Result<GitRepo> {
+        self.repos()?
+            .remove(slug)
+            .with_context(|| format!("Repository {slug} has not been added yet"))
     }
 
     pub fn app_cache_dir(&self) -> Result<PathBuf> {
         Ok(self.handle.path().app_cache_dir()?)
     }
 
-    pub fn store(&self) -> Result<Arc<Store<Wry>>> {
-        Ok(self.handle.store("repos.json")?)
+    fn store(&self) -> Result<Arc<JsonStore>> {
+        self.handle.json_store("repos.json")
     }
 
     pub fn has_persisted_state(&self) -> Result<bool> {
-        let path = tauri_plugin_store::resolve_store_path(&self.handle, "repos.json")?;
-        Ok(path.exists())
-    }
-
-    fn save(&self) -> Result<()> {
-        self.store()?.save()?;
-        Ok(())
-    }
-
-    fn upsert(&self, repo: GitRepo) -> Result<()> {
-        let key = repo.slug.clone();
-        self.store()?.set(key.clone(), serde_json::to_value(&repo)?);
-        self.save()?;
-        self.observable.set_state(|prev| {
-            let mut repos = prev.repos.clone();
-            repos.insert(key, repo);
-            prev.with_repos(repos)
-        })?;
-        Ok(())
-    }
-
-    fn replace_all(&self, repos: HashMap<String, GitRepo>) -> Result<()> {
-        rewrite_repos(self.store()?.as_ref(), &repos)?;
-        self.observable.set_state(|prev| prev.with_repos(repos))?;
-        Ok(())
+        Ok(self.store()?.exists())
     }
 
     pub fn remove_repo(&self, slug: &str) -> Result<()> {
-        let id = slug.trim().to_string();
+        let id = slug.trim();
         anyhow::ensure!(!id.is_empty(), "Repository cannot be empty");
-        ensure_repo_removable(&id)?;
-
-        let state = self.observable.get_state()?;
-        let mut repos = state.repos.clone();
-        let removed_repo = repos
-            .remove(&id)
-            .with_context(|| format!("Repository {id} has not been added yet"))?;
-
-        self.store()?.delete(&id);
-        self.save()?;
-        self.observable.set_state(|prev| prev.with_repos(repos))?;
+        ensure_repo_removable(id)?;
+        let removed = self.commit(|repos| {
+            repos
+                .remove(id)
+                .with_context(|| format!("Repository {id} has not been added yet"))
+        })?;
         log::debug!(
-            "Removed active repository {}; retained immutable cache entry at {}",
-            id,
-            removed_repo.local_abspath.display()
+            "Removed active repository {id}; retained immutable cache entry at {}",
+            removed.local_abspath.display()
         );
         Ok(())
     }
@@ -138,18 +127,17 @@ impl GitReposStore {
         let repo_ref = GitHubRepoRef::parse(&repo_ref.slug())?;
         ensure_official_install(&repo_ref)?;
         if let Some(repo) = self
-            .observable
-            .get_state()?
-            .repos
-            .values()
+            .repos()?
+            .into_values()
             .find(|repo| repo.slug.eq_ignore_ascii_case(&repo_ref.slug()))
         {
             // Adding an already installed package is idempotent, including pinned versions.
-            return Ok(repo.clone());
+            return Ok(repo);
         }
         let repos_root = self.github_repos_dir()?;
         let repo = materialize_repo_head(&repo_ref, &repos_root)?;
-        self.upsert(repo.clone())?;
+        // Added meanwhile, from another window, say: that one stays.
+        let repo = self.commit(|repos| Ok(repos.entry(repo.slug.clone()).or_insert(repo).clone()))?;
         Ok(self.install_release(repo))
     }
 
@@ -161,12 +149,15 @@ impl GitReposStore {
                 |branches| super::release_revision(&branches, repo.pre_release).map(str::to_owned),
             );
         match release {
-            Ok(Some(rev)) if installed_revision(&repo).as_deref() != Some(rev.as_str()) => self
-                .move_to_revision(&repo.slug, &rev)
-                .unwrap_or_else(|error| {
-                    log::warn!("Couldn't install the release of {}: {error:#}", repo.slug);
-                    repo
-                }),
+            Ok(Some(rev)) if installed_revision(&repo).as_deref() != Some(rev.as_str()) => {
+                match self.move_to_revision(&repo, &rev) {
+                    Ok(moved) => moved.unwrap_or(repo),
+                    Err(error) => {
+                        log::warn!("Couldn't install the release of {}: {error:#}", repo.slug);
+                        repo
+                    }
+                }
+            }
             Ok(_) => repo,
             Err(error) => {
                 log::warn!("Couldn't look up the releases of {}: {error:#}", repo.slug);
@@ -178,139 +169,126 @@ impl GitReposStore {
     /// Moves a repository to its newest release, or, when it has no release branches, to the
     /// newest commit on its default branch.
     pub fn sync_repo(&self, repo_ref: GitHubRepoRef) -> Result<GitRepo> {
-        let repos_root = self.github_repos_dir()?;
-        let state = self.observable.get_state()?;
-        let current_repo = state
-            .repos
-            .get(&repo_ref.slug())
-            .with_context(|| format!("Repository {} has not been added yet", repo_ref.slug()))?
-            .clone();
+        let slug = repo_ref.slug();
+        let installed = self.installed(&slug)?;
         let branches = crate::git::remote_ref_shas(
-            &current_repo.local_abspath,
-            &current_repo.url,
+            &installed.local_abspath,
+            &installed.url,
             &RELEASE_BRANCHES,
         )?;
-        if let Some(rev) = super::release_revision(&branches, current_repo.pre_release) {
-            return self.move_to_revision(&current_repo.slug, rev);
-        }
-        anyhow::ensure!(
-            current_repo.pinned_rev.is_none(),
-            "Pinned repository {} cannot be synced to HEAD",
-            repo_ref.slug()
-        );
-
-        let mut repo = materialize_repo_head(&repo_ref, &repos_root)?;
-        repo.pre_release = current_repo.pre_release;
-        self.upsert(repo.clone())?;
-        Ok(repo)
+        let moved = if let Some(rev) = super::release_revision(&branches, installed.pre_release) {
+            self.move_to_revision(&installed, rev)?
+        } else {
+            anyhow::ensure!(
+                installed.pinned_rev.is_none(),
+                "Pinned repository {slug} cannot be synced to HEAD"
+            );
+            let mut repo = materialize_repo_head(&repo_ref, &self.github_repos_dir()?)?;
+            repo.pre_release = installed.pre_release;
+            self.commit(|repos| Ok(replace_unchanged(repos, &installed, repo)))?
+        };
+        moved.with_context(|| format!("{slug} changed while it was updating. Try again."))
     }
 
     /// Switches a repository between releases and pre-releases, and moves it to the newest one
     /// of those. Returns the repository and whether it moved.
     pub fn set_pre_release(&self, slug: &str, pre_release: bool) -> Result<(GitRepo, bool)> {
-        let mut repo = self
-            .observable
-            .get_state()?
-            .repos
-            .get(slug)
-            .with_context(|| format!("Repository {slug} has not been added yet"))?
-            .clone();
-        repo.pre_release = pre_release;
-        self.upsert(repo.clone())?;
+        let repo = self.commit(|repos| {
+            let repo = repos
+                .get_mut(slug)
+                .with_context(|| format!("Repository {slug} has not been added yet"))?;
+            repo.pre_release = pre_release;
+            Ok(repo.clone())
+        })?;
         let branches =
             crate::git::remote_ref_shas(&repo.local_abspath, &repo.url, &RELEASE_BRANCHES)?;
         let Some(rev) = super::release_revision(&branches, pre_release) else {
             return Ok((repo, false));
         };
-        let moved = self.move_to_revision(slug, rev)?;
-        let changed = moved.local_abspath != repo.local_abspath;
-        Ok((moved, changed))
+        let current = match self.move_to_revision(&repo, rev)? {
+            Some(moved) => moved,
+            None => self.installed(slug)?,
+        };
+        let changed = current.local_abspath != repo.local_abspath;
+        Ok((current, changed))
     }
 
-    pub fn replace_with_pinned_repos(&self, repos: Vec<PinnedGitRepoSpec>) -> Result<Vec<GitRepo>> {
-        let repos_root = self.github_repos_dir()?;
-        let previous_repos = self.observable.get_state()?.repos.clone();
-        let desired_slugs = repos
-            .iter()
-            .map(|repo| repo.repo_ref.slug())
-            .collect::<HashSet<_>>();
-
-        let mut next_repos = HashMap::with_capacity(repos.len());
-        for mut spec in repos {
-            spec.repo_ref = GitHubRepoRef::parse(&spec.repo_ref.slug())?;
-            spec.rev = crate::git::normalize_revision(&spec.rev)?;
-            let repo_path = spec.repo_ref.local_abspath(&repos_root, &spec.rev);
-            materialize_repo_at_revision(&spec.repo_ref, &repo_path, &spec.rev)?;
-            let repo = spec.repo_ref.into_pinned_repo(&repos_root, spec.rev);
-            next_repos.insert(repo.slug.clone(), repo);
+    /// Makes these the only installed packages. Every one is downloaded first, so without a
+    /// connection the installed ones stay.
+    pub fn replace_with_pinned_repos(&self, specs: Vec<PinnedGitRepoSpec>) -> Result<()> {
+        let mut next = HashMap::with_capacity(specs.len());
+        for spec in specs {
+            let repo = self.download_pinned(spec)?;
+            next.insert(repo.slug.clone(), repo);
         }
-
-        self.replace_all(next_repos.clone())?;
-
-        for repo in previous_repos
-            .values()
-            .filter(|repo| !desired_slugs.contains(&repo.slug))
-        {
-            log::debug!(
-                "Deactivated repository {}; retained immutable cache entry at {}",
-                repo.slug,
-                repo.local_abspath.display()
-            );
-        }
-
-        Ok(next_repos.into_values().collect())
+        self.commit(|repos| {
+            *repos = next;
+            Ok(())
+        })
     }
 
-    pub fn ensure_pinned_repos(&self, repos: Vec<PinnedGitRepoSpec>) -> Result<()> {
-        let repos_root = self.github_repos_dir()?;
-        let state = self.observable.get_state()?;
-        let mut current_repos = state.repos.clone();
-
-        for mut spec in repos {
-            spec.repo_ref = GitHubRepoRef::parse(&spec.repo_ref.slug())?;
-            spec.rev = crate::git::normalize_revision(&spec.rev)?;
-            let repo_path = spec.repo_ref.local_abspath(&repos_root, &spec.rev);
-            materialize_repo_at_revision(&spec.repo_ref, &repo_path, &spec.rev)?;
-            let mut repo = spec.repo_ref.into_pinned_repo(&repos_root, spec.rev);
-            repo.pre_release = current_repos
-                .get(&repo.slug)
-                .is_some_and(|previous| previous.pre_release);
-            current_repos.insert(repo.slug.clone(), repo);
+    /// Installs these, each as soon as it is downloaded, so one that fails, or quitting halfway,
+    /// doesn't cost the others. The error names every one that failed.
+    pub fn ensure_pinned_repos(&self, specs: Vec<PinnedGitRepoSpec>) -> Result<()> {
+        let mut failed = Vec::new();
+        for spec in specs {
+            let slug = spec.repo_ref.slug();
+            let installed = self.download_pinned(spec).and_then(|mut repo| {
+                self.commit(|repos| {
+                    repo.pre_release = repos
+                        .get(&repo.slug)
+                        .is_some_and(|previous| previous.pre_release);
+                    repos.insert(repo.slug.clone(), repo);
+                    Ok(())
+                })
+            });
+            if let Err(error) = installed {
+                failed.push(format!("{slug}: {error:#}"));
+            }
         }
-
-        for repo in current_repos.values() {
-            self.store()?
-                .set(repo.slug.clone(), serde_json::to_value(repo)?);
-        }
-        self.save()?;
-        self.observable
-            .set_state(|prev| prev.with_repos(current_repos))?;
+        anyhow::ensure!(
+            failed.is_empty(),
+            "Couldn't install {}",
+            failed.join("; ")
+        );
         Ok(())
     }
 
-    fn builtin_packages_store(&self) -> Result<Arc<Store<Wry>>> {
-        Ok(self.handle.store(BUILTIN_PACKAGES_STORE)?)
+    fn download_pinned(&self, spec: PinnedGitRepoSpec) -> Result<GitRepo> {
+        let repos_root = self.github_repos_dir()?;
+        let repo_ref = GitHubRepoRef::parse(&spec.repo_ref.slug())?;
+        let rev = crate::git::normalize_revision(&spec.rev)?;
+        let checkout = repo_ref.local_abspath(&repos_root, &rev);
+        materialize_repo_at_revision(&repo_ref, &checkout, &rev)?;
+        Ok(repo_ref.into_pinned_repo(&repos_root, rev))
     }
 
     /// Installs the built-in packages this install hasn't had yet, and removes the ones Chord
     /// no longer ships that are still at the commit it installed. Every other installed package
-    /// moves only to its repository's releases (see `check_updates`).
-    pub fn reconcile_default_repos(&self, first_run: bool) -> Result<()> {
-        let installed = self
-            .observable
-            .get_state()?
-            .repos
+    /// moves only to its repository's releases (see `check_updates`). Returns whether the
+    /// installed packages changed, even if some couldn't be downloaded.
+    pub fn reconcile_default_repos(&self) -> (bool, Result<()>) {
+        let before = self.repos().unwrap_or_default();
+        let result = self.install_missing_defaults(&before);
+        let changed = self.repos().is_ok_and(|repos| {
+            repos.len() != before.len() || repos.keys().any(|slug| !before.contains_key(slug))
+        });
+        (changed, result)
+    }
+
+    fn install_missing_defaults(&self, installed: &HashMap<String, GitRepo>) -> Result<()> {
+        let store = self.handle.json_store(BUILTIN_PACKAGES_STORE)?;
+        // Chord's own package can't be removed, so without any this install never got the
+        // built-in ones: this is its first launch, or it was offline until now.
+        let offered = if installed.is_empty() {
+            Some(Vec::new())
+        } else {
+            store.read::<Vec<String>>(OFFERED_KEY)
+        };
+        let installed = installed
             .values()
             .map(|repo| (repo.slug.clone(), repo.pinned_rev.clone()))
             .collect::<Vec<_>>();
-        let store = self.builtin_packages_store()?;
-        let offered = if first_run {
-            Some(Vec::new())
-        } else {
-            store
-                .get(OFFERED_KEY)
-                .and_then(|value| serde_json::from_value::<Vec<String>>(value).ok())
-        };
         let plan = crate::default_packages::plan_default_packages(&installed, offered.as_deref())?;
         if !plan.install.is_empty() || !plan.remove.is_empty() {
             log::info!(
@@ -330,8 +308,7 @@ impl GitReposStore {
         }
         // Saved last, so a launch that couldn't download a new package tries again.
         if offered.as_ref() != Some(&plan.offered) {
-            store.set(OFFERED_KEY, serde_json::to_value(&plan.offered)?);
-            store.save()?;
+            store.set(OFFERED_KEY, &plan.offered)?;
         }
         Ok(())
     }
@@ -403,39 +380,21 @@ impl GitReposStore {
         }
         let mut moved = Vec::new();
         for (candidate, rev) in releases {
-            let current = self
-                .observable
-                .get_state()?
-                .repos
-                .get(&candidate.slug)
-                .cloned();
-            // Removed, moved or switched channel while the check ran.
-            if current.as_ref().is_none_or(|repo| {
-                repo.pre_release != candidate.pre_release
-                    || installed_revision(repo).as_deref() != Some(candidate.installed_rev.as_str())
-            }) {
+            let Some(current) = self.repos()?.remove(&candidate.slug) else {
+                continue;
+            };
+            // Moved or switched channel while the check ran.
+            if current.pre_release != candidate.pre_release
+                || installed_revision(&current).as_deref() != Some(candidate.installed_rev.as_str())
+            {
                 continue;
             }
-            let slug = candidate.slug.clone();
-            let install = tauri::async_runtime::spawn_blocking({
-                let handle = self.handle.clone();
+            let install = with_repos_store(&self.handle, {
                 let rev = rev.clone();
-                move || {
-                    handle
-                        .app_state()
-                        .chord_package_manager()
-                        .registry
-                        .git
-                        .git_repos_store
-                        .move_to_revision(&slug, &rev)
-                }
+                move |store| store.move_to_revision(&current, &rev)
             });
-            match install
-                .await
-                .map_err(anyhow::Error::from)
-                .and_then(|result| result)
-            {
-                Ok(repo) if repo.local_abspath != candidate.checkout => {
+            match install.await {
+                Ok(Some(repo)) if repo.local_abspath != candidate.checkout => {
                     log::info!("Updated {} to {rev}", candidate.slug);
                     moved.push(MovedRepo {
                         slug: candidate.slug,
@@ -465,16 +424,11 @@ impl GitReposStore {
         Ok(moved)
     }
 
-    /// Moves a package to `rev` and returns it, unless a chords file at `rev` needs a newer
-    /// Chord: then it stays where it is and is returned unchanged, so it updates once Chord does.
-    pub fn move_to_revision(&self, slug: &str, rev: &str) -> Result<GitRepo> {
-        let current = self
-            .observable
-            .get_state()?
-            .repos
-            .get(slug)
-            .with_context(|| format!("Repository {slug} has not been added yet"))?
-            .clone();
+    /// Moves a package from the commit it was seen at to `rev` and returns it. If a chords file at
+    /// `rev` needs a newer Chord it is returned unchanged, so it updates once Chord does. `None`
+    /// if the package was removed, moved or switched channel during the download.
+    fn move_to_revision(&self, from: &GitRepo, rev: &str) -> Result<Option<GitRepo>> {
+        let slug = &from.slug;
         let repo_ref = GitHubRepoRef::parse(slug)?;
         let rev = crate::git::normalize_revision(rev)?;
         let repos_root = self.github_repos_dir()?;
@@ -482,13 +436,41 @@ impl GitReposStore {
         materialize_repo_at_revision(&repo_ref, &checkout, &rev)?;
         if let Some(reason) = super::unmet_chord_requirement(&checkout)? {
             log::warn!("Keeping {slug} at its installed commit until Chord is updated: {reason}");
-            return Ok(current);
+            return Ok(Some(from.clone()));
         }
         let mut repo = repo_ref.into_repo_at_revision(&repos_root, rev);
-        repo.pre_release = current.pre_release;
-        self.upsert(repo.clone())?;
-        Ok(repo)
+        repo.pre_release = from.pre_release;
+        self.commit(|repos| Ok(replace_unchanged(repos, from, repo)))
     }
+}
+
+/// Runs git work, which blocks for as long as the network takes, away from the async threads.
+pub async fn with_repos_store<R: Send + 'static>(
+    handle: &AppHandle,
+    work: impl FnOnce(&GitReposStore) -> Result<R> + Send + 'static,
+) -> Result<R> {
+    let handle = handle.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = handle.app_state();
+        work(&state.chord_package_manager().registry.git.git_repos_store)
+    })
+    .await?
+}
+
+/// Puts `next` in place of an installed package that is still as it was in `from`.
+fn replace_unchanged(
+    repos: &mut HashMap<String, GitRepo>,
+    from: &GitRepo,
+    next: GitRepo,
+) -> Option<GitRepo> {
+    let current = repos.get_mut(&from.slug)?;
+    if current.pre_release != from.pre_release
+        || installed_revision(current) != installed_revision(from)
+    {
+        return None;
+    }
+    *current = next.clone();
+    Some(next)
 }
 
 fn ensure_official_install(repo: &GitHubRepoRef) -> Result<()> {
@@ -587,51 +569,81 @@ pub struct PinnedGitRepoSpec {
     pub rev: String,
 }
 
-pub fn load_repos(store: &Store<Wry>) -> Result<HashMap<String, GitRepo>> {
-    let entries = store.entries();
-    let mut repos = HashMap::new();
-    let mut should_rewrite = false;
-
-    for (key, value) in entries {
-        match serde_json::from_value::<GitRepo>(value) {
-            Ok(repo) => {
-                if key != repo.slug {
-                    log::warn!(
-                        "Normalizing git repo store key from {} to {}",
-                        key,
-                        repo.slug
-                    );
-                    should_rewrite = true;
-                }
-
-                repos.insert(repo.slug.clone(), repo);
-            }
-            Err(error) => {
-                log::warn!("Skipping invalid git repo store entry {key}: {error}");
-                should_rewrite = true;
-            }
-        }
-    }
-
-    if should_rewrite {
-        rewrite_repos(store, &repos)?;
-    }
-
-    Ok(repos)
+/// The saved repositories this version can read, by slug.
+fn saved_repos(values: &JsonValues) -> HashMap<String, GitRepo> {
+    values
+        .iter()
+        .filter_map(|(key, value)| {
+            serde_json::from_value::<GitRepo>(value.clone())
+                .inspect_err(|error| log::warn!("Skipping the saved repository {key}: {error}"))
+                .ok()
+        })
+        .map(|repo| (repo.slug.clone(), repo))
+        .collect()
 }
 
-pub fn rewrite_repos(store: &Store<Wry>, repos: &HashMap<String, GitRepo>) -> Result<()> {
-    let desired_slugs = repos.keys().cloned().collect::<HashSet<_>>();
-    for (slug, _) in store.entries() {
-        if !desired_slugs.contains(&slug) {
-            store.delete(&slug);
-        }
-    }
+/// Makes the saved repositories match `repos`. An entry this version can't read stays, for the
+/// Chord that wrote it.
+fn write_repos(values: &mut JsonValues, repos: &HashMap<String, GitRepo>) -> Result<()> {
+    values.retain(|_, value| serde_json::from_value::<GitRepo>(value.clone()).is_err());
     for (slug, repo) in repos {
-        let value = serde_json::to_value(repo)
-            .with_context(|| format!("Failed to serialize repo {slug}"))?;
-        store.set(slug.clone(), value);
+        values.insert(slug.clone(), serde_json::to_value(repo)?);
     }
-    store.save()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod commit_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn repo(slug: &str, revision: char, pre_release: bool) -> GitRepo {
+        let revision = revision.to_string().repeat(40);
+        serde_json::from_value(json!({
+            "owner": "KeyChord", "name": slug, "slug": slug, "url": "https://example.com",
+            "localAbspath": format!("/packages/{slug}/{revision}"), "headShortSha": null,
+            "preRelease": pre_release,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn an_update_never_undoes_what_changed_during_its_download() {
+        let from = repo("menu", 'a', false);
+        let next = repo("menu", 'b', false);
+        for current in [
+            None,
+            Some(repo("menu", 'c', false)),
+            Some(repo("menu", 'a', true)),
+        ] {
+            let mut repos: HashMap<_, _> = current
+                .clone()
+                .into_iter()
+                .map(|repo| (repo.slug.clone(), repo))
+                .collect();
+            assert!(replace_unchanged(&mut repos, &from, next.clone()).is_none());
+            assert_eq!(
+                repos.get("menu").map(|repo| &repo.local_abspath),
+                current.as_ref().map(|repo| &repo.local_abspath)
+            );
+        }
+        let mut repos = HashMap::from([("menu".to_owned(), from.clone())]);
+        assert!(replace_unchanged(&mut repos, &from, next.clone()).is_some());
+        assert_eq!(repos["menu"].local_abspath, next.local_abspath);
+    }
+
+    #[test]
+    fn saving_keeps_entries_of_a_newer_chord_and_drops_removed_ones() {
+        let mut values = JsonValues::from([
+            ("future".to_owned(), json!({ "kind": "next" })),
+            ("gone".to_owned(), serde_json::to_value(repo("gone", 'a', false)).unwrap()),
+            // Saved under a name other than its slug.
+            ("Old-Key".to_owned(), serde_json::to_value(repo("menu", 'a', false)).unwrap()),
+        ]);
+        let mut repos = saved_repos(&values);
+        assert_eq!(repos.len(), 2);
+        repos.remove("gone");
+        write_repos(&mut values, &repos).unwrap();
+        assert_eq!(values.keys().collect::<Vec<_>>(), ["future", "menu"]);
+    }
 }

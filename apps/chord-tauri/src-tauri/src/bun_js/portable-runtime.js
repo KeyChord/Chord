@@ -57,13 +57,17 @@ function hostWorkerSource() {
       const state = new Int32Array(shared, 0, 2);
       const bytes = new Uint8Array(shared, 8);
       const host = await framedConnection(address);
-      await host.write({ token, channel: "host" });
+      await host.write({ token, channel: "host", version: process.env.CHORD_VERSION });
       host.onClose(() => process.exit(0));
+      let id = 0;
       self.onmessage = async ({ data: request }) => {
         let result;
         try {
-          await host.write(request);
-          result = (await host.read()).result;
+          id += 1;
+          await host.write({ id, request });
+          let reply;
+          do reply = await host.read(); while (reply.id !== id);
+          result = reply.result;
         } catch (error) {
           result = { Err: String(error) };
         }
@@ -226,7 +230,7 @@ function keyboardEvent(data) {
 
 async function serve(address, token) {
   const control = await framedConnection(address);
-  await control.write({ token, channel: "control" });
+  await control.write({ token, channel: "control", version: process.env.CHORD_VERSION });
   control.onClose(() => process.exit(0));
   const host = connectHost(address, token);
   const config = await control.read();
@@ -284,9 +288,16 @@ async function serve(address, token) {
       for (const id of handlers.keys()) if (!keep.has(id)) handlers.delete(id);
     } else if ("Lifecycle" in request) {
       const { app, launch } = request.Lifecycle;
-      for (const { bundleId, callback } of launch ? launches : terminations) {
-        if (bundleId === app.bundleId) await callback(app);
+      const errors = [];
+      for (const { bundleId, callback } of [...(launch ? launches : terminations)]) {
+        if (bundleId !== app.bundleId) continue;
+        try {
+          await callback(app);
+        } catch (error) {
+          errors.push(String(error.stack ?? error));
+        }
       }
+      if (errors.length) throw new Error(errors.join("\n"));
     } else {
       throw new Error("Unknown package request");
     }

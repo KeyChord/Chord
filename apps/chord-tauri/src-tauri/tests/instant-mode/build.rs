@@ -68,6 +68,7 @@ fn main() {
     }
     source.push_str("}\n");
     for signature in [
+        "\nenum RunSource ",
         "\nfn close_block(",
         "\nfn rebase_blocks(",
         "fn tab_toggles_hint_panel(",

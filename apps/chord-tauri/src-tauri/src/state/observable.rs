@@ -1,12 +1,15 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-use anyhow::{Context, Result};
+use std::sync::Mutex;
+use anyhow::Result;
 use std::sync::LazyLock;
 
 type JsonProducer = Box<dyn Fn() -> Result<serde_json::Value> + Send + Sync>;
 
 pub static OBSERVABLES: LazyLock<Mutex<Vec<(&'static str, JsonProducer)>>> =
     LazyLock::new(|| Mutex::new(Vec::new()));
+
+/// Reentrant, because an observer may update the state it was just told about.
+pub type UpdateLock = parking_lot::ReentrantMutex<()>;
 
 pub trait Observable: Sized + Send + Sync + 'static {
     type State: Clone + Default + serde::Serialize + Send + Sync + 'static;
@@ -18,9 +21,12 @@ pub trait Observable: Sized + Send + Sync + 'static {
 
     fn get_state(&self) -> Result<Self::State>;
 
+    /// Replaces the state with what the callback makes of it, one update at a time. Neither the
+    /// callback nor an observer may wait for the main thread: it may be waiting for this lock.
     fn set_state<T>(&self, state: T) -> Result<()>
     where
         T: FnOnce(Self::State) -> Self::State;
+    /// `set_state`, except that an error leaves the state as it was.
     fn try_set_state<T>(&self, state: T) -> Result<()>
     where
         T: FnOnce(Self::State) -> Result<Self::State>;
@@ -60,7 +66,6 @@ macro_rules! define_observable {
         id: $id:literal $(;)?
     ) => {
         use tauri::Emitter;
-        use crate::app::AppHandleExt;
 
         /// We intentionally don't implement Clone so that observables always have one owner
         /// to make code easier to reason about.
@@ -70,16 +75,17 @@ macro_rules! define_observable {
                 $state
             >,
 
-            /// Used to implement a thread-safe callback-style `set_state`. Doesn't own the data so
-            /// $state stays Clone
-            mutex: ::std::sync::Arc<::std::sync::RwLock<()>>
+            /// Held from reading the state to telling the observers, so two updates never start
+            /// from the same state and observers hear of them in order. Doesn't own the data so
+            /// $state stays Clone.
+            updates: ::std::sync::Arc<$crate::state::UpdateLock>
         }
 
         impl $name {
             pub fn provide(&self) -> Self {
                 Self {
                     state: self.state.clone(),
-                    mutex: ::std::sync::Arc::clone(&self.mutex)
+                    updates: ::std::sync::Arc::clone(&self.updates)
                 }
             }
         }
@@ -102,7 +108,6 @@ macro_rules! define_observable {
 
                 handle.manage::<::observable_property::ObservableProperty<$state>>(observable_property.clone());
                 {
-                    use ::anyhow::Context;
                     let observable_property = observable_property.clone();
                     let mut observables = $crate::state::OBSERVABLES.lock().expect("poisoned");
                     observables.push(($id, Box::new(move || {
@@ -124,7 +129,7 @@ macro_rules! define_observable {
 
                 Ok(Self {
                     state: observable_property,
-                    mutex: ::std::sync::Arc::new(::std::sync::RwLock::new(()))
+                    updates: ::std::default::Default::default()
                 })
             }
 
@@ -136,32 +141,16 @@ macro_rules! define_observable {
             where
                 T: ::core::ops::FnOnce(Self::State) -> Self::State
             {
-                let mutex = self.mutex.read()
-                    .map_err(|_| ::anyhow::anyhow!(
-                        "{} observable lock poisoned", Self::ID
-                    ))?;
-                let prev_state = self.state.get()?;
-                let next_state = callback(prev_state);
-                self.state.set(next_state)?;
-                drop(mutex);
-
-                Ok(())
+                self.try_set_state(|state| Ok(callback(state)))
             }
 
             fn try_set_state<T>(&self, callback: T) -> ::anyhow::Result<()>
             where
                 T: ::core::ops::FnOnce(Self::State) -> ::anyhow::Result<Self::State>
             {
-                let mutex = self.mutex.read()
-                    .map_err(|_| ::anyhow::anyhow!(
-                        "{} observable lock poisoned", Self::ID
-                    ))?;
-                let prev_state = self.state.get()?;
-                let next_state = callback(prev_state)?;
-                self.state.set(next_state)?;
-                drop(mutex);
-
-                Ok(())
+                let _update = self.updates.lock();
+                let next_state = callback(self.state.get()?)?;
+                Ok(self.state.set(next_state)?)
             }
 
             fn subscribe(
@@ -181,4 +170,63 @@ macro_rules! define_observable {
                 <$name as $crate::state::Observable>::EVENT;
         }
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Observable;
+    use observable_property::ObservableProperty;
+    use std::sync::Arc;
+
+    define_observable! {
+        pub struct CounterObservable(u32);
+        id: "test-counter";
+    }
+
+    fn counter() -> CounterObservable {
+        CounterObservable {
+            state: ObservableProperty::new(0),
+            updates: Default::default(),
+        }
+    }
+
+    #[test]
+    fn concurrent_updates_are_all_kept_and_heard_in_order() {
+        let counter = counter();
+        let heard = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        counter
+            .subscribe({
+                let heard = heard.clone();
+                Arc::new(move |_, count| heard.lock().push(*count))
+            })
+            .unwrap();
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..250 {
+                        counter.set_state(|count| count + 1).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(counter.get_state().unwrap(), 1000);
+        assert_eq!(*heard.lock(), (1..=1000).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn an_observer_can_update_the_state_and_an_error_keeps_it() {
+        let counter = Arc::new(counter());
+        let observed = Arc::downgrade(&counter);
+        counter
+            .subscribe(Arc::new(move |_, count| {
+                if *count == 1 {
+                    observed.upgrade().unwrap().set_state(|count| count + 1).unwrap();
+                }
+            }))
+            .unwrap();
+        counter.set_state(|count| count + 1).unwrap();
+        assert_eq!(counter.get_state().unwrap(), 2);
+        assert!(counter.try_set_state(|_| anyhow::bail!("disk is full")).is_err());
+        assert_eq!(counter.get_state().unwrap(), 2);
+    }
 }

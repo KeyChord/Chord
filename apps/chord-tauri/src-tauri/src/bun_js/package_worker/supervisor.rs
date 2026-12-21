@@ -5,8 +5,8 @@
 //! (`warm`), starts a new one and restores its handlers, as after a crash.
 
 use super::*;
-use std::sync::atomic::{AtomicBool, Ordering};
-use tokio::sync::{Mutex as AsyncMutex, Notify, Semaphore};
+use crate::app::desktop_app::ObservedApp;
+use tokio::sync::{Mutex as AsyncMutex, Semaphore};
 use tokio::time::Instant;
 
 const HEALTHY_WINDOW: Duration = Duration::from_secs(60);
@@ -18,7 +18,8 @@ pub(super) const IDLE_EXIT: Duration = Duration::from_secs(120);
 
 struct Registration {
     request: Request,
-    remote_id: String,
+    /// The handler's ID in the current worker, or why it didn't load there.
+    remote_id: Result<String, String>,
 }
 
 struct State {
@@ -35,21 +36,29 @@ struct State {
 }
 
 impl State {
+    /// The first restart is immediate. Each one after it waits twice as long, up to 30 seconds.
     fn postpone_restart(&mut self) {
         self.failures = self.failures.saturating_add(1);
-        let delay = Duration::from_millis(250 * (1_u64 << self.failures.min(8).saturating_sub(1)))
-            .min(Duration::from_secs(30));
-        self.restart_at = Instant::now() + delay;
+        let delay = match self.failures {
+            1 => Duration::ZERO,
+            failures => Duration::from_millis(250 << (failures - 2).min(7)),
+        };
+        self.restart_at = Instant::now() + delay.min(Duration::from_secs(30));
     }
 
     fn observe_failure(&mut self) {
         if self.failed_worker.as_deref() == Some(&self.worker.id) {
             return;
         }
+        self.failed_worker = Some(self.worker.id.clone());
+        if self.worker.stopped.load(Ordering::Acquire) {
+            // Cancelled by Chord, so it starts again at once.
+            self.restart_at = Instant::now();
+            return;
+        }
         if self.started.elapsed() >= HEALTHY_WINDOW {
             self.failures = 0;
         }
-        self.failed_worker = Some(self.worker.id.clone());
         self.postpone_restart();
     }
 }
@@ -67,7 +76,9 @@ pub(super) struct PackageSupervisor {
     active: Mutex<Arc<PackageWorker>>,
     slots: Semaphore,
     stopped: AtomicBool,
-    stop_notice: Notify,
+    /// The chords this worker keeps handlers' values for.
+    sequences: Mutex<HashSet<String>>,
+    lifecycle: mpsc::Sender<(ObservedApp, bool)>,
     /// Told by a worker that failed or was stopped, and when the package is unloaded.
     worker_ended: Arc<Notify>,
     idle_exit: Duration,
@@ -95,6 +106,7 @@ impl PackageSupervisor {
             worker_ended.clone(),
         )
         .await?;
+        let (lifecycle, mut lifecycle_events) = mpsc::channel(QUEUE_CAPACITY);
         let supervisor = Arc::new(Self {
             id: uuid::Uuid::new_v4().to_string(),
             name,
@@ -115,7 +127,8 @@ impl PackageSupervisor {
             }),
             slots: Semaphore::new(QUEUE_CAPACITY),
             stopped: AtomicBool::new(false),
-            stop_notice: Notify::new(),
+            sequences: Mutex::default(),
+            lifecycle,
             worker_ended: worker_ended.clone(),
             idle_exit,
             last_used: Mutex::new(Instant::now()),
@@ -124,20 +137,39 @@ impl PackageSupervisor {
         let weak = Arc::downgrade(&supervisor);
         tokio::spawn(async move {
             // Replaces a failed worker as soon as it fails, so the next chord finds a
-            // ready one. Each failed attempt waits out its backoff before the next.
+            // ready one. Nothing is held during a backoff, so requests can say why they fail.
             loop {
                 worker_ended.notified().await;
                 loop {
-                    let Some(supervisor) = weak.upgrade() else {
-                        return;
+                    let retry_at = {
+                        let Some(supervisor) = weak.upgrade() else {
+                            return;
+                        };
+                        if supervisor.stopped.load(Ordering::Acquire) {
+                            return;
+                        }
+                        let mut state = supervisor.state.lock().await;
+                        if state.retired || supervisor.ensure_ready(&mut state).await.is_ok() {
+                            break;
+                        }
+                        state.restart_at
                     };
-                    if supervisor.stopped.load(Ordering::Acquire) {
-                        return;
+                    tokio::select! {
+                        _ = tokio::time::sleep_until(retry_at) => {}
+                        _ = worker_ended.notified() => {}
                     }
-                    let mut state = supervisor.state.lock().await;
-                    if state.retired || supervisor.ensure_ready(&mut state).await.is_ok() {
-                        break;
-                    }
+                }
+            }
+        });
+        let weak = Arc::downgrade(&supervisor);
+        tokio::spawn(async move {
+            // One at a time, so a package never hears that an app quit before it launched.
+            while let Some((app, launch)) = lifecycle_events.recv().await {
+                let Some(supervisor) = weak.upgrade() else {
+                    return;
+                };
+                if let Err(error) = supervisor.request(Request::Lifecycle { app, launch }).await {
+                    log::warn!("Package lifecycle callback failed: {error:#}");
                 }
             }
         });
@@ -196,6 +228,10 @@ impl PackageSupervisor {
         if self.last_used.lock().elapsed() < self.idle_exit {
             return IdleCheck::Recheck;
         }
+        if !self.sequences.lock().is_empty() {
+            // A chord being typed, or a loop, still needs them. Releasing them asks again.
+            return IdleCheck::WaitForUse;
+        }
         // Asked of the worker itself, not through `request`, which would count as a use.
         let own_work = state.worker.request(Request::HasOwnWork).await;
         if !matches!(own_work, Ok(serde_json::Value::Bool(false))) {
@@ -239,17 +275,13 @@ impl PackageSupervisor {
         if !retired {
             state.observe_failure();
         }
-        if !retired && Instant::now() < state.restart_at {
-            tokio::select! {
-                _ = tokio::time::sleep_until(state.restart_at) => {},
-                _ = self.stop_notice.notified() => {},
-            }
-            ensure!(
-                !self.stopped.load(Ordering::Acquire),
-                "package {} was unloaded",
-                self.name
-            );
-        }
+        let backoff = state.restart_at.saturating_duration_since(Instant::now());
+        ensure!(
+            retired || backoff.is_zero(),
+            "package {} keeps failing; it starts again in {:.1} s",
+            self.name,
+            backoff.as_secs_f32()
+        );
         state.worker.stop();
         let restored = async {
             let worker = PackageWorker::spawn(
@@ -272,9 +304,24 @@ impl PackageSupervisor {
             let mut ids = HashMap::new();
             for id in &state.registration_order {
                 let registration = &state.registrations[id];
-                let remote = worker.request(registration.request.clone()).await?;
-                let remote = remote.as_str().context("invalid restored handler ID")?;
-                ids.insert(id.clone(), remote.to_string());
+                let restored = worker.request(registration.request.clone()).await;
+                let restored = match restored {
+                    Err(error) if worker.failure.lock().is_some() => return Err(error),
+                    restored => restored,
+                };
+                // A factory that throws costs only its own handler, as when it first loads.
+                let restored = restored.and_then(|remote| {
+                    let remote = remote.as_str().context("invalid restored handler ID")?;
+                    Ok(remote.to_string())
+                });
+                let restored = restored.map_err(|error| {
+                    log::warn!(
+                        "a handler of package {} did not load again: {error:#}",
+                        self.name
+                    );
+                    format!("{error:#}")
+                });
+                ids.insert(id.clone(), restored);
             }
             ensure!(
                 !self.stopped.load(Ordering::Acquire),
@@ -290,6 +337,8 @@ impl PackageSupervisor {
                     state.registrations.get_mut(&id).unwrap().remote_id = remote_id;
                 }
                 state.worker = worker;
+                // The values went with the previous worker.
+                self.sequences.lock().clear();
                 state.started = Instant::now();
                 state.failed_worker = None;
                 if retired {
@@ -350,9 +399,31 @@ impl PackageSupervisor {
             // Only a package without lifecycle callbacks is let go while unused.
             return Ok(serde_json::Value::Null);
         }
+        let is_use = matches!(request, Request::Invoke { .. } | Request::Register { .. });
         let result = self.request_ready(&mut state, request).await;
-        self.touch();
+        if is_use {
+            self.touch();
+        } else {
+            // Apps launching, or chords of other packages, don't keep an unused worker.
+            self.used.notify_one();
+        }
         result
+    }
+
+    /// Tells the package about an app. Doesn't wait, and keeps the order of these calls.
+    pub(super) fn notify_lifecycle(&self, app: ObservedApp, launch: bool) {
+        if self.lifecycle.try_send((app, launch)).is_err() {
+            log::warn!(
+                "package {} is too busy to hear about more apps launching or quitting",
+                self.name
+            );
+        }
+    }
+
+    /// Which of these chords the package keeps values for. They count as released from here on.
+    pub(super) fn take_sequences(&self, ids: &[String]) -> Vec<String> {
+        let mut kept = self.sequences.lock();
+        ids.iter().filter(|id| kept.remove(*id)).cloned().collect()
     }
 
     async fn request_ready(
@@ -364,21 +435,23 @@ impl PackageSupervisor {
         let registration = matches!(request, Request::Register { .. }).then(|| request.clone());
         match &mut request {
             Request::Invoke { action, .. } => {
-                action.handler_id = state
+                let registration = state
                     .registrations
                     .get(&action.handler_id)
-                    .context("package handler is no longer registered")?
+                    .context("package handler is no longer registered")?;
+                action.handler_id = registration
                     .remote_id
-                    .clone();
+                    .clone()
+                    .map_err(anyhow::Error::msg)
+                    .context("this handler didn't load when its package started again")?;
+                self.sequences.lock().extend(action.sequence_id.clone());
             }
             Request::RetainHandlers(ids) => {
                 *ids = ids
                     .iter()
                     .filter_map(|id| {
-                        state
-                            .registrations
-                            .get(id)
-                            .map(|registration| registration.remote_id.clone())
+                        let registration = state.registrations.get(id)?;
+                        registration.remote_id.clone().ok()
                     })
                     .collect();
             }
@@ -398,9 +471,13 @@ impl PackageSupervisor {
                 .to_string();
             let id = uuid::Uuid::new_v4().to_string();
             state.registration_order.push(id.clone());
-            state
-                .registrations
-                .insert(id.clone(), Registration { request, remote_id });
+            state.registrations.insert(
+                id.clone(),
+                Registration {
+                    request,
+                    remote_id: Ok(remote_id),
+                },
+            );
             return Ok(serde_json::Value::String(id));
         }
         Ok(value)
@@ -416,7 +493,6 @@ impl PackageSupervisor {
 
     pub(super) fn stop(&self) {
         self.stopped.store(true, Ordering::Release);
-        self.stop_notice.notify_waiters();
         self.worker_ended.notify_one();
         self.used.notify_one();
         self.abort();

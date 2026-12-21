@@ -1,3 +1,4 @@
+use crate::json_store::JsonStoreExt;
 use crate::startup::APP_STATE_STORE_PATH;
 use anyhow::{Context, Result};
 use log::{Level, LevelFilter, Metadata};
@@ -13,7 +14,6 @@ use std::sync::{LazyLock, OnceLock};
 use std::thread;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_log::{Target, TargetKind, fern};
-use tauri_plugin_store::StoreExt;
 
 const ENV_VAR: &str = "RUST_LOG";
 const MAX_HISTORY_ENTRIES: usize = 1_000;
@@ -29,6 +29,28 @@ static DROPPED_WEBVIEW_LOGS: AtomicU64 = AtomicU64::new(0);
 static LOG_HISTORY: LazyLock<Mutex<LogHistory>> =
     LazyLock::new(|| Mutex::new(LogHistory::default()));
 static WEBVIEW_LOG_SENDER: OnceLock<SyncSender<WebviewLogEntry>> = OnceLock::new();
+
+/// Logs from the thread every key waits on: writing a line can wait for the disk, and macOS
+/// disables an event tap that answers late. Lines keep their order.
+#[cfg(target_os = "macos")]
+pub fn log_later(level: Level, message: String) {
+    static LINES: LazyLock<Option<std::sync::mpsc::Sender<(Level, String)>>> =
+        LazyLock::new(|| {
+            let (sender, lines) = std::sync::mpsc::channel::<(Level, String)>();
+            thread::Builder::new()
+                .name("chord-log".into())
+                .spawn(move || {
+                    for (level, message) in lines {
+                        log::log!(level, "{message}");
+                    }
+                })
+                .ok()?;
+            Some(sender)
+        });
+    if let Some(lines) = &*LINES {
+        let _ = lines.send((level, message));
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -240,28 +262,22 @@ fn environment_level() -> Option<LevelFilter> {
 }
 
 fn persisted_level(handle: &AppHandle) -> Result<Option<LevelFilter>> {
-    let store = handle
-        .store(APP_STATE_STORE_PATH)
-        .context("failed to open app state store")?;
-    let Some(value) = store.get(STORE_KEY) else {
+    let Some(value) = handle
+        .json_store(APP_STATE_STORE_PATH)?
+        .read::<String>(STORE_KEY)
+    else {
         return Ok(None);
     };
-    let value = value
-        .as_str()
-        .with_context(|| format!("app setting `{STORE_KEY}` must be a string"))?;
-    let level = LevelFilter::from_str(value)
+    let level = LevelFilter::from_str(&value)
         .with_context(|| format!("invalid persisted log level `{value}`"))?;
 
     Ok(Some(level))
 }
 
 fn persist_level(handle: &AppHandle, level: LevelFilter) -> Result<()> {
-    let store = handle
-        .store(APP_STATE_STORE_PATH)
-        .context("failed to open app state store")?;
-    store.set(STORE_KEY, level.as_str().to_ascii_lowercase());
-    store.save().context("failed to save app state store")?;
-    Ok(())
+    handle
+        .json_store(APP_STATE_STORE_PATH)?
+        .set(STORE_KEY, level.as_str().to_ascii_lowercase())
 }
 
 #[cfg(test)]

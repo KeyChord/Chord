@@ -102,6 +102,11 @@ pub fn tables_without_chord_mapping(tables: &impl MappingTables) -> Result<Vec<S
         .collect())
 }
 
+/// Whether the Caps key of any keyboard is Chord's.
+pub fn is_mapped_anywhere(tables: &impl MappingTables) -> Result<bool> {
+    Ok(tables.read()?.iter().any(|table| is_chords(&table.entries)))
+}
+
 /// Who holds Chord's mapping, and what to restore when it is removed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemapState {
@@ -190,7 +195,12 @@ impl RemapStore {
     /// Idempotent: a table or state that is already right is not written.
     pub fn install(&self, tables: &impl MappingTables, owner: ProcessIdentity) -> Result<()> {
         self.locked(|store| {
-            let previous = store.read()?;
+            // One that can't be read can't be restored from either, and refusing to replace it
+            // would keep Chord off the Caps key for good.
+            let previous = store.read().unwrap_or_else(|error| {
+                log::warn!("Replacing the saved Caps key mapping state: {error:#}");
+                None
+            });
             let current = tables.read()?;
             let displaced = current
                 .iter()
@@ -271,20 +281,26 @@ fn write_tables(
     desired: impl Fn(&Table) -> Vec<Mapping>,
 ) -> Result<()> {
     let mut default_written: Option<Vec<Mapping>> = None;
+    // A keyboard that refuses doesn't keep the others from their mapping.
+    let mut failed = Vec::new();
     for table in current {
         let entries = desired(table);
         // Writing the default also sets every keyboard to that table. Restore any
         // differences from the snapshot, even if the keyboard was already correct.
         let live_entries = default_written.as_deref().unwrap_or(&table.entries);
         if entries.as_slice() != live_entries {
-            tables
-                .write(table.id, &entries)
-                .with_context(|| format!("failed to {action} Caps on {}", table.name))?;
-            if table.id == TableId::Default {
+            if let Err(error) = tables.write(table.id, &entries) {
+                failed.push(format!("{}: {error:#}", table.name));
+            } else if table.id == TableId::Default {
                 default_written = Some(entries);
             }
         }
     }
+    ensure!(
+        failed.is_empty(),
+        "failed to {action} Caps on {}",
+        failed.join("; ")
+    );
     Ok(())
 }
 
@@ -544,6 +560,8 @@ mod tests {
     struct Tables {
         tables: RefCell<Vec<Table>>,
         writes: std::cell::Cell<usize>,
+        /// Refuses every write, as macOS does for some keyboards.
+        refusing: std::cell::Cell<Option<TableId>>,
     }
 
     impl Tables {
@@ -559,6 +577,7 @@ mod tests {
                     .collect(),
                 ),
                 writes: std::cell::Cell::new(0),
+                refusing: std::cell::Cell::new(None),
             }
         }
 
@@ -578,6 +597,7 @@ mod tests {
             Ok(self.tables.borrow().clone())
         }
         fn write(&self, id: TableId, entries: &[Mapping]) -> Result<()> {
+            ensure!(self.refusing.get() != Some(id), "refused");
             for table in self.tables.borrow_mut().iter_mut() {
                 if table.id == id || id == TableId::Default {
                     table.entries = entries.to_vec();
@@ -658,6 +678,35 @@ mod tests {
         assert_eq!(tables.entries(BUILT_IN), [OTHER, F18]);
         assert_eq!(store.read().unwrap(), None);
         assert!(!store.uninstall(&tables, Some(me)).unwrap());
+    }
+
+    #[test]
+    fn a_keyboard_that_refuses_the_mapping_keeps_no_other_keyboard_from_it() {
+        let tables = Tables::new(&[BUILT_IN, EXTERNAL]);
+        let me = ProcessIdentity::current().unwrap();
+        // Every keyboard needs a write of its own once the default is in place.
+        tables.tables.borrow_mut()[0].entries = vec![CHORD_MAPPING];
+        tables.refusing.set(Some(BUILT_IN));
+        let error = store().install(&tables, me).unwrap_err().to_string();
+        assert!(error.contains(&format!("{BUILT_IN:?}")), "{error}");
+        assert!(!error.contains(&format!("{EXTERNAL:?}")), "{error}");
+        assert_eq!(tables.entries(BUILT_IN), []);
+        assert_eq!(tables.entries(EXTERNAL), [CHORD_MAPPING]);
+    }
+
+    #[test]
+    fn an_unreadable_saved_state_is_replaced_rather_than_keeping_chord_off_the_caps_key() {
+        let tables = Tables::new(&[BUILT_IN]);
+        let store = store();
+        std::fs::create_dir_all(store.path().parent().unwrap()).unwrap();
+        std::fs::write(store.path(), "{").unwrap();
+        assert!(store.read().is_err());
+        let me = ProcessIdentity::current().unwrap();
+        store.install(&tables, me).unwrap();
+        assert_eq!(tables.entries(BUILT_IN), [CHORD_MAPPING]);
+        assert_eq!(store.read().unwrap().unwrap().owner_pid, me.pid);
+        assert!(store.uninstall(&tables, Some(me)).unwrap());
+        assert_eq!(tables.entries(BUILT_IN), []);
     }
 
     /// The outage of 2026-11-26: UTM cleared each keyboard's table and left the

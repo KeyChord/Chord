@@ -111,7 +111,7 @@ fn build_menu(handle: &AppHandle, update: &AppUpdateState) -> tauri::Result<Menu
     }
     menu = menu
         .text(SETTINGS_MENU_ID, "Show Settings")
-        .text(RELOAD_CONFIGS_MENU_ID, "Reload Configs")
+        .text(RELOAD_CONFIGS_MENU_ID, "Reload Chords")
         .text(CHECK_FOR_UPDATES_MENU_ID, CHECK_FOR_UPDATES_MENU_LABEL);
 
     #[cfg(debug_assertions)]

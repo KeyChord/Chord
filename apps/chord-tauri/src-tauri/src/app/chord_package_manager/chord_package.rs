@@ -3,7 +3,7 @@ use crate::app::chord_runner::ChordActionTask;
 use crate::models::{
     Chord, ChordAction, ChordEventTrigger, ChordInput, ChordInputEvent, ChordKeyboardEvent,
     ChordTaskAction, ChordTrigger, CompiledChordsFile, FilePathslug, HandlerChordAction, Key,
-    RawChordsFile, is_core_chords_file,
+    TypedKeys, is_core_chords_file,
 };
 use anyhow::{Context, Result};
 use serde::Serialize;
@@ -27,7 +27,8 @@ pub struct ChordPackage {
 
     pub js_package: Option<ChordJsPackage>,
 
-    pub raw_chords_files: HashMap<FilePathslug, RawChordsFile>,
+    /// Every chords file read for this platform, including any that didn't compile.
+    pub chords_files: Vec<FilePathslug>,
     pub compiled_chords_files: HashMap<FilePathslug, CompiledChordsFile>,
     pub global_chords: Vec<ChordReference>,
 }
@@ -58,50 +59,51 @@ pub fn chords_file_app_id(pathslug: &Path) -> Option<String> {
     (!app_id.is_empty() && !app_id.starts_with('@')).then_some(app_id)
 }
 
+/// The chords file of an app on this platform, as `chords_file_app_id` reads it.
+pub(crate) fn app_chords_file(app_id: &str) -> PathBuf {
+    PathBuf::from(format!(
+        "chords/{}/{}",
+        app_id.replace('.', "/"),
+        crate::models::CHORDS_FILENAME
+    ))
+}
+
 impl ChordPackage {
     pub fn matching_app_chords(&self, event: &ChordInputEvent) -> Vec<ChordReference> {
         let Some(app_id) = &event.application_id else {
             return Vec::new();
         };
-        self.matching_app_chords_for_id(event, app_id)
+        self.chords_in_file(&TypedKeys::new(&event.input), &app_chords_file(app_id))
     }
 
-    /// Match an additional UI context without changing the real focused app
-    /// carried by the event and exposed to JavaScript handlers.
-    pub fn matching_app_chords_for_id(
-        &self,
-        event: &ChordInputEvent,
-        app_id: &str,
-    ) -> Vec<ChordReference> {
-        let pathslug = PathBuf::from(format!(
-            "chords/{}/{}",
-            app_id.replace('.', "/"),
-            crate::models::CHORDS_FILENAME
-        ));
-        let Some(file) = self.compiled_chords_files.get(&pathslug) else {
+    /// The typed chords of one file, such as that of an additional UI context: the real focused
+    /// app stays the one carried by the event and exposed to JavaScript handlers.
+    pub(crate) fn chords_in_file(&self, typed: &TypedKeys, pathslug: &Path) -> Vec<ChordReference> {
+        let Some(file) = self.compiled_chords_files.get(pathslug) else {
             return Vec::new();
         };
+        let core = is_core_chords_file(&self.name, pathslug);
         file.chords
             .iter()
-            .filter(|chord| {
-                chord
-                    .trigger
-                    .matches_in_namespace(&event.input, is_core_chords_file(&self.name, &pathslug))
-            })
+            .filter(|chord| chord.trigger.matches_typed(typed, core))
             .map(|chord| ChordReference {
                 package_name: self.name.clone(),
-                chords_file_pathslug: pathslug.clone(),
+                chords_file_pathslug: pathslug.to_owned(),
                 chord: chord.clone(),
             })
             .collect()
     }
 
     pub fn matching_global_chords(&self, event: &ChordInputEvent) -> Vec<ChordReference> {
+        self.global_chords_for(&TypedKeys::new(&event.input))
+    }
+
+    pub(crate) fn global_chords_for(&self, typed: &TypedKeys) -> Vec<ChordReference> {
         self.global_chords
             .iter()
             .filter(|reference| {
-                reference.chord.trigger.matches_in_namespace(
-                    &event.input,
+                reference.chord.trigger.matches_typed(
+                    typed,
                     is_core_chords_file(&reference.package_name, &reference.chords_file_pathslug),
                 )
             })

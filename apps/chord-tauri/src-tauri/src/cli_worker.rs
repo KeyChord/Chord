@@ -4,10 +4,11 @@ use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub fn run<F, Fut>(task: F) -> anyhow::Result<()>
+pub fn run<F, Fut, R>(task: F) -> anyhow::Result<R>
 where
     F: FnOnce() -> Fut + Send + 'static,
-    Fut: Future<Output = anyhow::Result<()>>,
+    Fut: Future<Output = anyhow::Result<R>>,
+    R: Send + 'static,
 {
     run_with_ui(task, false)
 }
@@ -20,10 +21,11 @@ where
     run_with_ui(task, true)
 }
 
-fn run_with_ui<F, Fut>(task: F, package_ui: bool) -> anyhow::Result<()>
+fn run_with_ui<F, Fut, R>(task: F, package_ui: bool) -> anyhow::Result<R>
 where
     F: FnOnce() -> Fut + Send + 'static,
-    Fut: Future<Output = anyhow::Result<()>>,
+    Fut: Future<Output = anyhow::Result<R>>,
+    R: Send + 'static,
 {
     let state = Arc::new(LoopState::default());
 

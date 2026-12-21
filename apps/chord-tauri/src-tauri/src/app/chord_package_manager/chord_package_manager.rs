@@ -3,14 +3,14 @@ use crate::app::chord_package_manager::chord_package_registry::{
     ChordPackageRegistry, ImportedPackages, core,
 };
 use crate::app::chord_package_manager::{
-    ChordJsPackage, ChordPackage, ChordReference, chords_file_app_id,
+    ChordJsPackage, ChordPackage, ChordReference, app_chords_file, chords_file_app_id,
 };
 use crate::app::placeholder_chord_store::FilePlaceholderAssignments;
 use crate::app::state::AppSingleton;
 use crate::models::{
     CORE_CHORD_PACKAGE, Chord, ChordAction, ChordEventTrigger, ChordInput, ChordInputEvent,
     ChordsFileImportOverride, CompiledChordsFile, CompiledChordsFileHandler, FilePathslug,
-    ParsedChordsFile, RawChordPackage, RawChordsFile, is_core_chords_file,
+    ParsedChordsFile, RawChordPackage, RawChordsFile, TypedKeys, is_core_chords_file,
 };
 use crate::state::{
     ChordPackageManagerObservable, ChordPackageManagerState, GitReposObservable,
@@ -22,6 +22,7 @@ use ordermap::OrderMap;
 use parking_lot::{Mutex, RwLock};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::AppHandle;
 
@@ -31,12 +32,11 @@ pub struct ChordPackageManager {
 
     /// An ordered mapping from package name to package. Uses an OrderMap to allow the user to
     /// prioritize certain packages
+    /// Shared, so matching a key and publishing the state never copy a package's sources.
     #[inject(RwLock::new(OrderMap::new()))]
-    packages: RwLock<OrderMap<String, ChordPackage>>,
+    packages: RwLock<OrderMap<String, Arc<ChordPackage>>>,
 
-    /// On-disk root of every package whose JS has been loaded, by package name. Filled before
-    /// the package's handlers are compiled (unlike `packages`, which only lists finished
-    /// packages) so the `chord` module can resolve package files while a module is importing.
+    /// On-disk roots of the loaded packages that have JS.
     #[inject(RwLock::new(HashMap::new()))]
     package_roots: RwLock<HashMap<String, PathBuf>>,
 
@@ -267,7 +267,7 @@ fn executable_key(executable: &str) -> std::borrow::Cow<'_, str> {
 
 /// Claims follow package priority; a later package cannot take over an executable.
 fn executable_app_ids<'a>(
-    packages: impl IntoIterator<Item = &'a ChordPackage>,
+    packages: impl IntoIterator<Item = &'a Arc<ChordPackage>>,
 ) -> HashMap<String, String> {
     let mut app_ids = HashMap::<String, String>::new();
     for package in packages {
@@ -303,7 +303,7 @@ fn executable_app_ids<'a>(
     app_ids
 }
 
-fn handler_ids(packages: &OrderMap<String, ChordPackage>) -> HashSet<String> {
+fn handler_ids(packages: &OrderMap<String, Arc<ChordPackage>>) -> HashSet<String> {
     packages
         .values()
         .flat_map(|package| package.compiled_chords_files.values())
@@ -316,7 +316,7 @@ fn handler_ids(packages: &OrderMap<String, ChordPackage>) -> HashSet<String> {
 /// page shows for this app: the frontmost app's, and the Finder's while a file picker is
 /// open. The page reads a file's app from its folder, as `chords_folder_app_id` does.
 fn hint_panel_packages(
-    packages: &OrderMap<String, ChordPackage>,
+    packages: &OrderMap<String, Arc<ChordPackage>>,
     app_id: Option<&str>,
     file_picker_active: bool,
 ) -> Vec<HintPanelPackage> {
@@ -364,21 +364,15 @@ fn chords_folder_app_id(pathslug: &Path) -> Option<String> {
 }
 
 /// The handlers that chords can run in these apps: those of the apps' own chords files,
-/// found as `ChordPackage::matching_app_chords_for_id` finds them, and of every file
+/// found as `ChordPackage::chords_in_file` finds them, and of every file
 /// with global chords. A file's handlers include those of the files it imports.
 fn handler_ids_for_apps(
-    packages: &OrderMap<String, ChordPackage>,
+    packages: &OrderMap<String, Arc<ChordPackage>>,
     app_ids: &[String],
 ) -> HashSet<String> {
     let app_files: HashSet<PathBuf> = app_ids
         .iter()
-        .map(|app_id| {
-            PathBuf::from(format!(
-                "chords/{}/{}",
-                app_id.replace('.', "/"),
-                crate::models::CHORDS_FILENAME
-            ))
-        })
+        .map(|app_id| app_chords_file(app_id))
         .collect();
     let mut handler_ids = HashSet::new();
     for package in packages.values() {
@@ -595,6 +589,7 @@ impl ChordPackageManager {
         )?;
         let (hints, halt_template) =
             super::chord_package_registry::core::meta_configuration(&package)?;
+        let package = Arc::new(package);
         self.packages
             .write()
             .insert(package.name.clone(), package.clone());
@@ -668,6 +663,7 @@ impl ChordPackageManager {
                     let mut loaded = self.packages.write();
                     if package.name == CORE_CHORD_PACKAGE {
                         if let Some(loaded_core) = loaded.get_mut(&package.name) {
+                            let loaded_core = Arc::make_mut(loaded_core);
                             // Keep the already compiled protected bindings if the source disappeared.
                             loaded_core.version = core::bundled_version();
                             loaded_core.display_name = core::bundled_display_name();
@@ -676,8 +672,8 @@ impl ChordPackageManager {
                                 .compiled_chords_files
                                 .retain(|path, _| is_core_chords_file(&package.name, path));
                             loaded_core
-                                .raw_chords_files
-                                .retain(|path, _| is_core_chords_file(&package.name, path));
+                                .chords_files
+                                .retain(|path| is_core_chords_file(&package.name, path));
                             loaded_core.global_chords.retain(|chord| {
                                 is_core_chords_file(&package.name, &chord.chords_file_pathslug)
                             });
@@ -689,7 +685,8 @@ impl ChordPackageManager {
                 self.package_roots.write().remove(&package.name);
             }
             let retained = handler_ids(&self.packages.read());
-            bun_handlers::retain_runtime_registrations(self.handle.clone(), retained).await?;
+            let roots = self.package_roots.read().clone();
+            crate::bun_js::package_worker::retain_handlers(retained, roots);
             self.update_executable_app_ids();
             self.observable.set_state(|mut state| {
                 state.packages = self.packages.read().values().cloned().collect();
@@ -711,8 +708,17 @@ impl ChordPackageManager {
         }
     }
 
+    /// Loads every package next to the ones in use, then swaps them in together. If it fails,
+    /// the ones in use stay.
     async fn reload_once(&self) -> Result<()> {
-        self.handle.app_state().chord_mode_manager().stop_loops()?;
+        let result = self.load_and_publish().await;
+        if result.is_err() {
+            crate::bun_js::package_worker::discard_loading();
+        }
+        result
+    }
+
+    async fn load_and_publish(&self) -> Result<()> {
         let ImportedPackages {
             packages: raw_chord_packages,
             personal: personal_packages,
@@ -726,9 +732,6 @@ impl ChordPackageManager {
             .filter(|package| !package.js_files_contents.is_empty())
             .map(|package| (package.package_name(), package.root.clone()))
             .collect::<HashMap<_, _>>();
-        let mut loading_roots = previous_roots.clone();
-        loading_roots.extend(next_roots.clone());
-        *self.package_roots.write() = loading_roots;
 
         // Packages earlier in the order win within each scope (see `rank_packages`).
         let personal_names = personal_packages
@@ -786,6 +789,10 @@ impl ChordPackageManager {
             .github_repos_dir()
             .ok()
             .and_then(|sources| std::fs::canonicalize(sources).ok());
+        // A package with JavaScript starts a process of its own, so a few load at a time.
+        let cores = std::thread::available_parallelism().map_or(1, |cores| cores.get());
+        let slots = Arc::new(tokio::sync::Semaphore::new((cores / 2).clamp(1, 4)));
+        let mut loading = tokio::task::JoinSet::new();
         for (package_name, raw_chord_package) in raw_chord_packages {
             let placeholder_settings = PackagePlaceholderSettings {
                 default_global_prefix,
@@ -818,25 +825,37 @@ impl ChordPackageManager {
                 chord_packages.insert(package.name.clone(), package.clone());
                 continue;
             }
-            match self
-                .load_package(raw_chord_package, &placeholder_settings)
-                .await
-            {
+            let handle = self.handle.clone();
+            let slots = slots.clone();
+            loading.spawn(async move {
+                let _slot = slots.acquire_owned().await;
+                let loaded = handle
+                    .app_state()
+                    .chord_package_manager()
+                    .load_package(raw_chord_package, &placeholder_settings)
+                    .await;
+                (package_name, placeholder_settings, loaded)
+            });
+        }
+        while let Some(loaded) = loading.join_next().await {
+            let (package_name, placeholder_settings, loaded) = loaded?;
+            match loaded {
                 Ok((package, errors)) => {
                     next_placeholder_settings.insert(package_name.clone(), placeholder_settings);
                     package_errors.insert(package_name, errors);
-                    chord_packages.insert(package.name.clone(), package);
+                    chord_packages.insert(package.name.clone(), Arc::new(package));
                 }
                 Err(error) => {
                     log::error!(
-                        "skipping package {} because of loading error: {:?}",
-                        package_name,
-                        error
+                        "skipping package {package_name} because of loading error: {error:?}"
                     );
                     package_errors.insert(package_name, vec![format!("{error:#}")]);
                 }
             }
         }
+        // They finish in any order; the ranking decides which of them wins.
+        let mut loaded = std::mem::take(&mut chord_packages);
+        chord_packages.extend(ranked.iter().filter_map(|name| loaded.remove_entry(name)));
 
         let core = chord_packages
             .get(CORE_CHORD_PACKAGE)
@@ -846,6 +865,8 @@ impl ChordPackageManager {
         let next_handler_ids = handler_ids(&chord_packages);
         let observable_packages = chord_packages.values().cloned().collect();
 
+        // Loops hold on to the handlers of the packages they started with.
+        self.handle.app_state().chord_mode_manager().stop_loops()?;
         *self.packages.write() = chord_packages;
         *self.package_roots.write() = next_roots;
         *self.loaded_placeholder_settings.lock() = next_placeholder_settings;
@@ -864,17 +885,14 @@ impl ChordPackageManager {
             builtin_packages: builtin_packages().into_iter().collect(),
         });
 
-        if let Err(error) =
-            bun_handlers::retain_runtime_registrations(self.handle.clone(), next_handler_ids).await
-        {
-            log::warn!("Failed to prune stale Bun registrations after reload: {error:#}");
-        }
+        let roots = self.package_roots.read().clone();
+        crate::bun_js::package_worker::retain_handlers(next_handler_ids, roots);
 
         observable_result?;
         Ok(())
     }
 
-    pub fn get_package_by_name(&self, package_name: &str) -> Option<ChordPackage> {
+    pub fn get_package_by_name(&self, package_name: &str) -> Option<Arc<ChordPackage>> {
         self.packages.read().get(package_name).cloned()
     }
 
@@ -949,17 +967,6 @@ impl ChordPackageManager {
         self.package_roots.read().get(package_name).cloned()
     }
 
-    /// The loaded package containing `path` (the longest matching root wins), as
-    /// `(package name, root)`.
-    pub fn package_for_path(&self, path: &Path) -> Option<(String, PathBuf)> {
-        self.package_roots
-            .read()
-            .iter()
-            .filter(|(_, root)| super::package_module_relative_path(root, path).is_some())
-            .max_by_key(|(_, root)| root.as_os_str().len())
-            .map(|(name, root)| (name.clone(), root.clone()))
-    }
-
     /// What the Hint Panel draws from while this app is frontmost (see `HintPanelState`).
     pub fn hint_panel_packages(
         &self,
@@ -1006,7 +1013,7 @@ impl ChordPackageManager {
             "Package {name} must load from ~/.chord/packages"
         );
 
-        let mut raw_chords_files = HashMap::new();
+        let mut chords_files = Vec::new();
         let mut compiled_chords_files = HashMap::new();
         let mut global_chords = Vec::new();
         let mut parsed_chords_files = HashMap::new();
@@ -1019,16 +1026,14 @@ impl ChordPackageManager {
             {
                 continue;
             }
-            let Ok(raw) = toml::from_str::<RawChordsFile>(&contents)
+            if let Err(error) = toml::from_str::<RawChordsFile>(&contents)
                 .with_context(|| format!("Failed to parse {}", path.display()))
-                .inspect_err(|error| {
-                    log::error!("error when loading package {name}: {error:#}");
-                    errors.push(format!("{error:#}"));
-                })
-            else {
+            {
+                log::error!("error when loading package {name}: {error:#}");
+                errors.push(format!("{error:#}"));
                 continue;
-            };
-            raw_chords_files.insert(path.clone(), raw);
+            }
+            chords_files.push(path.clone());
             let parsed = if is_core_chords_file(&name, &path) {
                 ParsedChordsFile::parse_core(&contents).with_context(|| {
                     format!("Failed to parse protected core file {}", path.display())
@@ -1070,7 +1075,6 @@ impl ChordPackageManager {
             }
             let mut handler_errors = Vec::new();
             let compile_result = Self::compile_chords_file(
-                self.handle.clone(),
                 parsed_chord_file,
                 pathslug.clone(),
                 &js_package,
@@ -1125,13 +1129,14 @@ impl ChordPackageManager {
             }
         }
 
+        chords_files.sort();
         let chord_package = ChordPackage {
             name,
             version,
             display_name,
             js_package,
             compiled_chords_files,
-            raw_chords_files,
+            chords_files,
             global_chords,
         };
 
@@ -1157,8 +1162,7 @@ impl ChordPackageManager {
         Ok(Some(package))
     }
 
-    pub async fn compile_chords_file(
-        handle: AppHandle,
+    async fn compile_chords_file(
         chords_file: &ParsedChordsFile,
         pathslug: FilePathslug,
         js_package: &Option<ChordJsPackage>,
@@ -1168,7 +1172,6 @@ impl ChordPackageManager {
     ) -> Result<CompiledChordsFile> {
         validate_chords_imports(&pathslug, parsed_chords_files)?;
         Self::compile_validated_chords_file(
-            handle,
             chords_file,
             pathslug,
             js_package,
@@ -1180,7 +1183,6 @@ impl ChordPackageManager {
     }
 
     async fn compile_validated_chords_file(
-        handle: AppHandle,
         chords_file: &ParsedChordsFile,
         pathslug: FilePathslug,
         js_package: &Option<ChordJsPackage>,
@@ -1220,13 +1222,15 @@ impl ChordPackageManager {
             let Some(module_path) = js_package.resolve_file_path(&pathslug, &file)? else {
                 anyhow::bail!("file {} not found in js package {}", file, js_package.name);
             };
-            let registered = bun_handlers::register_handler(
-                handle.clone(),
-                module_path.to_string_lossy().into_owned(),
-                raw,
-                pathslug_string,
-                bundle_id,
-                build_args,
+            let registered = crate::bun_js::package_worker::register(
+                &js_package.name,
+                crate::bun_js::protocol::Request::Register {
+                    module: module_path.to_string_lossy().into_owned(),
+                    raw,
+                    pathslug: pathslug_string,
+                    app_id: bundle_id,
+                    args: build_args,
+                },
             )
             .await;
             match registered {
@@ -1262,7 +1266,6 @@ impl ChordPackageManager {
             );
 
             let compiled_file = Box::pin(Self::compile_validated_chords_file(
-                handle.clone(),
                 imported_file,
                 imported_file_path,
                 js_package,
@@ -1301,7 +1304,7 @@ impl ChordPackageManager {
     }
 
     /// Gets the chord package that is responsible for handling a specific chord input event
-    pub fn create_event_context(&self, event: &ChordInputEvent) -> Option<ChordPackage> {
+    pub fn create_event_context(&self, event: &ChordInputEvent) -> Option<Arc<ChordPackage>> {
         self.matching_chord_contexts(event)
             .into_iter()
             .find(|(_, reference)| {
@@ -1318,7 +1321,7 @@ impl ChordPackageManager {
     pub fn matching_chord_contexts(
         &self,
         event: &ChordInputEvent,
-    ) -> Vec<(ChordPackage, ChordReference)> {
+    ) -> Vec<(Arc<ChordPackage>, ChordReference)> {
         let packages = self.packages.read();
         collect_matching_chord_contexts(
             packages.values(),
@@ -1419,26 +1422,27 @@ fn merge_package_order(saved: &[String], order: Vec<String>) -> Vec<String> {
 }
 
 fn collect_matching_chord_contexts<'a>(
-    packages: impl IntoIterator<Item = &'a ChordPackage>,
+    packages: impl IntoIterator<Item = &'a Arc<ChordPackage>>,
     event: &ChordInputEvent,
     file_picker_active: bool,
-) -> Vec<(ChordPackage, ChordReference)> {
+) -> Vec<(Arc<ChordPackage>, ChordReference)> {
     let packages: Vec<_> = packages.into_iter().collect();
     let mut scopes = Vec::new();
     if file_picker_active {
-        scopes.push(Some("com.apple.finder"));
+        scopes.push(Some(app_chords_file("com.apple.finder")));
     }
     if let Some(app_id) = event.application_id.as_deref() {
-        scopes.push(Some(app_id));
+        scopes.push(Some(app_chords_file(app_id)));
     }
     scopes.push(None);
+    let typed = TypedKeys::new(&event.input);
     let mut contexts = Vec::new();
     let mut seen = HashSet::new();
     for scope in scopes {
         for package in &packages {
-            let matches = match scope {
-                Some(app_id) => package.matching_app_chords_for_id(event, app_id),
-                None => package.matching_global_chords(event),
+            let matches = match &scope {
+                Some(pathslug) => package.chords_in_file(&typed, pathslug),
+                None => package.global_chords_for(&typed),
             };
             for reference in matches {
                 let identity = (
@@ -1448,7 +1452,7 @@ fn collect_matching_chord_contexts<'a>(
                     reference.chord.raw_trigger.clone(),
                 );
                 if seen.insert(identity) {
-                    contexts.push(((*package).clone(), reference));
+                    contexts.push((Arc::clone(package), reference));
                 }
             }
         }
@@ -1465,7 +1469,7 @@ fn collect_matching_chord_contexts<'a>(
 mod executable_app_ids_tests {
     use super::*;
 
-    fn package(name: &str, files: &[(&str, &str)]) -> ChordPackage {
+    fn package(name: &str, files: &[(&str, &str)]) -> Arc<ChordPackage> {
         let compiled_chords_files = files
             .iter()
             .map(|(path, contents)| {
@@ -1484,15 +1488,15 @@ mod executable_app_ids_tests {
                 (path, file)
             })
             .collect();
-        ChordPackage {
+        Arc::new(ChordPackage {
             name: name.into(),
             version: None,
             display_name: None,
             js_package: None,
-            raw_chords_files: HashMap::new(),
+            chords_files: vec![],
             compiled_chords_files,
             global_chords: vec![],
-        }
+        })
     }
 
     #[test]
@@ -1722,7 +1726,7 @@ mod file_picker_tests {
     use super::*;
     use crate::models::Key;
 
-    fn package(name: &str, app_id: &str, bindings: &str) -> ChordPackage {
+    fn package(name: &str, app_id: &str, bindings: &str) -> Arc<ChordPackage> {
         let parsed: ParsedChordsFile = format!("name = '{name}'\n[chords]\n{bindings}")
             .parse()
             .unwrap();
@@ -1737,15 +1741,15 @@ mod file_picker_tests {
             handlers: vec![],
             executables: parsed.executables,
         };
-        ChordPackage {
+        Arc::new(ChordPackage {
             name: name.into(),
             version: None,
             display_name: None,
             js_package: None,
-            raw_chords_files: HashMap::new(),
+            chords_files: vec![],
             compiled_chords_files: HashMap::from([(path, file)]),
             global_chords: vec![],
-        }
+        })
     }
 
     fn event(input: &str, app: &str) -> ChordInputEvent {
@@ -1773,7 +1777,7 @@ mod file_picker_tests {
             .remove(0);
         global.chord.name = "Global".into();
         global.chords_file_pathslug = PathBuf::from("chords/macos.toml");
-        host.global_chords.push(global);
+        Arc::make_mut(&mut host).global_chords.push(global);
         let input = event("gh", "dev.fixture");
         let matches = collect_matching_chord_contexts([&host, &finder], &input, true);
         let names: Vec<_> = matches
@@ -1839,17 +1843,17 @@ mod file_picker_tests {
         assert!(matches.is_empty());
     }
 
-    fn global_package(name: &str, bindings: &str) -> ChordPackage {
+    fn global_package(name: &str, bindings: &str) -> Arc<ChordPackage> {
         let parsed: ParsedChordsFile = format!("name = '{name}'\n[chords]\n{bindings}")
             .parse()
             .unwrap();
         let path = PathBuf::from("chords/macos.toml");
-        ChordPackage {
+        Arc::new(ChordPackage {
             name: name.into(),
             version: None,
             display_name: None,
             js_package: None,
-            raw_chords_files: HashMap::new(),
+            chords_files: vec![],
             compiled_chords_files: HashMap::new(),
             global_chords: parsed
                 .chords
@@ -1860,10 +1864,10 @@ mod file_picker_tests {
                     chord,
                 })
                 .collect(),
-        }
+        })
     }
 
-    fn names(matches: &[(ChordPackage, ChordReference)]) -> Vec<&str> {
+    fn names(matches: &[(Arc<ChordPackage>, ChordReference)]) -> Vec<&str> {
         matches
             .iter()
             .map(|(_, reference)| reference.chord.name.as_str())
@@ -1917,45 +1921,6 @@ mod file_picker_tests {
     }
 }
 
-mod bun_handlers {
-    use crate::app::AppHandleExt;
-    use crate::bun_js::{package_worker, protocol::Request};
-    use std::collections::HashSet;
-    use tauri::AppHandle;
-
-    pub async fn retain_runtime_registrations(
-        handle: AppHandle,
-        handler_ids: HashSet<String>,
-    ) -> anyhow::Result<()> {
-        let packages = handle.app_state().chord_package_manager();
-        let roots = packages.package_roots.read().clone();
-        package_worker::retain_handlers(handler_ids, roots).await;
-        Ok(())
-    }
-
-    pub async fn register_handler(
-        handle: AppHandle,
-        module_specifier: String,
-        raw: serde_json::Value,
-        pathslug_string: String,
-        bundle_id: Option<String>,
-        build_args: Vec<toml::Value>,
-    ) -> anyhow::Result<String> {
-        package_worker::register(
-            handle,
-            module_specifier.clone(),
-            Request::Register {
-                module: module_specifier,
-                raw,
-                pathslug: pathslug_string,
-                app_id: bundle_id,
-                args: build_args,
-            },
-        )
-        .await
-    }
-}
-
 #[cfg(test)]
 mod worker_scope_tests {
     use super::*;
@@ -1995,7 +1960,7 @@ mod worker_scope_tests {
             version: None,
             display_name: None,
             js_package: None,
-            raw_chords_files: HashMap::new(),
+            chords_files: vec![],
             compiled_chords_files: HashMap::from([
                 file(&root, &["global"]),
                 file(
@@ -2019,7 +1984,7 @@ mod worker_scope_tests {
                 })
                 .collect(),
         };
-        let packages = OrderMap::from([("fixture".to_string(), package)]);
+        let packages = OrderMap::from([("fixture".to_string(), Arc::new(package))]);
         let ids = |apps: &[&str]| {
             let apps: Vec<String> = apps.iter().map(|app| app.to_string()).collect();
             let mut ids: Vec<String> = handler_ids_for_apps(&packages, &apps).into_iter().collect();
@@ -2063,7 +2028,7 @@ mod worker_scope_tests {
             version: None,
             display_name: None,
             js_package: None,
-            raw_chords_files: HashMap::new(),
+            chords_files: vec![],
             compiled_chords_files: HashMap::from([
                 chords_file("chords/macos.toml"),
                 chords_file("chords/com/apple/Safari/macos.toml"),
@@ -2080,7 +2045,7 @@ mod worker_scope_tests {
                 .values()
                 .any(|file| file.chord_hints.is_empty())
         );
-        let packages = OrderMap::from([("fixture".to_string(), package)]);
+        let packages = OrderMap::from([("fixture".to_string(), Arc::new(package))]);
         let with_chords = |app: Option<&str>, picker: bool| {
             let packages = hint_panel_packages(&packages, app, picker);
             let files = &packages[0].chords_files;

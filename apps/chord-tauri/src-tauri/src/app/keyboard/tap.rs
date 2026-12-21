@@ -9,6 +9,7 @@
 use super::caps_remap::REMAPPED_KEYCODE;
 use super::caps_space_gap::event_time_ns;
 use super::health::{InputHealth, STALL_THRESHOLD};
+use crate::logging::log_later;
 use crate::models::{InputStamp, Key, KeyEvent, KeyEventAction, ModifiersUp};
 use crate::scheduling::{ThreadPriority, current_thread_priority, raise_current_thread_and_report};
 use anyhow::{Context, Result, anyhow};
@@ -110,6 +111,8 @@ pub enum TapEvent {
     /// Lock change for every keyboard, and again before the next key. Browsers turn
     /// these into stray key events.
     CapsLockRepeated,
+    /// macOS disabled the tap, so keys went by that it never received.
+    Interrupted,
 }
 
 /// What the tap does with an event.
@@ -170,10 +173,14 @@ impl TapContext {
             } else {
                 "macOS user-input safety cutoff"
             };
-            log::warn!(
-                "Keyboard event tap was disabled by macOS ({reason}); re-enabled it (occurrence #{})",
-                self.disabled_notifications
+            log_later(
+                log::Level::Warn,
+                format!(
+                    "Keyboard event tap was disabled by macOS ({reason}); re-enabled it (occurrence #{})",
+                    self.disabled_notifications
+                ),
             );
+            self.interrupted();
             return KeyEventAction::Forward;
         }
 
@@ -258,6 +265,21 @@ impl TapContext {
 }
 
 impl TapContext {
+    /// Keys went by unseen, so nothing known about the keyboard can be trusted.
+    fn interrupted(&mut self) {
+        self.previous_flags = None;
+        (self.sink)(
+            TapEvent::Interrupted,
+            InputStamp {
+                arrived: Instant::now(),
+                event_ns: None,
+                source_pid: 0,
+                modified: false,
+                modifiers_up: ModifiersUp::UNKNOWN,
+            },
+        );
+    }
+
     fn ticks_to_ns(&self, ticks: u64) -> u64 {
         u64::try_from(u128::from(ticks) * u128::from(self.timebase.0) / u128::from(self.timebase.1))
             .unwrap_or(u64::MAX)
@@ -287,8 +309,11 @@ impl TapContext {
             // Tells a busy machine from macOS holding Chord back: see `scheduling`.
             let priority = current_thread_priority()
                 .map_or_else(|| "unknown".to_string(), |priority| priority.to_string());
-            log::warn!(
-                "A key stalled at the keyboard event tap: it took {waited:?} to reach Chord and {handled:?} to handle ({unreported} more since the last report), on a thread running at priority {priority}. macOS disables the tap when this takes too long"
+            log_later(
+                log::Level::Warn,
+                format!(
+                    "A key stalled at the keyboard event tap: it took {waited:?} to reach Chord and {handled:?} to handle ({unreported} more since the last report), on a thread running at priority {priority}. macOS disables the tap when this takes too long"
+                ),
             );
         }
     }
@@ -373,9 +398,16 @@ pub(super) fn decode_tap_event(
         {
             Some(TapEvent::CapsLockChanged)
         }
-        CGEventType::FlagsChanged => Some(
-            decode_flags_changed(keycode, flags).map_or(TapEvent::CapsLockRepeated, TapEvent::Key),
-        ),
+        CGEventType::FlagsChanged => match decode_flags_changed(keycode, flags) {
+            Some(event) => Some(TapEvent::Key(event)),
+            // Not a key Chord knows, but a modifier did change, which apps must hear.
+            None if previous_flags
+                .is_some_and(|previous| (previous ^ flags) & HELD_STATE_MASK != 0) =>
+            {
+                None
+            }
+            None => Some(TapEvent::CapsLockRepeated),
+        },
         _ => None,
     }
 }
@@ -658,6 +690,7 @@ fn run_tap(
             log::warn!(
                 "Keyboard event tap was found disabled without a notification; re-enabled it (occurrence #{reenabled_by_watchdog})"
             );
+            context.interrupted();
         }
         health.set_tap_enabled(CGEvent::tap_is_enabled(&tap));
     };
@@ -693,6 +726,29 @@ mod tests {
 
     fn key(code: KeyMappingCode) -> Key {
         Key(code)
+    }
+
+    #[test]
+    fn a_modifier_chord_does_not_know_still_reaches_other_apps() {
+        let changed = |previous: u64, flags: u64| {
+            decode_tap_event(
+                true,
+                CGEventType::FlagsChanged,
+                0xFFFF,
+                flags,
+                false,
+                Some(previous),
+            )
+        };
+        // Forwarded: some modifier went down or came up.
+        assert_eq!(changed(0, NX_CONTROLMASK), None);
+        assert_eq!(changed(NX_CONTROLMASK, 0), None);
+        // Nothing changed, or only the lock's state: macOS talking about Caps Lock.
+        assert_eq!(changed(0, 0), Some(TapEvent::CapsLockRepeated));
+        assert_eq!(
+            changed(0, NX_ALPHASHIFTMASK),
+            Some(TapEvent::CapsLockChanged)
+        );
     }
 
     #[test]

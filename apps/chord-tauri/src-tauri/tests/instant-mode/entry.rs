@@ -97,6 +97,7 @@ impl ChordInputManager {
     }
     fn resolve_dispatch(
         &self,
+        _: &mut Sequence,
         _: &[Key],
         _: &[String],
         _: &[ChordEventTrigger],
@@ -104,7 +105,7 @@ impl ChordInputManager {
     ) -> Result<()> {
         Ok(())
     }
-    fn run_dispatch(&self, _: (), _: bool) -> Result<()> {
+    fn run_dispatch(&self, _: (), _: RunSource) -> Result<()> {
         Ok(())
     }
     fn execute_input(

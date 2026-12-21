@@ -37,21 +37,20 @@ impl ChordPackageRegistry {
         let store = self.local.package_store()?;
         let approvals = self.trust.approvals()?;
         let mut third_party = Vec::new();
-        let mut merge = |mut source| -> anyhow::Result<()> {
-            third_party.extend(super::trust::filter_packages(&store, &mut source, &approvals)?);
+        let mut merge = |mut source| {
+            third_party.extend(super::trust::filter_packages(&store, &mut source, &approvals));
             packages.extend(source);
-            Ok(())
         };
-        merge(self.config.import_all_packages()?)?;
+        merge(self.config.import_all_packages()?);
         let (git_packages, mut repos) = self.git.import_packages()?;
         let git_roots = git_packages
             .iter()
             .map(|(name, package)| (name.clone(), package.root.clone()))
             .collect::<HashMap<_, _>>();
-        merge(git_packages)?;
-        merge(self.local.import_all_packages()?)?;
+        merge(git_packages);
+        merge(self.local.import_all_packages()?);
         let (personal_packages, personal) = self.personal.import_packages()?;
-        merge(personal_packages)?;
+        merge(personal_packages);
         third_party.sort_by(|a, b| a.path.cmp(&b.path));
         third_party.dedup_by(|a, b| a.identity == b.identity);
 

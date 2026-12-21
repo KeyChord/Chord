@@ -2,19 +2,20 @@
 //! Supervisors replace failed workers and restore registrations; actions are never replayed.
 
 use super::protocol::*;
-use crate::app::AppHandleExt;
 use anyhow::{Context, Result, ensure};
 use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
+use std::io::Write;
 use std::net::{Shutdown, TcpStream};
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
 use std::process::Command;
 use std::process::{Child, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncWriteExt};
 use tokio::sync::{Notify, mpsc, oneshot};
 
 const SETUP_TIMEOUT: Duration = Duration::from_secs(15);
@@ -85,24 +86,31 @@ impl LoadedPackage {
     }
 }
 
-fn packages() -> &'static Mutex<HashMap<String, Arc<LoadedPackage>>> {
-    static PACKAGES: OnceLock<Mutex<HashMap<String, Arc<LoadedPackage>>>> = OnceLock::new();
+#[derive(Default)]
+struct Packages {
+    /// Those whose chords are in use.
+    loaded: HashMap<String, Arc<LoadedPackage>>,
+    /// Those a reload is building. They replace the loaded ones together with their chords, so
+    /// until then every chord keeps running in the worker it was built for.
+    loading: HashMap<String, Arc<LoadedPackage>>,
+}
+
+fn packages() -> &'static Mutex<Packages> {
+    static PACKAGES: OnceLock<Mutex<Packages>> = OnceLock::new();
     PACKAGES.get_or_init(Mutex::default)
 }
 
-/// The packages whose workers have started.
-fn workers() -> Vec<(String, Arc<PackageSupervisor>)> {
-    packages()
-        .lock()
-        .iter()
-        .filter_map(|(name, package)| Some((name.clone(), package.supervisor()?)))
-        .collect()
+/// The supervisors of the packages whose workers have started.
+fn workers() -> Vec<Arc<PackageSupervisor>> {
+    let packages = packages().lock();
+    let all = packages.loaded.values().chain(packages.loading.values());
+    all.filter_map(|package| package.supervisor()).collect()
 }
 
 /// Replaces `name`'s entry with `next` (or removes it) only if it is still `current`,
 /// so a package reloaded in the meantime keeps its new entry.
 fn replace_package(name: &str, current: &Arc<LoadedPackage>, next: Option<Arc<LoadedPackage>>) {
-    let mut packages = packages().lock();
+    let packages = &mut packages().lock().loaded;
     if !packages
         .get(name)
         .is_some_and(|package| Arc::ptr_eq(package, current))
@@ -214,7 +222,9 @@ impl std::fmt::Display for Stalled {
 impl std::error::Error for Stalled {}
 
 struct Work {
-    request: Request,
+    /// The request as it is sent, so one that can't be sent fails before it reaches the worker.
+    frame: Vec<u8>,
+    is_action: bool,
     reply: oneshot::Sender<Result<serde_json::Value>>,
 }
 
@@ -224,6 +234,8 @@ pub(crate) struct PackageWorker {
     tx: mpsc::Sender<Work>,
     process: Arc<Process>,
     failure: Arc<Mutex<Option<String>>>,
+    /// Stopped by Chord, to reload or cancel it, rather than failed.
+    stopped: AtomicBool,
     /// Told when this worker fails or is stopped, so its owner can replace it.
     failed: Arc<Notify>,
 }
@@ -272,36 +284,39 @@ impl PackageWorker {
             child: Mutex::new(child),
             sockets: Vec::new(),
         };
+        let mut outputs = tokio::task::JoinSet::new();
         if let Some(stdout) = process.child.get_mut().stdout.take() {
             let stdout = tokio::process::ChildStdout::from_std(stdout)?;
-            forward_output(name.clone(), stdout, log::Level::Info);
+            let forwarding = forward_output(name.clone(), stdout, log::Level::Info);
+            outputs.spawn(async move { forwarding.await });
         }
         if let Some(stderr) = process.child.get_mut().stderr.take() {
             let stderr = tokio::process::ChildStderr::from_std(stderr)?;
-            forward_output(name.clone(), stderr, log::Level::Warn);
+            let forwarding = forward_output(name.clone(), stderr, log::Level::Warn);
+            outputs.spawn(async move { forwarding.await });
         }
         let handshake = tokio::time::timeout(SETUP_TIMEOUT, async {
             let (mut control, _) = listener.accept().await?;
             control.set_nodelay(true)?;
             let hello: Hello = read_async(&mut control).await?;
-            ensure!(
-                hello.token == token && hello.channel == "control",
-                "invalid package worker handshake"
-            );
+            hello.verify(&token, "control")?;
             let (mut host, _) = listener.accept().await?;
             host.set_nodelay(true)?;
             let hello: Hello = read_async(&mut host).await?;
-            ensure!(
-                hello.token == token && hello.channel == "host",
-                "invalid package host handshake"
-            );
+            hello.verify(&token, "host")?;
             write_async(&mut control, &config).await?;
             Ok::<_, anyhow::Error>((control, host))
-        })
-        .await
-        .context("package worker startup timed out")??;
+        });
+        let (control, host) = tokio::select! {
+            biased;
+            handshake = handshake => handshake.context("package worker startup timed out")??,
+            // Both streams end when the process does, long before the timeout.
+            () = async { while outputs.join_next().await.is_some() {} } => {
+                let status = process.child.get_mut().try_wait().ok().flatten();
+                anyhow::bail!("package worker exited while starting ({status:?})");
+            }
+        };
         drop(listener);
-        let (control, host) = handshake;
         let control = control.into_std()?;
         process.sockets.push(control.try_clone()?);
         let mut host = host.into_std()?;
@@ -317,22 +332,23 @@ impl PackageWorker {
             tx,
             process: process.clone(),
             failure: failure.clone(),
+            stopped: AtomicBool::new(false),
             failed: failed.clone(),
         });
         tokio::task::spawn_blocking(move || {
             let mut pressed = HashSet::new();
             let mut mouse = crate::native_input::MouseSession::default();
-            while let Ok(request) = read_frame::<HostRequest>(&mut host) {
+            while let Ok(HostCall { id, request }) = read_frame::<HostCall<HostRequest>>(&mut host)
+            {
                 let result = handle
                     .as_ref()
                     .context("Chord host APIs are unavailable")
                     .and_then(|handle| {
                         super::host::handle_host_request(handle, request, &mut pressed, &mut mouse)
                     });
-                let response = Response {
-                    result: result.map_err(|error| format!("{error:#}")),
-                };
-                if write_frame(&mut host, &response).is_err() {
+                let sent = encode_reply(result, |result| HostReply { id, result })
+                    .and_then(|reply| Ok(host.write_all(&reply)?));
+                if sent.is_err() {
                     break;
                 }
             }
@@ -371,13 +387,11 @@ impl PackageWorker {
                         break;
                     }
                 };
-                let request = &work.request;
-                let deadline =
-                    if matches!(request, Request::Invoke { .. } | Request::Lifecycle { .. }) {
-                        action_timeout
-                    } else {
-                        SETUP_TIMEOUT.min(action_timeout)
-                    };
+                let deadline = if work.is_action {
+                    action_timeout
+                } else {
+                    SETUP_TIMEOUT.min(action_timeout)
+                };
                 // A handler may take minutes, so a worker stuck since its last request
                 // (a package timer that never returns, say) must not be given that
                 // long. The liveness check travels with the action and is answered
@@ -389,7 +403,7 @@ impl PackageWorker {
                         if checked {
                             write_async(&mut control, &Request::Ping).await?;
                         }
-                        write_async(&mut control, request).await?;
+                        control.write_all(&work.frame).await?;
                         if checked {
                             read_async::<Response>(&mut control).await?;
                         }
@@ -454,7 +468,13 @@ impl PackageWorker {
             anyhow::bail!("{failure}");
         }
         let (reply, result) = oneshot::channel();
-        self.tx.try_send(Work { request, reply }).map_err(|_| {
+        let work = Work {
+            frame: encode(&request)
+                .with_context(|| format!("can't send this to package {}", self.name))?,
+            is_action: matches!(request, Request::Invoke { .. } | Request::Lifecycle { .. }),
+            reply,
+        };
+        self.tx.try_send(work).map_err(|_| {
             anyhow::anyhow!(
                 "package {} worker is unavailable or its queue is full",
                 self.name
@@ -464,14 +484,15 @@ impl PackageWorker {
     }
 
     fn stop(&self) {
+        self.stopped.store(true, Ordering::Release);
         *self.failure.lock() = Some(format!("package {} worker stopped", self.name));
         self.process.stop();
         self.failed.notify_one();
     }
 }
 
-/// Forgets the package's previous load and stops its worker. The next worker starts
-/// when the package registers a handler.
+/// Starts a new load of the package. Its worker starts when it registers a handler, and the
+/// one in use runs until `retain_handlers` replaces it.
 pub async fn reset_package(handle: AppHandle, name: String, root: PathBuf) -> Result<()> {
     super::lifecycle::init_app_lifecycle(handle.clone());
     let cwd = handle
@@ -493,27 +514,41 @@ pub async fn reset_package(handle: AppHandle, name: String, root: PathBuf) -> Re
 }
 
 fn load_package(name: String, package: Arc<LoadedPackage>) {
-    let old = packages().lock().insert(name, package);
-    if let Some(old) = old.and_then(|old| old.supervisor()) {
-        old.stop();
+    let abandoned = packages().lock().loading.insert(name, package);
+    stop_all(abandoned);
+}
+
+/// Drops what a reload that failed had loaded, so the packages in use stay.
+pub fn discard_loading() {
+    let abandoned = std::mem::take(&mut packages().lock().loading);
+    stop_all(abandoned.into_values());
+}
+
+/// Puts the packages a reload loaded in place of their previous versions.
+fn finish_loading() {
+    let replaced: Vec<_> = {
+        let mut packages = packages().lock();
+        let loading = std::mem::take(&mut packages.loading);
+        loading
+            .into_iter()
+            .filter_map(|(name, package)| packages.loaded.insert(name, package))
+            .collect()
+    };
+    stop_all(replaced);
+}
+
+fn stop_all(packages: impl IntoIterator<Item = Arc<LoadedPackage>>) {
+    for worker in packages.into_iter().filter_map(|old| old.supervisor()) {
+        worker.stop();
     }
 }
 
-pub async fn register(handle: AppHandle, module: String, request: Request) -> Result<String> {
-    let (name, _) = handle
-        .app_state()
-        .chord_package_manager()
-        .package_for_path(Path::new(&module))
-        .context("handler package is unavailable")?;
-    register_in(&name, request).await
-}
-
-async fn register_in(name: &str, request: Request) -> Result<String> {
-    let package = packages()
-        .lock()
-        .get(name)
-        .cloned()
-        .context("package is not loaded")?;
+pub async fn register(name: &str, request: Request) -> Result<String> {
+    let package = {
+        let packages = packages().lock();
+        let package = packages.loading.get(name).or(packages.loaded.get(name));
+        package.cloned().context("package is not loaded")?
+    };
     let worker = package.start(name).await?;
     let id = worker.request(request).await?;
     let id = id
@@ -526,7 +561,6 @@ fn worker_for_handler(id: &str) -> Result<(Arc<PackageSupervisor>, String)> {
     let (worker_id, handler_id) = id.split_once(':').context("invalid package handler ID")?;
     let worker = workers()
         .into_iter()
-        .map(|(_, worker)| worker)
         .find(|worker| worker.id == worker_id)
         .context("package handler belongs to an unloaded configuration")?;
     Ok((worker, handler_id.to_string()))
@@ -565,7 +599,6 @@ pub fn warm(handler_ids: HashSet<String>) {
         .collect();
     let needed: Vec<_> = workers()
         .into_iter()
-        .map(|(_, worker)| worker)
         .filter(|worker| worker_ids.contains(&worker.id))
         .collect();
     if needed.is_empty() {
@@ -580,21 +613,26 @@ pub fn warm(handler_ids: HashSet<String>) {
     });
 }
 
+/// Drops the values handlers kept for these chords, in the packages that have any.
 pub async fn release_sequences(ids: Vec<String>) {
     // A dead package must not prevent healthy packages from dropping their sequence values.
     let mut jobs = tokio::task::JoinSet::new();
-    for (_, worker) in workers() {
-        let ids = ids.clone();
-        jobs.spawn(async move {
-            let _ = worker.request(Request::ReleaseSequences(ids)).await;
-        });
+    for worker in workers() {
+        let kept = worker.take_sequences(&ids);
+        if !kept.is_empty() {
+            jobs.spawn(async move { worker.request(Request::ReleaseSequences(kept)).await });
+        }
     }
     while jobs.join_next().await.is_some() {}
 }
 
-pub async fn retain_handlers(ids: HashSet<String>, roots: HashMap<String, PathBuf>) {
+/// Ends a reload: its packages take over from their previous versions, and those that aren't
+/// installed any more, or whose JS no chord uses, stop.
+pub fn retain_handlers(ids: HashSet<String>, roots: HashMap<String, PathBuf>) {
+    finish_loading();
     let snapshot: Vec<_> = packages()
         .lock()
+        .loaded
         .iter()
         .map(|(name, package)| (name.clone(), package.clone()))
         .collect();
@@ -621,27 +659,24 @@ pub async fn retain_handlers(ids: HashSet<String>, roots: HashMap<String, PathBu
             worker.stop();
             continue;
         }
-        let _ = worker.request(Request::RetainHandlers(ids)).await;
+        // Only frees memory, so nothing waits for a worker that is busy with a handler.
+        tauri::async_runtime::spawn(async move {
+            let _ = worker.request(Request::RetainHandlers(ids)).await;
+        });
     }
 }
 
-pub async fn dispatch_lifecycle(app: crate::app::desktop_app::ObservedApp, launch: bool) {
-    let mut jobs = tokio::task::JoinSet::new();
-    for (_, worker) in workers() {
-        let app = app.clone();
-        jobs.spawn(async move {
-            if let Err(error) = worker.request(Request::Lifecycle { app, launch }).await {
-                log::warn!("Package lifecycle callback failed: {error:#}");
-            }
-        });
+/// Tells every package that an app launched or quit, each in the order it happened.
+pub fn dispatch_lifecycle(app: &crate::app::desktop_app::ObservedApp, launch: bool) {
+    for worker in workers() {
+        worker.notify_lifecycle(app.clone(), launch);
     }
-    while jobs.join_next().await.is_some() {}
 }
 
 /// Whether this package is loaded and its worker, if it needed one, started and hasn't
 /// been stopped, so its registered handlers run.
 pub fn is_running(name: &str) -> bool {
-    packages().lock().get(name).is_some_and(|package| {
+    packages().lock().loaded.get(name).is_some_and(|package| {
         package
             .supervisor
             .get()
@@ -650,26 +685,56 @@ pub fn is_running(name: &str) -> bool {
 }
 
 pub fn shutdown_all() {
-    let packages: Vec<_> = packages()
-        .lock()
-        .drain()
-        .map(|(_, package)| package)
-        .collect();
-    for worker in packages.iter().filter_map(|package| package.supervisor()) {
-        worker.stop();
+    let Packages { loaded, loading } = std::mem::take(&mut *packages().lock());
+    stop_all(loaded.into_values().chain(loading.into_values()));
+}
+
+/// A worker's connection for calls into Chord.
+#[cfg(target_os = "macos")]
+pub struct HostClient(Mutex<HostChannel>);
+
+#[cfg(target_os = "macos")]
+struct HostChannel {
+    stream: TcpStream,
+    last_id: u64,
+}
+
+#[cfg(target_os = "macos")]
+impl HostClient {
+    pub fn new(stream: TcpStream) -> Self {
+        Self(Mutex::new(HostChannel { stream, last_id: 0 }))
+    }
+
+    pub fn call(&self, request: HostRequest) -> Result<serde_json::Value> {
+        self.0.lock().call(request)
     }
 }
 
 #[cfg(target_os = "macos")]
-pub struct HostClient(Mutex<TcpStream>);
+impl HostChannel {
+    fn call(&mut self, request: HostRequest) -> Result<serde_json::Value> {
+        self.last_id += 1;
+        let id = self.last_id;
+        // One that is too large fails here, before any of it is sent.
+        let frame = encode(&HostCall { id, request })?;
+        self.whole(|stream| Ok(stream.write_all(&frame)?))?;
+        loop {
+            // Waits without taking anything, so giving up leaves the connection as it was.
+            let waiting = self.stream.peek(&mut [0]).context("Chord didn't answer")?;
+            ensure!(waiting > 0, "Chord has quit");
+            let reply: HostReply = self.whole(read_frame)?;
+            if reply.id == id {
+                return reply.result.map_err(anyhow::Error::msg);
+            }
+        }
+    }
 
-#[cfg(target_os = "macos")]
-impl HostClient {
-    pub fn call(&self, request: HostRequest) -> Result<serde_json::Value> {
-        let mut stream = self.0.lock();
-        write_frame(&mut *stream, &request)?;
-        let response: Response = read_frame(&mut *stream)?;
-        response.result.map_err(anyhow::Error::msg)
+    /// Sends or receives a whole frame. After part of one, nothing further can be understood,
+    /// so the connection closes.
+    fn whole<R>(&mut self, transfer: impl FnOnce(&mut TcpStream) -> Result<R>) -> Result<R> {
+        transfer(&mut self.stream).inspect_err(|_| {
+            let _ = self.stream.shutdown(Shutdown::Both);
+        })
     }
 }
 
@@ -678,30 +743,17 @@ impl HostClient {
 pub async fn serve(address: String, token: String) -> Result<()> {
     let mut control = tokio::net::TcpStream::connect(&address).await?;
     control.set_nodelay(true)?;
-    write_async(
-        &mut control,
-        &Hello {
-            token: token.clone(),
-            channel: "control".into(),
-        },
-    )
-    .await?;
+    write_async(&mut control, &Hello::new(token.clone(), "control")).await?;
     let mut host = TcpStream::connect(&address)?;
     host.set_nodelay(true)?;
     host.set_read_timeout(Some(SETUP_TIMEOUT))?;
     host.set_write_timeout(Some(SETUP_TIMEOUT))?;
-    write_frame(
-        &mut host,
-        &Hello {
-            token,
-            channel: "host".into(),
-        },
-    )?;
+    write_frame(&mut host, &Hello::new(token, "host"))?;
     let config: WorkerConfig = read_async(&mut control).await?;
     // Relays each request to the handler thread and its answer back. A busy package
     // still ranks below keyboard capture and the panel, which ask for more.
     crate::scheduling::raise_current_thread(crate::scheduling::ThreadPriority::Initiated);
-    let host = Arc::new(HostClient(Mutex::new(host)));
+    let host = Arc::new(HostClient::new(host));
     let std_control = control.into_std()?;
     let mut reader = tokio::net::TcpStream::from_std(std_control.try_clone()?)?;
     let mut control = tokio::net::TcpStream::from_std(std_control)?;
@@ -728,13 +780,8 @@ pub async fn serve(address: String, token: String) -> Result<()> {
                 } else {
                     super::execute_package_request(ctx.clone(), request).await
                 };
-                write_async(
-                    &mut control,
-                    &Response {
-                        result: result.map_err(|error| format!("{error:#}")),
-                    },
-                )
-                .await?;
+                let reply = encode_reply(result, |result| Response { result })?;
+                control.write_all(&reply).await?;
             }
             Ok(())
         })
@@ -845,6 +892,34 @@ mod tests {
                 ("last wit".to_string(), true),
             ]
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_late_reply_is_not_taken_for_the_next_answer() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let worker = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        worker
+            .set_read_timeout(Some(Duration::from_millis(50)))
+            .unwrap();
+        let client = HostClient::new(worker);
+        let (mut chord, _) = listener.accept().unwrap();
+        let tap = |key: &str| HostRequest::Tap(key.into());
+        let reply = |chord: &mut TcpStream, id: u64| {
+            let result = Ok(serde_json::json!(id));
+            write_frame(chord, &HostReply { id, result }).unwrap();
+        };
+
+        let error = client.call(tap("a")).unwrap_err();
+        assert!(error.to_string().contains("didn't answer"), "{error:#}");
+        // The first answer arrives after all, then the second one.
+        reply(&mut chord, 1);
+        reply(&mut chord, 2);
+        assert_eq!(client.call(tap("b")).unwrap(), 2);
+        // A call that can't be sent leaves the connection usable.
+        assert!(client.call(tap(&"x".repeat(MAX_FRAME_BYTES))).is_err());
+        reply(&mut chord, 4);
+        assert_eq!(client.call(tap("c")).unwrap(), 4);
     }
 
     struct Fixture(PathBuf);
@@ -1415,10 +1490,9 @@ export default function() { return () => {}; }
             args: vec![],
         };
         let worker_of = |name: &str| {
-            workers()
-                .into_iter()
-                .find(|(worker, _)| worker == name)
-                .map(|(_, worker)| worker)
+            let packages = packages().lock();
+            let package = packages.loading.get(name).or(packages.loaded.get(name));
+            package?.supervisor()
         };
 
         // Loading a package starts nothing.
@@ -1427,29 +1501,50 @@ export default function() { return () => {}; }
             LoadedPackage::new(executable.clone(), config.clone(), None),
         );
         assert!(worker_of(&name).is_none());
-        assert!(is_running(&name));
 
         // Its first handler starts the worker, which its other handlers share.
-        let first = register_in(&name, registration()).await.unwrap();
-        let second = register_in(&name, registration()).await.unwrap();
+        let first = super::register(&name, registration()).await.unwrap();
+        let second = super::register(&name, registration()).await.unwrap();
         let worker = worker_of(&name).expect("registering a handler started no worker");
         for id in [&first, &second] {
             assert!(id.starts_with(&format!("{}:", worker.id)), "{id}");
             let (owner, handler) = worker_for_handler(id).unwrap();
             owner.request(invoke(&handler, "run")).await.unwrap();
         }
-        assert!(is_running(&name));
+        // It is in use once the reload that loads it is done.
+        assert!(!is_running(&name));
 
         // Keeping one handler keeps the worker; keeping none stops it, and the package
         // stays loaded for the next handler to start a new one.
-        retain_handlers(HashSet::from([first.clone()]), roots.clone()).await;
+        retain_handlers(HashSet::from([first.clone()]), roots.clone());
         assert!(Arc::ptr_eq(&worker_of(&name).unwrap(), &worker));
-        retain_handlers(HashSet::new(), roots.clone()).await;
+        assert!(is_running(&name));
+
+        // During a reload the chords in use keep their worker. A reload that fails leaves it
+        // alone; one that succeeds replaces it.
+        let reload = || LoadedPackage::new(executable.clone(), config.clone(), None);
+        for succeeds in [false, true] {
+            load_package(name.clone(), reload());
+            let next = super::register(&name, registration()).await.unwrap();
+            assert!(!Arc::ptr_eq(&worker_of(&name).unwrap(), &worker));
+            let (owner, handler) = worker_for_handler(&first).unwrap();
+            assert!(Arc::ptr_eq(&owner, &worker));
+            owner.request(invoke(&handler, "run")).await.unwrap();
+            if succeeds {
+                retain_handlers(HashSet::from([next.clone()]), roots.clone());
+                assert!(worker_for_handler(&first).is_err());
+                assert!(worker_for_handler(&next).is_ok());
+            } else {
+                discard_loading();
+                assert!(Arc::ptr_eq(&worker_of(&name).unwrap(), &worker));
+            }
+        }
+        retain_handlers(HashSet::new(), roots.clone());
         assert!(worker_of(&name).is_none());
         assert!(is_running(&name));
         let error = worker.request(Request::Ping).await.unwrap_err();
         assert!(error.to_string().contains("was unloaded"), "{error:#}");
-        let third = register_in(&name, registration()).await.unwrap();
+        let third = super::register(&name, registration()).await.unwrap();
         let replacement = worker_of(&name).unwrap();
         assert!(!Arc::ptr_eq(&replacement, &worker));
         assert!(third.starts_with(&format!("{}:", replacement.id)));
@@ -1459,19 +1554,26 @@ export default function() { return () => {}; }
         let broken = format!("broken-fixture-{}", uuid::Uuid::new_v4());
         load_package(
             broken.clone(),
-            LoadedPackage::new(fixture.0.join("no-such-chord"), config, None),
+            LoadedPackage::new(fixture.0.join("no-such-chord"), config.clone(), None),
         );
         for _ in 0..2 {
-            let error = register_in(&broken, registration()).await.unwrap_err();
+            let error = super::register(&broken, registration()).await.unwrap_err();
             assert!(
                 error.to_string().contains("failed to start package worker"),
                 "{error:#}"
             );
         }
-        assert!(!is_running(&broken));
+        retain_handlers(
+            HashSet::from([third]),
+            HashMap::from([
+                (name.clone(), fixture.0.clone()),
+                (broken.clone(), fixture.0.clone()),
+            ]),
+        );
+        assert!(is_running(&name) && !is_running(&broken));
 
         // Unloading forgets the packages and stops their workers.
-        retain_handlers(HashSet::new(), HashMap::new()).await;
+        retain_handlers(HashSet::new(), HashMap::new());
         assert!(!is_running(&name) && !is_running(&broken));
         assert!(
             replacement
@@ -1481,7 +1583,7 @@ export default function() { return () => {}; }
                 .to_string()
                 .contains("was unloaded")
         );
-        let error = register_in(&name, registration()).await.unwrap_err();
+        let error = super::register(&name, registration()).await.unwrap_err();
         assert!(error.to_string().contains("not loaded"), "{error:#}");
     }
 

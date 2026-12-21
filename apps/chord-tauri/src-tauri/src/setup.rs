@@ -1,4 +1,5 @@
 use crate::app::chord_mode_manager::{ChordModeManager, ChordModeManagerProvider};
+use crate::app::chord_package_manager::git::with_repos_store;
 use crate::app::chord_package_manager::{ChordPackageManager, ChordPackageManagerProvider};
 use crate::app::chord_package_store::{ChordPackageStore, ChordPackageStoreProvider};
 use crate::app::chord_runner::{ChordActionTaskRunner, ChordActionTaskRunnerProvider};
@@ -199,17 +200,25 @@ pub fn setup(app: &mut tauri::App) -> Result<()> {
 
 async fn load_chord_packages(handle: AppHandle) -> anyhow::Result<()> {
     let state = handle.app_state();
-    let store = &state.chord_package_manager().registry.git.git_repos_store;
-    let is_first_run = !store.has_persisted_state()?;
-    if let Err(error) = store.reconcile_default_repos(is_first_run) {
-        // Offline, say: the next launch tries again.
-        log::error!(
-            "Failed to install the built-in packages (first run: {is_first_run}); loading the existing ones: {error:#}"
-        );
+    let manager = state.chord_package_manager();
+    // The installed chords work right away; downloading new built-in packages can take a while.
+    let loaded = manager.reload_all().await;
+    if let Err(error) = &loaded {
+        log::error!("Failed to load the installed packages: {error:#}");
     }
-
-    let chord_pm = state.chord_package_manager();
-    chord_pm.reload_all().await?;
+    let has_packages = !manager.registry.git.git_repos_store.repos()?.is_empty();
+    if has_packages {
+        tauri_app::scripting::mark_chord_packages_ready(&handle);
+    }
+    let (changed, installed) =
+        with_repos_store(&handle, |store| Ok(store.reconcile_default_repos())).await?;
+    if let Err(error) = installed {
+        // Offline, say: the next launch tries again.
+        log::error!("Failed to install every built-in package: {error:#}");
+    }
+    if changed {
+        manager.reload_all().await?;
+    }
     Ok(())
 }
 

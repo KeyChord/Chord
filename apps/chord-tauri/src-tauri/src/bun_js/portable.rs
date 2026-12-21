@@ -1,6 +1,6 @@
 //! Linux and Windows launch Bun as a sidecar and share the package supervisor with macOS.
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -30,6 +30,7 @@ fn bun_command(executable: &Path) -> Result<Command> {
     };
     command.arg("--no-install").arg("--eval").arg(RUNTIME);
     command.env("CHORD_TARGET_TRIPLE", env!("CHORD_TARGET_TRIPLE"));
+    command.env("CHORD_VERSION", env!("CARGO_PKG_VERSION"));
     Ok(command)
 }
 
@@ -44,11 +45,11 @@ pub(super) fn worker_command(executable: &Path, address: &str, token: &str) -> R
     Ok(command)
 }
 
-pub async fn run_standalone_module_with_args(path: &Path, args: Vec<String>) -> Result<()> {
+pub async fn run_standalone_module_with_args(path: &Path, args: Vec<String>) -> Result<i32> {
     standalone("script", path, None, args).await
 }
 
-pub async fn run_standalone_export(path: &Path, export: String, args: Vec<String>) -> Result<()> {
+pub async fn run_standalone_export(path: &Path, export: String, args: Vec<String>) -> Result<i32> {
     standalone("export", path, Some(export), args).await
 }
 
@@ -57,7 +58,7 @@ async fn standalone(
     path: &Path,
     export: Option<String>,
     args: Vec<String>,
-) -> Result<()> {
+) -> Result<i32> {
     let path = path
         .canonicalize()
         .with_context(|| format!("could not open {}", path.display()))?;
@@ -73,6 +74,7 @@ async fn standalone(
         .status()
         .await
         .context("could not start Chord's Bun runtime")?;
-    ensure!(status.success(), "Bun exited with {status}");
-    Ok(())
+    status
+        .code()
+        .with_context(|| format!("Bun was stopped: {status}"))
 }

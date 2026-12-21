@@ -1,3 +1,4 @@
+use crate::json_store::JsonStoreExt;
 use crate::models::ChordLayout;
 use crate::startup::APP_STATE_STORE_PATH;
 use crate::state::{ChordPanelObservable, ChordPanelState, Observable};
@@ -7,7 +8,6 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
-use tauri_plugin_store::StoreExt;
 
 const LAYOUT_STORE_KEY: &str = "chordLayout";
 
@@ -21,10 +21,8 @@ impl ChordModePanel {
     pub fn init(&self) -> Result<()> {
         let layout = self
             .handle
-            .store(APP_STATE_STORE_PATH)?
-            .get(LAYOUT_STORE_KEY)
-            .map(serde_json::from_value)
-            .transpose()?
+            .json_store(APP_STATE_STORE_PATH)?
+            .read(LAYOUT_STORE_KEY)
             .unwrap_or_default();
         self.observable
             .set_state(|prev| ChordPanelState { layout, ..prev })?;
@@ -58,17 +56,9 @@ impl ChordModePanel {
     }
 
     pub fn set_layout(&self, layout: ChordLayout) -> Result<()> {
-        let store = self.handle.store(APP_STATE_STORE_PATH)?;
-        let previous = store.get(LAYOUT_STORE_KEY);
-        store.set(LAYOUT_STORE_KEY, serde_json::to_value(layout)?);
-        if let Err(error) = store.save() {
-            if let Some(previous) = previous {
-                store.set(LAYOUT_STORE_KEY, previous);
-            } else {
-                store.delete(LAYOUT_STORE_KEY);
-            }
-            return Err(error.into());
-        }
+        self.handle
+            .json_store(APP_STATE_STORE_PATH)?
+            .set(LAYOUT_STORE_KEY, layout)?;
         self.observable
             .set_state(|prev| ChordPanelState { layout, ..prev })?;
         self.position()?;

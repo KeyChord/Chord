@@ -87,6 +87,11 @@ enum Commands {
 }
 
 fn main() {
+    // Bun starts this executable again for its own helpers, such as the browser of
+    // `Bun.WebView`. This doesn't return in one of those.
+    #[cfg(target_os = "macos")]
+    chords_lib::run_bun_helper();
+
     // launchd runs the guardian from wherever the app was; it must not join a
     // development snapshot's log streams or hold its runtime lease.
     #[cfg(target_os = "macos")]
@@ -151,22 +156,16 @@ fn main() {
             }));
         }
         Some(Commands::Bun { script, args }) => {
-            if let Err(error) = run_cli(script, args) {
-                eprintln!("{error:#}");
-                std::process::exit(1);
-            }
+            exit_with(run_cli(script, args));
         }
         Some(Commands::Chord { sequence }) => {
             exit_on_error(dispatch_chord(sequence));
         }
         Some(Commands::Exec { command }) => {
-            exit_on_error(run_shell_cli(command));
+            exit_with(run_shell_cli(command));
         }
         Some(Commands::Run { file, export, args }) => {
-            if let Err(error) = run_export_cli(file, export, args) {
-                eprintln!("{error:#}");
-                std::process::exit(1);
-            }
+            exit_with(run_export_cli(file, export, args));
         }
         Some(Commands::CapsGuardian { .. }) => {
             exit_on_error(Err(anyhow::anyhow!("the Caps guardian runs only on macOS")));
@@ -221,12 +220,20 @@ fn exit_on_error(result: anyhow::Result<()>) {
     }
 }
 
-fn run_shell_cli(command: String) -> anyhow::Result<()> {
-    let status = chords_lib::shell_cli(&command)?;
-    if !status.success() {
-        anyhow::bail!("shell command exited with status {status}");
+/// Ends with the exit code of what was run, as a shell does.
+fn exit_with(result: anyhow::Result<i32>) {
+    match result {
+        Ok(0) => {}
+        Ok(code) => std::process::exit(code),
+        Err(error) => exit_on_error(Err(error)),
     }
-    Ok(())
+}
+
+fn run_shell_cli(command: String) -> anyhow::Result<i32> {
+    let status = chords_lib::shell_cli(&command)?;
+    status
+        .code()
+        .ok_or_else(|| anyhow::anyhow!("shell command was stopped: {status}"))
 }
 
 fn run_elevated_exec(encoded_args: Vec<String>) -> anyhow::Result<()> {
@@ -286,11 +293,11 @@ fn forward_app_command(_command: &str) -> anyhow::Result<()> {
     anyhow::bail!("Chord app commands are currently supported only on macOS")
 }
 
-fn run_cli(script: PathBuf, args: Vec<String>) -> anyhow::Result<()> {
+fn run_cli(script: PathBuf, args: Vec<String>) -> anyhow::Result<i32> {
     cli_worker::run(move || async move { chords_lib::run_script_with_args(script, args).await })
 }
 
-fn run_export_cli(file: PathBuf, export: String, args: Vec<String>) -> anyhow::Result<()> {
+fn run_export_cli(file: PathBuf, export: String, args: Vec<String>) -> anyhow::Result<i32> {
     cli_worker::run(move || async move { chords_lib::run_script_export(file, export, args).await })
 }
 

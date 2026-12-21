@@ -119,24 +119,37 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(typed, [keys.clone(), keys].concat());
-        // Gaps alternate 30 ms, 0 ms, ... and nothing follows the last key.
-        assert!(times[1] - times[0] >= Duration::from_millis(30));
-        assert!(times[2] - times[1] < Duration::from_millis(30));
-        assert!(started.elapsed() < Duration::from_millis(200));
+        // Gaps alternate 30 ms, 0 ms, ...
+        for gap in [0, 2, 4] {
+            assert!(times[gap + 1] - times[gap] >= Duration::from_millis(30));
+        }
+    }
+
+    #[test]
+    fn a_pause_of_zero_or_after_the_last_key_never_waits_for_a_timer() {
+        let hour = Duration::from_secs(3600);
+        for (repeat, intervals) in [(100, vec![]), (1, vec![Duration::ZERO, hour])] {
+            let mut calls = 0;
+            // This runtime has no timer, so waiting for one would panic.
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(type_keys(
+                    repeat,
+                    Key::parse_sequence("ab").unwrap(),
+                    intervals,
+                    |_| {
+                        calls += 1;
+                        Ok(())
+                    },
+                ))
+                .unwrap();
+            assert_eq!(calls, 2 * repeat);
+        }
     }
 
     #[tokio::test]
-    async fn untimed_typing_is_immediate_and_failures_stop_it() {
-        let started = Instant::now();
-        let mut calls = 0;
-        type_keys(100, Key::parse_sequence("ab").unwrap(), vec![], |_| {
-            calls += 1;
-            Ok(())
-        })
-        .await
-        .unwrap();
-        assert_eq!(calls, 200);
-        assert!(started.elapsed() < Duration::from_millis(100));
+    async fn a_failure_stops_typing() {
         let mut calls = 0;
         let error = type_keys(1, Key::parse_sequence("abc").unwrap(), vec![], |_| {
             calls += 1;

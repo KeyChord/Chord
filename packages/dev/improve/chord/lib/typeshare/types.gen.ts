@@ -218,7 +218,6 @@ export interface ChordInputState {
 
 export interface ChordJsPackage {
 	name: string;
-	files: Record<FilePathslug, string>;
 }
 
 /** The KeyboardEvent data exposed as a JavaScript handler's `this.event`. */
@@ -248,34 +247,6 @@ export interface ChordMacroEntry {
 
 export interface ChordMacrosState {
 	entries: ChordMacroEntry[];
-}
-
-/**
- * A handler is always a JavaScript module; native code is loaded by the module itself as a
- * Node-API add-on through `process.dlopen` (see `scripting.md`).
- */
-export interface ChordsFileHandler {
-	/** A path inside `js/` (e.g. `menu.js`). */
-	file: string;
-	args?: any[];
-}
-
-/** Currently, we only support overriding meta, but might support overriding chords in the future. */
-export interface ChordsFileImportOverride {
-	meta: Record<string, TomlValue>;
-}
-
-export interface ChordsFileImport {
-	file: string;
-	override?: ChordsFileImportOverride;
-}
-
-export interface RawChordsFile {
-	name: string;
-	meta?: Record<string, TomlValue>;
-	handlers?: Record<string, ChordsFileHandler>;
-	chords?: Record<string, TomlValue>;
-	imports?: ChordsFileImport[];
 }
 
 export interface CompiledChordsFileHandler {
@@ -330,7 +301,8 @@ export interface ChordPackage {
 	 */
 	displayName?: string;
 	jsPackage?: ChordJsPackage;
-	rawChordsFiles: Record<FilePathslug, RawChordsFile>;
+	/** Every chords file read for this platform, including any that didn't compile. */
+	chordsFiles: FilePathslug[];
 	compiledChordsFiles: Record<FilePathslug, CompiledChordsFile>;
 	globalChords: ChordReference[];
 }
@@ -387,6 +359,26 @@ export enum ChordLayout {
 export interface ChordPanelState {
 	isVisible: boolean;
 	layout: ChordLayout;
+}
+
+/**
+ * A handler is always a JavaScript module; native code is loaded by the module itself as a
+ * Node-API add-on through `process.dlopen` (see `scripting.md`).
+ */
+export interface ChordsFileHandler {
+	/** A path inside `js/` (e.g. `menu.js`). */
+	file: string;
+	args?: any[];
+}
+
+/** Currently, we only support overriding meta, but might support overriding chords in the future. */
+export interface ChordsFileImportOverride {
+	meta: Record<string, TomlValue>;
+}
+
+export interface ChordsFileImport {
+	file: string;
+	override?: ChordsFileImportOverride;
 }
 
 export interface DesktopAppMetadata {
@@ -495,6 +487,14 @@ export interface HintPanelState {
 export interface KeyboardState {
 	isCapsPressed: boolean;
 	isShiftPressed: boolean;
+}
+
+export interface RawChordsFile {
+	name: string;
+	meta?: Record<string, TomlValue>;
+	handlers?: Record<string, ChordsFileHandler>;
+	chords?: Record<string, TomlValue>;
+	imports?: ChordsFileImport[];
 }
 
 export interface ParsedChordsFile {
