@@ -8,6 +8,8 @@ use tauri::{
     window::{Effect, EffectState, EffectsBuilder},
 };
 
+const CHORDS_PAGE: &str = "/settings/chords";
+
 #[injectable]
 pub struct SettingsUi {
     pub handle: AppHandle,
@@ -90,8 +92,11 @@ impl SettingsUi {
 
     pub fn open_chords(&self) -> Result<WebviewWindow> {
         let window = self.get_or_create_window()?;
-        let url = window.url()?.join("/settings/chords")?;
-        window.navigate(url)?;
+        let current = window.url()?;
+        // Navigating reloads the page, which would discard a chords file being edited there.
+        if current.path().trim_end_matches('/') != CHORDS_PAGE {
+            window.navigate(current.join(CHORDS_PAGE)?)?;
+        }
         self.open()?;
         Ok(window)
     }
