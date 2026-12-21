@@ -78,8 +78,8 @@ html {
   --settings-header-tracking: 0.16px;
   --settings-label-font: 405 12.6px/16px "Inter Variable", sans-serif;
   --settings-label-tracking: 0.07px;
-  --settings-description-font: 400 9.7px/13px "Inter Variable", sans-serif;
-  --settings-description-tracking: 0.25px;
+  --settings-description-font: 400 11px/15px "Inter Variable", sans-serif;
+  --settings-description-tracking: 0.1px;
   --settings-key-font: 510 9.7px/13px "Geist Mono Variable", ui-monospace, monospace;
 }
 
@@ -89,7 +89,7 @@ html {
   --surface: #fff;
   --surface-foreground: #292929;
   --card: var(--surface);
-  --muted: #818181;
+  --muted: #696969;
   --muted-foreground: var(--muted);
   --primary: var(--accent);
   --primary-foreground: var(--accent-foreground);
@@ -704,7 +704,7 @@ html {
   --mac-row-active: rgb(0 0 0 / 6%);
   --mac-separator: rgb(0 0 0 / 9%);
   --mac-label: rgb(0 0 0 / 85%);
-  --mac-secondary: rgb(0 0 0 / 50%);
+  --mac-secondary: rgb(0 0 0 / 62%);
   --mac-tertiary: rgb(0 0 0 / 26%);
   --mac-control: rgb(0 0 0 / 6%);
   --mac-control-selected: #fff;

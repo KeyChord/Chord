@@ -141,7 +141,9 @@ function SettingsShell({ children }: { children: React.ReactNode }) {
   const settings = useSettingsState();
   // Waiting for the saved state keeps a collapsed sidebar from opening and sliding shut.
   if (settings.isPending) {
-    return null;
+    return (
+      <div role="status" aria-label="Loading settings" className="h-full w-full bg-background" />
+    );
   }
   return (
     <SettingsLayout savedSidebarCollapsed={settings.data?.isSettingsSidebarCollapsed ?? false}>
@@ -190,6 +192,7 @@ function SettingsLayout({
   }>({});
   const saveSidebarCollapsed = useMutation({
     mutationFn: (collapsed: boolean) => taurpc.setSettingsSidebarCollapsed(collapsed),
+    meta: { inlineError: true },
     onError: () => toast.danger("Could not save whether the sidebar is shown."),
   });
   const {
@@ -361,12 +364,12 @@ function SettingsLayout({
                     onOpenChange={group.collapsible ? setAdvancedOpen : undefined}
                   >
                     {group.collapsible ? (
-                      <CollapsibleTrigger className="group/advanced flex h-6 w-full items-center px-2.5 py-0 text-[11px] font-semibold tracking-[0.01em] text-sidebar-foreground/40 hover:text-sidebar-foreground/70">
+                      <CollapsibleTrigger className="group/advanced flex h-6 w-full items-center px-2.5 py-0 text-[11px] font-semibold tracking-[0.01em] text-sidebar-foreground/70 hover:text-sidebar-foreground/70">
                         {group.label}
                         <ChevronRight className="ml-auto size-3 transition-transform group-aria-expanded/advanced:rotate-90" />
                       </CollapsibleTrigger>
                     ) : (
-                      <div className="flex h-6 items-center px-2.5 text-[11px] font-semibold tracking-[0.01em] text-sidebar-foreground/40">
+                      <div className="flex h-6 items-center px-2.5 text-[11px] font-semibold tracking-[0.01em] text-sidebar-foreground/70">
                         {group.label}
                       </div>
                     )}
