@@ -1,20 +1,9 @@
+import { ALL_APPS_PATHSLUG, chordsFileAppId } from "@chord/dev.improve.chord.lib.state/chords-file";
 import { desktopPlatform } from "@chord/dev.improve.chord.lib.state/desktop-platform";
 
-/** Chords in this file work in every app (when they start with a symbol or 1-9). */
-const filename = `${desktopPlatform}.toml`;
-export const ALL_APPS_PATHSLUG = `chords/${filename}`;
+export { ALL_APPS_PATHSLUG, chordsFileAppId };
 
-/**
- * Mirrors the backend's `chords_file_app_id`: `chords/com/apple/finder/macos.toml` applies to
- * `com.apple.finder`. Root and bundled (`chords/@scope/…`) files apply to no app.
- */
-export function chordsFileAppId(pathslug: string): string | undefined {
-  const match = /^chords\/(.+)\/(?:macos|linux|windows)\.toml$/.exec(
-    pathslug.replaceAll("\\", "/"),
-  );
-  if (!match?.[1] || match[1].startsWith("@")) return undefined;
-  return match[1].replaceAll("/", ".");
-}
+const filename = `${desktopPlatform}.toml`;
 
 /** The file for an app's chords, or for chords that work in every app when `appId` is empty. */
 export function chordsFilePathslug(appId: string): string {

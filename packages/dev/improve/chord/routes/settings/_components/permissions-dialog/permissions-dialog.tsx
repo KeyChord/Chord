@@ -10,7 +10,6 @@ import {
 } from "@chord/dev.improve.chord.components.ui.dialog";
 import { StateQueries, usePermissionsState } from "@chord/dev.improve.chord.lib.state";
 import { MousePointer2 } from "lucide-react";
-import { useEffect } from "react";
 
 export function PermissionsDialog({ onDismiss }: { onDismiss: () => void }) {
   return (
@@ -31,21 +30,11 @@ function PermissionsDialogContent({
 }) {
   // Chord's state hears about a grant by itself, including while this window is in the background.
   const isAccessibilityEnabled = permissionsData.isAccessibilityEnabled ?? false;
-  const { refetch: refetchPermissions } = useQuery({
+  useQuery({
     queryKey: ["macos-permissions"],
     queryFn: () => taurpc.refreshPermissions(),
     refetchOnWindowFocus: "always",
   });
-  useEffect(() => {
-    const handleFocus = () => {
-      void refetchPermissions();
-    };
-
-    window.addEventListener("focus", handleFocus);
-    return () => {
-      window.removeEventListener("focus", handleFocus);
-    };
-  }, [refetchPermissions]);
   const openAccessibilitySettingsMutation = useMutation({
     mutationFn: taurpc.openAccessibilitySettings,
   });

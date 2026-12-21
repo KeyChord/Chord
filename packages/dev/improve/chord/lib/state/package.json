@@ -11,7 +11,10 @@
 		"#appearance": "./appearance.ts",
 		"#panel-preferences": "./panel-preferences.ts",
 		"#activation-keys": "./activation-keys.ts",
-		"#instant-mode-modifier": "./instant-mode-modifier.ts"
+		"#instant-mode-modifier": "./instant-mode-modifier.ts",
+		"#query-client": "./query-client.ts",
+		"#drafts": "./drafts.ts",
+		"#chords-file": "./chords-file.ts"
 	},
 	"exports": {
 		".": "./+.ts",
@@ -20,7 +23,10 @@
 		"./appearance": "./+appearance.ts",
 		"./panel-preferences": "./+panel-preferences.ts",
 		"./activation-keys": "./+activation-keys.ts",
-		"./instant-mode-modifier": "./+instant-mode-modifier.ts"
+		"./instant-mode-modifier": "./+instant-mode-modifier.ts",
+		"./query-client": "./+query-client.ts",
+		"./drafts": "./+drafts.ts",
+		"./chords-file": "./+chords-file.ts"
 	},
 	"dependencies": {
 		"@chord/dev.improve.chord.api.taurpc": "workspace:*",

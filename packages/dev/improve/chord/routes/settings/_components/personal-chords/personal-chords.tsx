@@ -42,6 +42,8 @@ import {
   useChordPackageManagerState,
   useDesktopAppManagerState,
 } from "@chord/dev.improve.chord.lib.state";
+import { useDrafts } from "@chord/dev.improve.chord.lib.state/drafts";
+import { errorMessage } from "@chord/dev.improve.chord.lib.state/query-client";
 import { AppWindow, ChevronRight, FileText, Folder, Globe } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
@@ -68,6 +70,18 @@ const DEFAULT_PACKAGE = "default";
  * overwrite changes made on disk since then. */
 type Edit = { base: string; draft: string };
 type EditUpdate = (current: Edit | null) => Edit | null;
+
+function isEdit(value: unknown): value is Edit {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    "base" in value &&
+    typeof value.base === "string" &&
+    "draft" in value &&
+    typeof value.draft === "string"
+  );
+}
+
 type FileRef = { dirname: string; pathslug: string };
 
 function fileKey({ dirname, pathslug }: FileRef) {
@@ -134,8 +148,7 @@ export function PersonalChordsContent({
   search?: string;
 }) {
   const [selected, setSelected] = useState<FileRef | null>(null);
-  // Drafts are kept per file so switching files doesn't discard unsaved edits.
-  const [edits, setEdits] = useState<Record<string, Edit>>({});
+  const [edits, updateEdit] = useDrafts("chords-files", isEdit);
   const [addingTo, setAddingTo] = useState<string | null>(null);
   const current = currentFile(listing.packages, selected);
   const existing = listing.packages.map((pkg) => pkg.dirname);
@@ -161,12 +174,7 @@ export function PersonalChordsContent({
             key={key}
             file={file}
             edit={edits[key] ?? null}
-            onEdit={(update) => {
-              setEdits(({ [key]: previous, ...others }) => {
-                const next = update(previous ?? null);
-                return next ? { ...others, [key]: next } : others;
-              });
-            }}
+            onEdit={(update) => updateEdit(key, update)}
           />
         </section>
       </SettingsInspector>
@@ -211,6 +219,7 @@ export function PersonalChordsContent({
             packages={listing.packages}
             defaultDirname={addingTo ?? DEFAULT_PACKAGE}
             appIds={appIds}
+            apps={apps}
             open={addingTo !== null}
             onOpenChange={(open) => setAddingTo(open ? (addingTo ?? DEFAULT_PACKAGE) : null)}
             onOpen={(file) => {
@@ -476,6 +485,7 @@ function AddFileButton({
   packages,
   defaultDirname,
   appIds,
+  apps,
   open,
   onOpenChange,
   onOpen,
@@ -483,6 +493,7 @@ function AddFileButton({
   packages: PersonalPackageFiles[];
   defaultDirname: string;
   appIds: string[];
+  apps: Record<string, DesktopAppMetadata>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onOpen: (file: FileRef) => void;
@@ -589,7 +600,9 @@ function AddFileButton({
           </div>
           <datalist id="personal-chords-app-ids">
             {suggestions.map((id) => (
-              <option key={id} value={id} />
+              <option key={id} value={id}>
+                {apps[id]?.displayName?.trim()}
+              </option>
             ))}
           </datalist>
           {invalid && (
@@ -845,20 +858,12 @@ function DeleteFileButton({
 }
 
 function ErrorMessage({ error }: { error: unknown }) {
-  const message =
-    typeof error === "string"
-      ? error
-      : error instanceof Error
-        ? error.message
-        : error && typeof error === "object" && "Message" in error
-          ? String(error.Message)
-          : "Something went wrong. Try again.";
   return (
     <pre
       role="alert"
       className="whitespace-pre-wrap break-words font-mono text-xs text-destructive"
     >
-      {message}
+      {errorMessage(error)}
     </pre>
   );
 }

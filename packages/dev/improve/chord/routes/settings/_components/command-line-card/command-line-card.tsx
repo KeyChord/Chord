@@ -1,10 +1,10 @@
 import { desktopPlatform } from "@chord/dev.improve.chord.lib.state";
-import { useMutation } from "@chord/com.npmjs.tanstack__react-query";
+import { useMutation, useQuery } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
 import { Button } from "@chord/dev.improve.chord.components.ui.button";
 import { Card, CardContent } from "@chord/dev.improve.chord.components.ui.card";
 import { StateQueries, useSettingsState } from "@chord/dev.improve.chord.lib.state";
-import { useEffect } from "react";
+import { errorMessage } from "@chord/dev.improve.chord.lib.state/query-client";
 
 export function CommandLineCard() {
   return (
@@ -21,14 +21,14 @@ function CommandLineCardContent({
 }) {
   const { cliCommand, isCliInstalled } = settingsData;
   const install = useMutation({ mutationFn: taurpc.installCli });
-  const refresh = useMutation({ mutationFn: taurpc.refreshCliInstallation });
-  const { mutate: refreshStatus } = refresh;
-  useEffect(() => {
-    refreshStatus();
-    const onFocus = () => refreshStatus();
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [refreshStatus]);
+  // Updates the settings state; the command may be added or removed outside Chord.
+  const refresh = useQuery({
+    queryKey: ["cli-installation"],
+    queryFn: async () => {
+      await taurpc.refreshCliInstallation();
+      return true;
+    },
+  });
   const error = install.error ?? refresh.error;
 
   return (
@@ -82,16 +82,4 @@ function CommandLineCardContent({
       </CardContent>
     </Card>
   );
-}
-
-function errorMessage(error: unknown): string {
-  if (
-    error &&
-    typeof error === "object" &&
-    "Message" in error &&
-    typeof error.Message === "string"
-  ) {
-    return error.Message;
-  }
-  return error instanceof Error ? error.message : String(error);
 }

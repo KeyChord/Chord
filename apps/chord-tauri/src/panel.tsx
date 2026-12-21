@@ -1,9 +1,10 @@
 // The Hint Panel's own page. Its web content process stays loaded while Chord runs, so it
 // leaves out Settings: the router, its routes and their styles.
-import { QueryClient, QueryClientProvider } from '@chord/com.npmjs.tanstack__react-query';
+import { QueryClientProvider } from '@chord/com.npmjs.tanstack__react-query';
 import { ChordsPage } from '@chord/dev.improve.chord.routes.chords.index';
 import { followAppearance, refreshAppearance } from '@chord/dev.improve.chord.lib.state/appearance';
-import { panelFontStyles } from '@chord/dev.improve.chord.lib.state/panel-preferences';
+import { panelFontStyles, subscribePanelPreferences } from '@chord/dev.improve.chord.lib.state/panel-preferences';
+import { createQueryClient, notifyWithoutTimers } from '@chord/dev.improve.chord.lib.state/query-client';
 import { listen } from '@tauri-apps/api/event';
 import { attachConsole } from '@tauri-apps/plugin-log';
 import ReactDOM from 'react-dom/client';
@@ -23,10 +24,12 @@ const applyFonts = () => {
 	fontStyles.textContent = panelFontStyles();
 };
 applyFonts();
-window.addEventListener('storage', applyFonts);
+subscribePanelPreferences(applyFonts);
 void listen('chorder-will-show', applyFonts);
 
-const queryClient = new QueryClient();
+// Each key draws as soon as its state arrives.
+notifyWithoutTimers();
+const queryClient = createQueryClient();
 const rootElement = document.getElementById('root');
 
 if (rootElement && !rootElement.innerHTML) {

@@ -35,7 +35,7 @@ function render(
   } = {},
 ) {
   const client = new QueryClient();
-  client.setQueryData(["tauri-observable-states"], {
+  for (const [id, value] of Object.entries({
     settings: {
       instantModeModifier,
       typingSoundsEnabled,
@@ -43,7 +43,9 @@ function render(
       controlSpaceEnabled,
       capsActivation,
     },
-  });
+  })) {
+    client.setQueryData([`tauri-state:${id}`], { [id]: value });
+  }
   client.setQueryData(["voice-over-uses-caps-lock"], true);
   return renderToString(
     <QueryClientProvider client={client}>

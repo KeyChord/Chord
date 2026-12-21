@@ -6,7 +6,9 @@ import type {
 import { useMutation } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
 import { AppIcon } from "@chord/dev.improve.chord.routes.settings._components.app-icon";
+import { ALL_APPS_PATHSLUG, chordsFileAppId } from "@chord/dev.improve.chord.lib.state/chords-file";
 import { useId, useState } from "react";
+import { errorMessage } from "@chord/dev.improve.chord.lib.state/query-client";
 
 export interface PlaceholderEntry {
   packageName: string;
@@ -23,11 +25,11 @@ export function listPlaceholders(packages: ChordPackage[]): PlaceholderEntry[] {
     Object.values(pkg.compiledChordsFiles)
       .toSorted((a, b) => a.pathslug.localeCompare(b.pathslug))
       .flatMap((file) => {
-        const appPath = /^chords\/(?!@)(.+)\/macos\.toml$/.exec(file.pathslug)?.[1];
+        const appId = chordsFileAppId(file.pathslug);
         return file.placeholders.map((placeholder) => ({
           packageName: pkg.name,
           pathslug: file.pathslug,
-          appId: appPath?.replaceAll("/", "."),
+          appId,
           placeholder,
         }));
       }),
@@ -126,7 +128,7 @@ function PlaceholderRow({ entry, app }: { entry: PlaceholderEntry; app?: Desktop
               Default <code className="font-mono">{placeholder.default}</code>
             </>
           )}
-          {pathslug !== "chords/macos.toml" && <> · {pathslug}</>}
+          {pathslug !== ALL_APPS_PATHSLUG && <> · {pathslug}</>}
         </span>
         {error && (
           <span role="alert" className="mac-row-subtitle text-destructive">
@@ -176,10 +178,4 @@ function PlaceholderRow({ entry, app }: { entry: PlaceholderEntry; app?: Desktop
       />
     </form>
   );
-}
-
-function errorMessage(error: unknown) {
-  return error && typeof error === "object" && "Message" in error
-    ? String(error.Message)
-    : String(error);
 }

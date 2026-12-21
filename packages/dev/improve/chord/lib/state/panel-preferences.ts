@@ -1,6 +1,8 @@
 // Hint Panel preferences chosen in Settings. Settings and the panel share this storage;
 // the panel reads it each time it draws, so a change applies at the next chord.
 
+import { DRAFTS_KEY_PREFIX } from '#drafts';
+
 const COLLAPSE_EARLIER_KEYS_KEY = 'chord-collapse-earlier-keys';
 const TEXT_FONT_KEY = 'chord-panel-text-font';
 const KEY_FONT_KEY = 'chord-panel-key-font';
@@ -84,8 +86,12 @@ export function setPanelDensity(density: PanelDensity) {
 
 /** Calls `onChange` when Settings changes a preference in another window; returns the unsubscribe. */
 export function subscribePanelPreferences(onChange: () => void) {
-	window.addEventListener('storage', onChange);
-	return () => window.removeEventListener('storage', onChange);
+	const listener = (event: StorageEvent) => {
+		// Settings also keeps unsaved edits in this storage, and writes them on every key.
+		if (!event.key?.startsWith(DRAFTS_KEY_PREFIX)) onChange();
+	};
+	window.addEventListener('storage', listener);
+	return () => window.removeEventListener('storage', listener);
 }
 
 /** The CSS that gives the panel the chosen fonts; empty with the defaults. */

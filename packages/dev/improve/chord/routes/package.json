@@ -12,7 +12,8 @@
 		"@chord/com.npmjs.tanstack__react-query": "workspace:*",
 		"@chord/com.npmjs.tanstack__react-router": "workspace:*",
 		"react": "^19.3.1",
-		"@chord/dev.improve.chord.components.ui.toast": "workspace:*"
+		"@chord/dev.improve.chord.components.ui.toast": "workspace:*",
+		"@chord/dev.improve.chord.lib.state": "workspace:*"
 	},
 	"devDependencies": {
 		"@types/react": "^19.3.0",

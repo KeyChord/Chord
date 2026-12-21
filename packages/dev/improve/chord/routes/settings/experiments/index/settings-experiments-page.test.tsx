@@ -15,7 +15,9 @@ afterAll(() => {
 
 function betaSwitch(betaUpdatesEnabled: boolean) {
   const client = new QueryClient();
-  client.setQueryData(["tauri-observable-states"], { settings: { betaUpdatesEnabled } });
+  for (const [id, value] of Object.entries({ settings: { betaUpdatesEnabled } })) {
+    client.setQueryData([`tauri-state:${id}`], { [id]: value });
+  }
   const html = renderToString(
     <QueryClientProvider client={client}>
       <SettingsExperimentsPage />

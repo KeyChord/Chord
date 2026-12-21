@@ -7,7 +7,7 @@ export const Route = createFileRoute('/')({
 		const label = getCurrentWindow().label;
 
 		if (label === 'settings') {
-			const states = JSON.parse(await taurpc.getCurrentStates());
+			const states = JSON.parse(await taurpc.getStates(['settings']));
 			throw redirect({ to: states.settings.isOnboardingComplete ? '/settings' : '/onboarding' });
 		}
 
