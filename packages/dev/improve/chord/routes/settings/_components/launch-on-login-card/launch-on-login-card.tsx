@@ -39,7 +39,8 @@ import {
   type PanelKeyFont,
   type PanelTextFont,
 } from "@chord/dev.improve.chord.lib.state/panel-preferences";
-import { useState, type CSSProperties } from "react";
+import { SegmentedControl } from "@chord/dev.improve.chord.routes.settings._components.segmented-control";
+import { useState } from "react";
 
 export function LaunchOnLoginCard() {
   return (
@@ -60,7 +61,8 @@ function LaunchOnLoginCardContent({
 }) {
   const permissions = permissionsData;
   const settings = settingsData;
-  const tabStartsChord = settings.activationKeys?.leader === "Tab" || settings.activationKeys?.push === "Tab";
+  const tabStartsChord =
+    settings.activationKeys?.leader === "Tab" || settings.activationKeys?.push === "Tab";
   const toggleAutostartMutation = useMutation({
     mutationFn: taurpc.toggleAutostart,
   });
@@ -140,9 +142,11 @@ function LaunchOnLoginCardContent({
             <SettingSwitchRow
               id="hide-hint-panel-by-default"
               label={tabStartsChord ? "Hide when a chord starts" : "Hide until I press Tab"}
-              description={tabStartsChord
-                ? "Tab is an activation key. Turn this setting off to show the panel when a chord starts."
-                : "Start chord mode without the panel. Press Tab to show it when you need a reminder."}
+              description={
+                tabStartsChord
+                  ? "Tab is an activation key. Turn this setting off to show the panel when a chord starts."
+                  : "Start chord mode without the panel. Press Tab to show it when you need a reminder."
+              }
               checked={settings.isChordPanelHiddenByDefault}
               disabled={toggleHideHintPanelByDefaultMutation.isPending}
               onCheckedChange={() => {
@@ -235,39 +239,24 @@ function HintPanelStyleRow() {
   const layout = useChordPanelState().data?.layout ?? ChordLayout.SidebarLeft;
   const setLayout = useMutation({ mutationFn: taurpc.setHintPanelLayout });
   const shown = setLayout.isPending && setLayout.variables ? setLayout.variables : layout;
-  const index = HINT_PANEL_STYLES.findIndex(({ value }) => value === shown);
   return (
     <div className="preference-row">
       <div className="min-w-0 flex-1">
-        <span id="hint-panel-style-label" className="preference-label">
-          Style
-        </span>
+        <span className="preference-label">Style</span>
         <p className="preference-description">
           {shown === ChordLayout.FloatingBottom
             ? "Everything you type, left to right, in an overlay along the bottom of the screen."
             : "The keys you can press next, in a sidebar beside the last key you typed."}
         </p>
       </div>
-      <div
-        role="radiogroup"
-        aria-labelledby="hint-panel-style-label"
-        className="mac-segmented appearance-segmented"
-        style={{ "--count": HINT_PANEL_STYLES.length, "--index": index } as CSSProperties}
-      >
-        {HINT_PANEL_STYLES.map(({ value, label }) => (
-          <button
-            key={value}
-            type="button"
-            role="radio"
-            aria-checked={shown === value}
-            className="mac-segment"
-            disabled={setLayout.isPending}
-            onClick={() => setLayout.mutate(value)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        label="Hint Panel style"
+        className="appearance-segmented"
+        segments={HINT_PANEL_STYLES}
+        value={shown}
+        disabled={setLayout.isPending}
+        onChange={(value) => setLayout.mutate(value)}
+      />
     </div>
   );
 }
@@ -280,41 +269,26 @@ const HINT_PANEL_DENSITIES = Object.entries(PANEL_DENSITIES).map(([value, { labe
 /** Cozy or Compact rows in the sidebar, after Discord's message display options. */
 function HintPanelDensityRow() {
   const [density, setDensity] = useState(getPanelDensity);
-  const index = HINT_PANEL_DENSITIES.findIndex(({ value }) => value === density);
   return (
     <div className="preference-row">
       <div className="min-w-0 flex-1">
-        <span id="hint-panel-density-label" className="preference-label">
-          Density
-        </span>
+        <span className="preference-label">Density</span>
         <p className="preference-description">
           {density === "compact"
             ? "Smaller keys with little space between rows, so long lists fit at a glance."
             : "Larger keys with room between rows, sized to your screen."}
         </p>
       </div>
-      <div
-        role="radiogroup"
-        aria-labelledby="hint-panel-density-label"
-        className="mac-segmented appearance-segmented"
-        style={{ "--count": HINT_PANEL_DENSITIES.length, "--index": index } as CSSProperties}
-      >
-        {HINT_PANEL_DENSITIES.map(({ value, label }) => (
-          <button
-            key={value}
-            type="button"
-            role="radio"
-            aria-checked={density === value}
-            className="mac-segment"
-            onClick={() => {
-              setPanelDensity(value);
-              setDensity(value);
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        label="Hint Panel density"
+        className="appearance-segmented"
+        segments={HINT_PANEL_DENSITIES}
+        value={density}
+        onChange={(value) => {
+          setPanelDensity(value);
+          setDensity(value);
+        }}
+      />
     </div>
   );
 }
@@ -322,34 +296,19 @@ function HintPanelDensityRow() {
 /** Light or Dark for Settings and the Hint Panel, or Auto to follow macOS, as a segmented control. */
 function AppearanceRow() {
   const [appearance, setSelected] = useState(getAppearance);
-  const index = APPEARANCES.findIndex(({ value }) => value === appearance);
   return (
     <div className="preference-row">
-      <span id="appearance-label" className="preference-label">
-        Appearance
-      </span>
-      <div
-        role="radiogroup"
-        aria-labelledby="appearance-label"
-        className="mac-segmented appearance-segmented"
-        style={{ "--count": APPEARANCES.length, "--index": index } as CSSProperties}
-      >
-        {APPEARANCES.map(({ value, label }) => (
-          <button
-            key={value}
-            type="button"
-            role="radio"
-            aria-checked={appearance === value}
-            className="mac-segment"
-            onClick={() => {
-              setSelected(value);
-              void setAppearance(value);
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <span className="preference-label">Appearance</span>
+      <SegmentedControl
+        label="Appearance"
+        className="appearance-segmented"
+        segments={APPEARANCES}
+        value={appearance}
+        onChange={(value) => {
+          setSelected(value);
+          void setAppearance(value);
+        }}
+      />
     </div>
   );
 }
