@@ -140,12 +140,30 @@ fn install_copy(bundle: &Path, destination: &Path) -> Result<()> {
         .args(["-dr", "com.apple.quarantine"])
         .arg(&staging)
         .status();
-    if destination.exists() {
-        std::fs::remove_dir_all(destination)
+    swap_in(&staging, destination)
+}
+
+/// Moves `staging` to `destination`. What was there goes only once the new one has its place,
+/// and comes back if it can't have it.
+fn swap_in(staging: &Path, destination: &Path) -> Result<()> {
+    let previous = destination.with_extension("app.previous");
+    let replaces = destination.exists();
+    if replaces {
+        let _ = std::fs::remove_dir_all(&previous);
+        std::fs::rename(destination, &previous)
             .with_context(|| format!("Could not replace {}", destination.display()))?;
     }
-    std::fs::rename(&staging, destination)
-        .with_context(|| format!("Could not move Chord to {}", destination.display()))
+    if let Err(error) = std::fs::rename(staging, destination) {
+        if replaces {
+            let _ = std::fs::rename(&previous, destination);
+        }
+        return Err(error)
+            .with_context(|| format!("Could not move Chord to {}", destination.display()));
+    }
+    if replaces && let Err(error) = std::fs::remove_dir_all(&previous) {
+        log::warn!("Could not remove the copy of Chord that was replaced: {error}");
+    }
+    Ok(())
 }
 
 /// Installs the running app in /Applications, quits, and opens the installed copy, ejecting
@@ -179,6 +197,25 @@ fn shell_quote(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_older_copy_is_replaced_only_when_the_new_one_can_take_its_place() {
+        let root = std::env::temp_dir().join(format!("chord-install-{}", uuid::Uuid::new_v4()));
+        let (staging, destination) = (root.join("Chord.app.installing"), root.join("Chord.app"));
+        std::fs::create_dir_all(&destination).unwrap();
+        std::fs::write(destination.join("version"), "old").unwrap();
+
+        assert!(swap_in(&staging, &destination).is_err());
+        let version = || std::fs::read_to_string(destination.join("version")).unwrap();
+        assert_eq!(version(), "old");
+
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("version"), "new").unwrap();
+        swap_in(&staging, &destination).unwrap();
+        assert_eq!(version(), "new");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn finds_the_bundle_of_the_main_executable() {
