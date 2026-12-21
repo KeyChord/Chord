@@ -4,7 +4,6 @@ import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
 import { Button } from "@chord/dev.improve.chord.components.ui.button";
 import {
   MAX_LOG_TEXT_BYTES,
-  type AppLogEntry,
   type AppLogLevel,
   logMessageBytes,
   truncateLogMessage,
@@ -22,7 +21,9 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import { errorMessage } from "@chord/dev.improve.chord.lib.state/query-client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createDisplayRows, type LocalLogRow, type LocalRowKind } from "#display-rows";
 
 const levelStyles: Record<AppLogLevel, string> = {
   trace: "text-zinc-400 dark:text-zinc-500",
@@ -36,40 +37,6 @@ const DIVIDER_TEXT = "-".repeat(120);
 const MAX_HIGHLIGHTS_PER_MESSAGE = 20;
 const MAX_LOCAL_ROWS = 256;
 const MAX_SEARCH_MATCHES = 10_000;
-
-type LocalRowKind = "command" | "divider" | "error" | "output";
-
-interface LocalLogRow {
-  afterEntry: number;
-  id: number;
-  kind: LocalRowKind;
-  message: string;
-}
-
-type DisplayRow =
-  | { entry: AppLogEntry; key: string; kind: "entry" }
-  | { key: string; kind: "local"; row: LocalLogRow };
-
-function createDisplayRows(entries: AppLogEntry[], localRows: LocalLogRow[]): DisplayRow[] {
-  const rows: DisplayRow[] = [];
-  const localRowsByEntry = new Map<number, LocalLogRow[]>();
-  for (const row of localRows) {
-    const afterEntry = Math.min(row.afterEntry, entries.length);
-    const groupedRows = localRowsByEntry.get(afterEntry) ?? [];
-    groupedRows.push(row);
-    localRowsByEntry.set(afterEntry, groupedRows);
-  }
-  for (let index = 0; index <= entries.length; index += 1) {
-    for (const row of localRowsByEntry.get(index) ?? []) {
-      rows.push({ key: `local-${row.id}`, kind: "local", row });
-    }
-    const entry = entries[index];
-    if (entry) {
-      rows.push({ entry, key: `entry-${index}-${entry.level}`, kind: "entry" });
-    }
-  }
-  return rows;
-}
 
 function capLocalRows(rows: LocalLogRow[]) {
   const retained: LocalLogRow[] = [];
@@ -94,28 +61,6 @@ function commandPrompt(command: string) {
   return trimmed === "chord" || trimmed.startsWith("chord ")
     ? `$ ${trimmed}`
     : `$ chord ${trimmed}`;
-}
-
-function messageFromError(error: unknown) {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  if (typeof error === "string") {
-    return error;
-  }
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "Message" in error &&
-    typeof error.Message === "string"
-  ) {
-    return error.Message;
-  }
-  try {
-    return JSON.stringify(error);
-  } catch {
-    return "Unknown error running Chord command";
-  }
 }
 
 function formatCurrentTime(date: Date) {
@@ -167,6 +112,16 @@ function highlightedMessage(message: string, query: string) {
   return parts;
 }
 
+/** Ticks on its own, so a clock doesn't redraw the whole log every second. */
+function CurrentTime() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(new Date()), 1_000);
+    return () => window.clearInterval(interval);
+  }, []);
+  return formatCurrentTime(now);
+}
+
 export function SettingsLogPage() {
   const { clear, entries, status } = useLogStream();
   const backdropRef = useRef<HTMLPreElement>(null);
@@ -174,9 +129,7 @@ export function SettingsLogPage() {
   const scrollRef = useRef<HTMLTextAreaElement>(null);
   const [command, setCommand] = useState("");
   const [copied, setCopied] = useState(false);
-  const [currentMatch, setCurrentMatch] = useState(0);
-  const [currentTime, setCurrentTime] = useState(() => new Date());
-  const [isRunningCommand, setIsRunningCommand] = useState(false);
+  const [currentMatch, setCurrentMatch] = useState<number | null>(null);
   const [isFollowing, setIsFollowing] = useState(true);
   const [localRows, setLocalRows] = useState<LocalLogRow[]>([]);
   const [query, setQuery] = useState("");
@@ -197,12 +150,7 @@ export function SettingsLogPage() {
   }
 
   useEffect(() => {
-    const interval = window.setInterval(() => setCurrentTime(new Date()), 1_000);
-    return () => window.clearInterval(interval);
-  }, []);
-
-  useEffect(() => {
-    setCurrentMatch(0);
+    setCurrentMatch(null);
   }, [query]);
 
   useEffect(() => {
@@ -234,14 +182,22 @@ export function SettingsLogPage() {
     if (matches.length === 0) {
       return;
     }
-    const nextMatch = (currentMatch + direction + matches.length) % matches.length;
+    const nextMatch =
+      currentMatch === null
+        ? direction === 1
+          ? 0
+          : matches.length - 1
+        : (currentMatch + direction + matches.length) % matches.length;
     setCurrentMatch(nextMatch);
     setIsFollowing(false);
     const textarea = scrollRef.current;
     if (textarea) {
       const matchStart = matches[nextMatch];
+      const returnFocus = document.activeElement;
       textarea.focus();
       textarea.setSelectionRange(matchStart, matchStart + query.length);
+      // Selecting scrolls to the match only in the focused text; typing continues in Find.
+      if (returnFocus instanceof HTMLElement) returnFocus.focus();
     }
   }
 
@@ -285,47 +241,44 @@ export function SettingsLogPage() {
   }
 
   function addDivider() {
-    appendLocalRows(entries.length, [{ kind: "divider", message: DIVIDER_TEXT }]);
+    appendLocalRows(entries.at(-1)?.id ?? 0, [{ kind: "divider", message: DIVIDER_TEXT }]);
     setIsFollowing(true);
   }
 
-  async function runCommand(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const submittedCommand = command.trim();
-    if (!submittedCommand || isRunningCommand) {
-      return;
-    }
-
-    const afterEntry = entries.length;
-    setCommand("");
-    setIsRunningCommand(true);
-    setIsFollowing(true);
-    appendLocalRows(afterEntry, [{ kind: "command", message: commandPrompt(submittedCommand) }]);
-
-    try {
-      const output = await taurpc.runChordCommand(submittedCommand);
+  const runCommand = useMutation({
+    mutationFn: ({ submitted }: { submitted: string; afterEntry: number }) =>
+      taurpc.runChordCommand(submitted),
+    // The log shows what went wrong, after the command.
+    meta: { inlineError: true },
+    onSuccess: ({ stdout, stderr, exitCode }, { afterEntry }) => {
       const rows: { kind: LocalRowKind; message: string }[] = [];
-      const stdout = output.stdout.trimEnd();
-      const stderr = output.stderr.trimEnd();
-      if (stdout) {
-        rows.push({ kind: "output", message: stdout });
-      }
-      if (stderr) {
-        rows.push({ kind: "error", message: stderr });
-      }
-      if (!stdout && !stderr && output.exitCode !== 0) {
+      if (stdout.trimEnd()) rows.push({ kind: "output", message: stdout.trimEnd() });
+      if (stderr.trimEnd()) rows.push({ kind: "error", message: stderr.trimEnd() });
+      if (rows.length === 0 && exitCode !== 0) {
         rows.push({
           kind: "error",
-          message: `Chord command exited with code ${output.exitCode ?? "unknown"}.`,
+          message: `Chord command exited with code ${exitCode ?? "unknown"}.`,
         });
       }
       appendLocalRows(afterEntry, rows);
-    } catch (error) {
-      appendLocalRows(afterEntry, [{ kind: "error", message: messageFromError(error) }]);
-    } finally {
-      setIsRunningCommand(false);
-      setIsFollowing(true);
-    }
+    },
+    onError: (error, { afterEntry }) =>
+      appendLocalRows(afterEntry, [
+        { kind: "error", message: errorMessage(error, "The command failed.") },
+      ]),
+    onSettled: () => setIsFollowing(true),
+  });
+  const isRunningCommand = runCommand.isPending;
+
+  function submitCommand(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const submitted = command.trim();
+    if (!submitted || isRunningCommand) return;
+    const afterEntry = entries.at(-1)?.id ?? 0;
+    setCommand("");
+    setIsFollowing(true);
+    appendLocalRows(afterEntry, [{ kind: "command", message: commandPrompt(submitted) }]);
+    runCommand.mutate({ submitted, afterEntry });
   }
 
   const statusLabel =
@@ -371,6 +324,7 @@ export function SettingsLogPage() {
               className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 text-xs shadow-none outline-none placeholder:text-muted-foreground"
               value={query}
               placeholder="Find"
+              aria-label="Find in the log"
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
@@ -383,7 +337,13 @@ export function SettingsLogPage() {
             />
             {query ? (
               <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
-                {matches.length === 0 ? "No matches" : `${currentMatch + 1} of ${matches.length}`}
+                {matches.length === 0
+                  ? "No matches"
+                  : currentMatch === null
+                    ? matches.length === 1
+                      ? "1 match"
+                      : `${matches.length} matches`
+                    : `${currentMatch + 1} of ${matches.length}`}
               </span>
             ) : null}
           </div>
@@ -469,7 +429,7 @@ export function SettingsLogPage() {
 
         <form
           className="flex shrink-0 items-center gap-2 border-t bg-zinc-50 px-2.5 py-2 dark:bg-zinc-800/60"
-          onSubmit={(event) => void runCommand(event)}
+          onSubmit={submitCommand}
         >
           <span
             className="shrink-0 select-none text-xs font-semibold text-zinc-500 dark:text-zinc-400"
@@ -514,7 +474,7 @@ export function SettingsLogPage() {
       <div className="flex shrink-0 items-center justify-between gap-4 text-[11px] text-muted-foreground">
         <div className="flex items-center gap-3">
           <span className="text-xs text-foreground">
-            Current time: [{formatCurrentTime(currentTime)}]
+            Current time: [<CurrentTime />]
           </span>
           <Button type="button" variant="secondary" size="sm" onClick={addDivider}>
             <Scissors />

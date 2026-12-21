@@ -13,9 +13,13 @@ export type AppLogLevel = "trace" | "debug" | "info" | "warn" | "error";
 export type LogConnectionStatus = "connecting" | "live" | "unavailable";
 
 export interface AppLogEntry {
+  /** Counts up in the order entries appear, and stays the entry's own as older ones drop out. */
+  id: number;
   level: AppLogLevel;
   message: string;
 }
+
+type ReceivedEntry = Omit<AppLogEntry, "id">;
 
 interface LogStreamValue {
   clear: () => void;
@@ -70,13 +74,13 @@ export function truncateLogMessage(message: string) {
   return `${message.slice(0, end)}${TRUNCATION_MARKER}`;
 }
 
-function normalizeEntry(entry: AppLogEntry): AppLogEntry {
+function normalizeEntry<T extends ReceivedEntry>(entry: T): T {
   const message = truncateLogMessage(entry.message);
   return message === entry.message ? entry : { ...entry, message };
 }
 
-function capEntries(entries: AppLogEntry[]) {
-  const retained: AppLogEntry[] = [];
+function capEntries<T extends ReceivedEntry>(entries: T[]) {
+  const retained: T[] = [];
   let retainedBytes = 0;
 
   for (
@@ -97,11 +101,11 @@ function capEntries(entries: AppLogEntry[]) {
   return retained;
 }
 
-function entriesMatch(left: AppLogEntry, right: AppLogEntry) {
+function entriesMatch(left: ReceivedEntry, right: ReceivedEntry) {
   return left.level === right.level && left.message === right.message;
 }
 
-function mergeHistoryWithLive(history: AppLogEntry[], live: AppLogEntry[]) {
+export function mergeHistoryWithLive(history: ReceivedEntry[], live: ReceivedEntry[]) {
   if (live.length === 0) {
     return capEntries(history);
   }
@@ -131,11 +135,15 @@ export function LogStreamProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     let historyLoaded = false;
     let flushTimer: number | undefined;
-    let liveBatch: AppLogEntry[] = [];
+    let liveBatch: ReceivedEntry[] = [];
     let unlisten: (() => void) | undefined;
-    let pendingEntries: AppLogEntry[] = [];
+    let pendingEntries: ReceivedEntry[] = [];
+    let lastId = 0;
+    const identify = (received: ReceivedEntry[]) =>
+      received.map((entry) => ({ ...entry, id: ++lastId }));
 
     function flushLiveBatch() {
+      window.clearTimeout(flushTimer);
       flushTimer = undefined;
       if (cancelled || liveBatch.length === 0) {
         liveBatch = [];
@@ -147,10 +155,11 @@ export function LogStreamProvider({ children }: { children: React.ReactNode }) {
         pendingEntries = capEntries([...pendingEntries, ...batch]);
         return;
       }
-      setEntries((previous) => capEntries([...previous, ...batch]));
+      const added = identify(batch);
+      setEntries((previous) => capEntries([...previous, ...added]));
     }
 
-    function queueLiveEntry(entry: AppLogEntry) {
+    function queueLiveEntry(entry: ReceivedEntry) {
       liveBatch.push(entry);
       if (flushTimer === undefined) {
         flushTimer = window.setTimeout(flushLiveBatch, LOG_BATCH_INTERVAL_MS);
@@ -181,12 +190,15 @@ export function LogStreamProvider({ children }: { children: React.ReactNode }) {
           level: normalizeLevel(entry.level),
           message: truncateLogMessage(entry.message),
         }));
+        // Entries still waiting for the next batch are in the history too.
+        flushLiveBatch();
         if (!cancelled) {
-          setEntries(mergeHistoryWithLive(history, pendingEntries));
+          setEntries(identify(mergeHistoryWithLive(history, pendingEntries)));
         }
       } catch {
+        flushLiveBatch();
         if (!cancelled && pendingEntries.length > 0) {
-          setEntries(capEntries(pendingEntries));
+          setEntries(identify(capEntries(pendingEntries)));
         }
       }
       historyLoaded = true;
