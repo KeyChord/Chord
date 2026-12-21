@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "imports": {
+    "#recorded-shortcut": "./recorded-shortcut.ts",
     "#settings-global-shortcuts-page": "./settings-global-shortcuts-page.tsx"
   },
   "exports": {
@@ -11,6 +12,7 @@
   "dependencies": {
     "@chord/com.npmjs.tanstack__react-query": "workspace:*",
     "@chord/dev.improve.chord.api.taurpc": "workspace:*",
+    "@chord/dev.improve.chord.components.ui.alert-dialog": "workspace:*",
     "@chord/dev.improve.chord.components.ui.group-card": "workspace:*",
     "@chord/dev.improve.chord.lib.state": "workspace:*",
     "@chord/dev.improve.chord.routes.settings._components.shortcut-keys": "workspace:*",

@@ -1,5 +1,14 @@
 import { useMutation } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
+import {
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@chord/dev.improve.chord.components.ui.alert-dialog";
 import { Button } from "@chord/dev.improve.chord.components.ui.button";
 import {
   DropdownMenu,
@@ -10,6 +19,7 @@ import { toast } from "@chord/dev.improve.chord.components.ui.toast";
 import type { GitRepo, ThirdPartyPackage } from "@chord/dev.improve.chord.lib.typeshare";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Ellipsis, ExternalLink, FlaskConical, ShieldOff, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { useSetApprovals } from "#package-approvals";
 
 const CORE_REPO = "keychord/chords-chord";
@@ -41,6 +51,7 @@ export function PackageActions({
     onSuccess: () => toast.success(`Removed ${name}.`),
   });
   const revoke = useSetApprovals();
+  const [confirming, setConfirming] = useState(false);
   const busy = preRelease.isPending || remove.isPending || revoke.isPending;
   const removable = repo && repo.slug.toLowerCase() !== CORE_REPO;
   const hasMenu = Boolean(repo || thirdParty);
@@ -93,13 +104,29 @@ export function PackageActions({
               </DropdownMenuItem>
             ) : null}
             {removable ? (
-              <DropdownMenuItem variant="destructive" onSelect={() => remove.mutate(repo.slug)}>
+              <DropdownMenuItem variant="destructive" onSelect={() => setConfirming(true)}>
                 <Trash2 />
-                Remove
+                Remove…
               </DropdownMenuItem>
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
+      )}
+      {removable && (
+        <AlertDialogContent size="sm" isOpen={confirming} onOpenChange={setConfirming}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove {name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Its chords stop working right away. You can install it again from the chord catalog.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => remove.mutate(repo.slug)}>
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
       )}
     </div>
   );

@@ -22,6 +22,7 @@ import {
   segmentPanelProps,
 } from "@chord/dev.improve.chord.routes.settings._components.segmented-control";
 import { useId, useMemo, useState } from "react";
+import { errorMessage } from "@chord/dev.improve.chord.lib.state/query-client";
 
 export function SettingsChordsPage({ configurePackage }: { configurePackage?: string }) {
   return (
@@ -138,7 +139,9 @@ export function SettingsChordsPageContent({
           <label className="mac-search">
             <Search size={13} aria-hidden="true" />
             <input
-              aria-label={view === "packages" ? "Search packages" : "Search your chords files"}
+              aria-label={
+                view === "packages" ? "Search packages and chords" : "Search your chords files"
+              }
               placeholder="Search"
               value={view === "packages" ? search : localSearch}
               onChange={(event) =>
@@ -252,15 +255,18 @@ function DefaultGlobalPrefixSetting() {
             autoComplete="off"
             spellCheck={false}
             maxLength={1}
-            disabled={save.isPending}
+            onFocus={(event) => event.currentTarget.select()}
+            onBlur={() => {
+              if (!draft) setDraft(null);
+            }}
+            // Read-only rather than disabled, which would drop the focus after every change.
+            readOnly={save.isPending}
           />
         </div>
       </div>
       {save.isError ? (
         <p role="alert" className="mac-section-footer text-destructive">
-          {typeof save.error === "object" && "Message" in save.error
-            ? String(save.error.Message)
-            : String(save.error)}
+          {errorMessage(save.error)}
         </p>
       ) : null}
     </div>

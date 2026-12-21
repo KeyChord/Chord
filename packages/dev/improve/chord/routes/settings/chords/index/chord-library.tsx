@@ -12,6 +12,7 @@ import type {
   ThirdPartyPackage,
 } from "@chord/dev.improve.chord.lib.typeshare";
 import { useActivationKeys } from "@chord/dev.improve.chord.lib.state";
+import { chordsFileAppId } from "@chord/dev.improve.chord.lib.state/chords-file";
 import {
   activationKeysLabel,
   DEFAULT_ACTIVATION_KEYS,
@@ -50,6 +51,8 @@ export interface LibraryChord {
   appLabel: string;
 }
 
+const EVERY_APP = "Every app";
+
 /** Keep registry priority and distinguish identical triggers in different files and packages. */
 export function listLibraryChords(
   packages: ChordPackage[],
@@ -57,20 +60,17 @@ export function listLibraryChords(
   apps: Record<string, DesktopAppMetadata>,
 ): LibraryChord[] {
   return packages
-    .flatMap((pkg) =>
-      Object.values(pkg.compiledChordsFiles).flatMap((file) => {
-        const appPath = /^chords\/(?!@)(.+)\/macos\.toml$/.exec(file.pathslug)?.[1];
-        const fileAppId = appPath?.replaceAll("/", ".");
+    .flatMap((pkg) => {
+      const globalIds = new Set(
+        pkg.globalChords.map((ref) => chordId(pkg.name, ref.chordsFilePathslug, ref.chord)),
+      );
+      return Object.values(pkg.compiledChordsFiles).flatMap((file) => {
+        const fileAppId = chordsFileAppId(file.pathslug);
         return file.chords.map((chord) => {
-          const global = pkg.globalChords.some(
-            (ref) =>
-              ref.chordsFilePathslug === file.pathslug &&
-              ref.chord.index === chord.index &&
-              ref.chord.rawTrigger === chord.rawTrigger,
-          );
-          const appId = global ? undefined : fileAppId;
+          const id = chordId(pkg.name, file.pathslug, chord);
+          const appId = globalIds.has(id) ? undefined : fileAppId;
           return {
-            id: JSON.stringify([pkg.name, file.pathslug, chord.index, chord.rawTrigger]),
+            id,
             chord,
             packageName: pkg.name,
             pathslug: file.pathslug,
@@ -78,12 +78,16 @@ export function listLibraryChords(
             appId,
             appLabel: appId
               ? apps[appId]?.displayName?.trim() || file.name.trim() || appId
-              : "Every app",
+              : EVERY_APP,
           };
         });
-      }),
-    )
+      });
+    })
     .toSorted((a, b) => Number(b.personal) - Number(a.personal));
+}
+
+function chordId(packageName: string, pathslug: string, chord: Chord) {
+  return JSON.stringify([packageName, pathslug, chord.index, chord.rawTrigger]);
 }
 
 const CORE_PACKAGE = "@keychord/chords-chord";
@@ -104,6 +108,8 @@ export interface LibraryPackage {
   thirdParty?: ThirdPartyPackage;
   /** Problems from the last reload: files that didn't load. */
   errors?: string[];
+  /** The chords a search found, when it's they that match and not the package itself. */
+  matches?: LibraryChord[];
 }
 
 /** Where each package came from and what went wrong loading it, for the cards' actions. */
@@ -147,10 +153,7 @@ export function listLibraryPackages(
       displayName: pkg.displayName,
       chords,
       placeholders: listPlaceholders([pkg]),
-      fileCount: new Set([
-        ...Object.keys(pkg.rawChordsFiles),
-        ...Object.keys(pkg.compiledChordsFiles),
-      ]).size,
+      fileCount: new Set([...pkg.chordsFiles, ...Object.keys(pkg.compiledChordsFiles)]).size,
       appLabels: [...new Set(chords.map((row) => row.appLabel))],
       appId: appIds.size === 1 ? chords[0]?.appId : undefined,
     };
@@ -420,15 +423,17 @@ export function PackageContents({
   entry: LibraryPackage;
   apps: Record<string, DesktopAppMetadata>;
 }) {
+  const shown = entry.matches ?? entry.chords;
+  const showsPlaceholders = entry.placeholders.length > 0 && !entry.matches;
   const groups = useMemo(() => {
     const byApp = new Map<string | undefined, LibraryChord[]>();
-    for (const row of entry.chords) {
+    for (const row of shown) {
       const group = byApp.get(row.appId);
       if (group) group.push(row);
       else byApp.set(row.appId, [row]);
     }
     return [...byApp];
-  }, [entry.chords]);
+  }, [shown]);
   const resolve = useMemo(() => placeholderKeys(entry.placeholders), [entry.placeholders]);
   return (
     <>
@@ -442,7 +447,7 @@ export function PackageContents({
         </p>
       ))}
       {/* Inside the package's card, small headings mark each part. */}
-      {entry.placeholders.length > 0 && (
+      {showsPlaceholders && (
         <>
           <div className="mac-row mac-subheader">Placeholders</div>
           <PackagePlaceholders entries={entry.placeholders} apps={apps} inline />
@@ -450,7 +455,7 @@ export function PackageContents({
       )}
       {groups.map(([appId, chords]) => (
         <div key={appId ?? "global"}>
-          {(groups.length > 1 || entry.placeholders.length > 0) && (
+          {(groups.length > 1 || showsPlaceholders) && (
             <div className="mac-row mac-subheader" title={appId}>
               {chords[0]!.appLabel}
             </div>
@@ -468,6 +473,31 @@ export function PackageContents({
 function matchesSearch(labels: string[], search: string) {
   const query = search.trim().toLocaleLowerCase();
   return !query || labels.some((label) => label.toLocaleLowerCase().includes(query));
+}
+
+/** Opening every card a short search such as "e" matches would list thousands of chords. */
+const MAX_DISCLOSED_MATCHES = 100;
+
+/**
+ * The packages a search finds: whole ones by package or app name, others with just the chords
+ * whose name contains it or whose keys start with it. Keys keep their case, as `M` is Shift-M.
+ */
+export function searchPackages(packages: LibraryPackage[], search: string): LibraryPackage[] {
+  const keys = search.trim();
+  if (!keys) return packages;
+  return packages.flatMap((entry) => {
+    const apps = entry.appLabels.filter((label) => label !== EVERY_APP);
+    if (matchesSearch([entry.name, entry.displayName ?? "", ...apps], search)) return [entry];
+    const resolve = placeholderKeys(entry.placeholders);
+    const matches = entry.chords.filter(
+      ({ chord, pathslug }) =>
+        matchesSearch([chord.name], search) ||
+        chord.rawTrigger
+          .replace(/<[^<>]*>/g, (token) => resolve(pathslug, token) ?? token)
+          .startsWith(keys),
+    );
+    return matches.length > 0 ? [{ ...entry, matches }] : [];
+  });
 }
 
 /**
@@ -577,10 +607,29 @@ export function ChordLibrary({
   const dragRef = useRef<DragState | null>(null);
   const [dragging, setDragging] = useState<{ name: string; drop?: Drop } | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const visible = useMemo(
-    () => packages.filter((entry) => matchesSearch([entry.name, ...entry.appLabels], search)),
-    [packages, search],
-  );
+  const visible = useMemo(() => searchPackages(packages, search), [packages, search]);
+  // Found chords show without a click, until their card is closed or the search changes.
+  const disclosesMatches =
+    visible.reduce((count, entry) => count + (entry.matches?.length ?? 0), 0) <=
+    MAX_DISCLOSED_MATCHES;
+  const [toggledMatches, setToggledMatches] = useState<{ search: string; names: string[] }>({
+    search: "",
+    names: [],
+  });
+  const toggledNames = toggledMatches.search === search ? toggledMatches.names : [];
+  const isOpen = (entry: LibraryPackage) =>
+    entry.matches
+      ? disclosesMatches !== toggledNames.includes(entry.name)
+      : expanded.has(entry.name);
+  const toggleEntry = (entry: LibraryPackage) => {
+    if (!entry.matches) return toggle(entry.name);
+    setToggledMatches({
+      search,
+      names: toggledNames.includes(entry.name)
+        ? toggledNames.filter((name) => name !== entry.name)
+        : [...toggledNames, entry.name],
+    });
+  };
   // Waiting for approval first, then failed; alphabetical within each.
   const visibleUnloaded = useMemo(
     () =>
@@ -814,13 +863,17 @@ export function ChordLibrary({
               </>
             )
           }
-          count={plural(entry.chords.length, "chord")}
+          count={
+            entry.matches
+              ? `${entry.matches.length} of ${plural(entry.chords.length, "chord")}`
+              : plural(entry.chords.length, "chord")
+          }
           chevron="down"
           headerLabel={`Show ${entry.name} chords`}
           listLabel={`${entry.name} details`}
-          open={expanded.has(entry.name)}
+          open={isOpen(entry)}
           dragging={dragging?.name === entry.name}
-          onOpenChange={() => toggle(entry.name)}
+          onOpenChange={() => toggleEntry(entry)}
           edge={
             reordering && (
               // The shared Button drops `title` and handles presses itself.
@@ -890,12 +943,12 @@ export function ChordLibrary({
             <p>
               {packages.length + unloaded.length === 0
                 ? "Your package library is empty"
-                : "No packages found"}
+                : "Nothing matches your search"}
             </p>
             <p className="mac-row-subtitle mt-1">
               {packages.length + unloaded.length === 0
                 ? "Use Browse Chords to find a package."
-                : "Try a different package name or app."}
+                : "Try a package, an app, or a chord's name or keys."}
             </p>
           </div>
         </div>

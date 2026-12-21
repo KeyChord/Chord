@@ -23,6 +23,7 @@ const {
   listLibraryPackages,
   movePackage,
   packageTitle,
+  searchPackages,
 } = await import("#chord-library");
 const { listPlaceholders, PackagePlaceholders } =
   await import("@chord/dev.improve.chord.routes.settings._components.package-placeholders");
@@ -33,7 +34,7 @@ afterAll(() => {
 function pkg(name: string): ChordPackage {
   return {
     name,
-    rawChordsFiles: {},
+    chordsFiles: [],
     globalChords: [],
     compiledChordsFiles: {
       "chords/macos.toml": {
@@ -74,10 +75,12 @@ function render(
     packageRepos: Object.fromEntries(repos.map((repo) => [`@keychord/${repo.name}`, repo.slug])),
   };
   const client = new QueryClient();
-  client.setQueryData(["tauri-observable-states"], {
+  for (const [id, value] of Object.entries({
     "chord-package-manager": state,
     settings: { defaultGlobalPrefixForPlaceholders: ";" },
-  });
+  })) {
+    client.setQueryData([`tauri-state:${id}`], { [id]: value });
+  }
   client.setQueryData(["personal-packages"], {
     root: "/Users/me/.chord/packages",
     packages: [
@@ -293,6 +296,55 @@ test("each package aggregates its files, chord count, and app scopes", () => {
   expect(rows[0]?.appId).toBeUndefined();
   expect(rows[1]?.chords).toHaveLength(0);
   expect(rows[1]?.fileCount).toBe(0);
+});
+
+test("search finds packages by name, and chords by name or the keys they start with", () => {
+  const source = pkg("finder");
+  const file = source.compiledChordsFiles["chords/macos.toml"]!;
+  const chord = file.chords[0]!;
+  file.chords = [
+    { ...chord, index: 0, name: "New Window", rawTrigger: "/s" },
+    { ...chord, index: 1, name: "Move to Trash", rawTrigger: "Mt" },
+  ] as typeof file.chords;
+  const packages = listLibraryPackages(
+    [source, { ...pkg("empty"), compiledChordsFiles: {} }],
+    new Set(),
+    {},
+  );
+  const found = (search: string) =>
+    searchPackages(packages, search).map((entry) => [
+      entry.name,
+      entry.matches?.map((row) => row.chord.name),
+    ]);
+  const name = packages[0]!.name;
+  expect(found("finder")).toEqual([[name, undefined]]);
+  expect(found("trash")).toEqual([[name, ["Move to Trash"]]]);
+  expect(found("/s")).toEqual([[name, ["New Window"]]]);
+  expect(found("Mt")).toEqual([[name, ["Move to Trash"]]]);
+  expect(found("mt")).toEqual([]);
+  expect(found("nothing like this")).toEqual([]);
+  // "Every app" is a label for global chords, not an app someone looks for.
+  expect(found("every")).toEqual([]);
+  expect(searchPackages(packages, " ")).toBe(packages);
+});
+
+test("a search that finds chords shows just those, without opening the package by hand", () => {
+  const source = pkg("finder");
+  const file = source.compiledChordsFiles["chords/macos.toml"]!;
+  const chord = file.chords[0]!;
+  file.chords = [
+    { ...chord, index: 0, name: "New Window", rawTrigger: "/s" },
+    { ...chord, index: 1, name: "Move to Trash", rawTrigger: "Mt" },
+  ] as typeof file.chords;
+  const packages = listLibraryPackages([source], new Set(), {});
+  const html = renderToString(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChordLibrary packages={packages} apps={{}} search="trash" />
+    </QueryClientProvider>,
+  ).replaceAll("<!-- -->", "");
+  expect(html).toContain("1 of 2 chords");
+  expect(html).toContain("Move to Trash");
+  expect(html).not.toContain("New Window");
 });
 
 test("app-scoped chords use friendly names while global chords remain available everywhere", () => {

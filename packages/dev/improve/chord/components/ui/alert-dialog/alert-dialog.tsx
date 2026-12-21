@@ -9,13 +9,19 @@ function AlertDialog({
 }: Omit<ComponentProps<typeof HeroAlertDialog>, "isOpen"> & { open?: boolean }) {
   return <HeroAlertDialog {...props} isOpen={open} />;
 }
+/** Pass `isOpen` and `onOpenChange` to open it without a trigger, such as from a menu item. */
 function AlertDialogContent({
   children,
   size = "default",
+  isOpen,
+  onOpenChange,
   ...props
-}: ComponentProps<typeof HeroAlertDialog.Dialog> & { size?: "default" | "sm" }) {
+}: ComponentProps<typeof HeroAlertDialog.Dialog> &
+  Pick<ComponentProps<typeof HeroAlertDialog.Backdrop>, "isOpen" | "onOpenChange"> & {
+    size?: "default" | "sm";
+  }) {
   return (
-    <HeroAlertDialog.Backdrop>
+    <HeroAlertDialog.Backdrop isOpen={isOpen} onOpenChange={onOpenChange}>
       <HeroAlertDialog.Container size={size === "sm" ? "sm" : "md"}>
         <HeroAlertDialog.Dialog {...props}>{children}</HeroAlertDialog.Dialog>
       </HeroAlertDialog.Container>

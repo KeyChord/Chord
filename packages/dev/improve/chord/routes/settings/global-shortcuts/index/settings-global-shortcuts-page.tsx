@@ -1,10 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
+import {
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@chord/dev.improve.chord.components.ui.alert-dialog";
 import { GroupCard } from "@chord/dev.improve.chord.components.ui.group-card";
 import { StateQueries, useDesktopAppManagerState } from "@chord/dev.improve.chord.lib.state";
 import { ShortcutKeys } from "@chord/dev.improve.chord.routes.settings._components.shortcut-keys";
 import { AppWindow, Command, Search, X } from "lucide-react";
 import { useState } from "react";
+import { recordedShortcut } from "#recorded-shortcut";
 
 export function SettingsGlobalShortcutsPage() {
   return (
@@ -38,7 +48,7 @@ function SettingsGlobalShortcutsPageContent({
       });
     },
   });
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["global-shortcuts"],
     queryFn: taurpc.listGlobalShortcutMappings,
   });
@@ -84,6 +94,18 @@ function SettingsGlobalShortcutsPageContent({
 
       {isLoading ? (
         <GroupCard title="Loading shortcuts…" />
+      ) : isError && !data ? (
+        <div role="alert">
+          <GroupCard
+            icon={<Command size={17} strokeWidth={1.6} />}
+            title="Couldn't load your shortcuts"
+            actions={
+              <button type="button" className="mac-button" onClick={() => void refetch()}>
+                Try Again
+              </button>
+            }
+          />
+        </div>
       ) : mappings.length === 0 ? (
         <GroupCard
           icon={<Command size={17} strokeWidth={1.6} />}
@@ -155,6 +177,7 @@ function GlobalShortcutRow({
   const queryClient = useQueryClient();
   const [draftShortcut, setDraftShortcut] = useState(mapping.shortcut);
   const [isRecording, setIsRecording] = useState(false);
+  const [isConfirming, setIsConfirming] = useState(false);
   const isDirty = draftShortcut.trim() !== mapping.shortcut;
   const updateGlobalShortcutMappingMutation = useMutation({
     mutationFn: ({ oldShortcut, newShortcut }: { oldShortcut: string; newShortcut: string }) =>
@@ -205,22 +228,15 @@ function GlobalShortcutRow({
       <button
         type="button"
         onKeyDown={(event) => {
+          // Until recording starts this is an ordinary button: Enter and Space click it.
+          if (!isRecording) return;
           event.preventDefault();
-
           if (event.key === "Escape") {
             setIsRecording(false);
             setDraftShortcut(mapping.shortcut);
             return;
           }
-
-          if (!isRecording) {
-            if (event.key === "Enter" || event.key === " ") {
-              setIsRecording(true);
-            }
-            return;
-          }
-
-          const nextShortcut = serializeShortcutEvent(event);
+          const nextShortcut = recordedShortcut(event);
           if (nextShortcut) {
             setDraftShortcut(nextShortcut);
             setIsRecording(false);
@@ -245,66 +261,26 @@ function GlobalShortcutRow({
         data-borderless
         aria-label={`Remove ${mapping.shortcut}`}
         title="Remove this shortcut"
-        onClick={() => {
-          onRemove(mapping.shortcut);
-        }}
+        onClick={() => setIsConfirming(true)}
         disabled={isRemoving || updateGlobalShortcutMappingMutation.isPending}
       >
         <X size={14} aria-hidden="true" />
       </button>
+      <AlertDialogContent size="sm" isOpen={isConfirming} onOpenChange={setIsConfirming}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Remove this shortcut?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Chords that use “{hotkeyTitle(mapping.hotkeyId)}” in {appLabel} stop working until their
+            package reserves a shortcut again.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={() => onRemove(mapping.shortcut)}>
+            Remove
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
     </div>
   );
-}
-
-function serializeShortcutEvent(event: React.KeyboardEvent<HTMLButtonElement>) {
-  const key = normalizeShortcutKey(event.key);
-  if (!key) {
-    return null;
-  }
-
-  const modifiers = [
-    event.metaKey ? "cmd" : null,
-    event.ctrlKey ? "ctrl" : null,
-    event.altKey ? "option" : null,
-    event.shiftKey ? "shift" : null,
-  ].filter(Boolean);
-
-  const shortcutParts = isModifierKey(key) ? modifiers : [...modifiers, key];
-  if (shortcutParts.length === 0) {
-    return null;
-  }
-
-  return shortcutParts.join("+");
-}
-
-function normalizeShortcutKey(key: string) {
-  switch (key) {
-    case "Meta":
-      return "cmd";
-    case "Control":
-      return "ctrl";
-    case "Alt":
-      return "option";
-    case "Shift":
-      return "shift";
-    case " ":
-    case "Spacebar":
-      return "space";
-    case "CapsLock":
-      return "capslock";
-    case "ArrowUp":
-      return "up";
-    case "ArrowDown":
-      return "down";
-    case "ArrowLeft":
-      return "left";
-    case "ArrowRight":
-      return "right";
-    default:
-      return key.length === 1 ? key.toLowerCase() : key.toLowerCase();
-  }
-}
-
-function isModifierKey(key: string) {
-  return key === "cmd" || key === "ctrl" || key === "option" || key === "shift";
 }
