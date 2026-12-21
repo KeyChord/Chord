@@ -14,6 +14,9 @@ import {
   SegmentedControl,
   segmentPanelProps,
 } from "@chord/dev.improve.chord.routes.settings._components.segmented-control";
+import { toast } from "@chord/dev.improve.chord.components.ui.toast";
+import { useDrafts } from "@chord/dev.improve.chord.lib.state/drafts";
+import { errorMessage } from "@chord/dev.improve.chord.lib.state/query-client";
 import { Braces, Hash, Pencil, Trash2 } from "lucide-react";
 import { Fragment, useId, useMemo, useState, type ComponentProps } from "react";
 import { sequenceLines, sequenceToText, textToSequence } from "#macro-sequence-text";
@@ -102,11 +105,41 @@ export function MacrosContent({ entries }: { entries: ChordMacroEntry[] }) {
   );
 }
 
+/** A macro's form as typed so far, under its reference, or `NEW_MACRO` for the one being added. */
+interface MacroDraft {
+  name: string;
+  text: string;
+}
+
+const NEW_MACRO = "new";
+
+function isMacroDraft(value: unknown): value is MacroDraft {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    "name" in value &&
+    typeof value.name === "string" &&
+    "text" in value &&
+    typeof value.text === "string"
+  );
+}
+
+function useMacroDrafts() {
+  return useDrafts("macros", isMacroDraft);
+}
+
+function savedMacro(entry?: ChordMacroEntry): MacroDraft {
+  return {
+    name: entry?.target.type === "named" ? entry.target.value : "",
+    text: sequenceToText(entry?.sequence ?? ""),
+  };
+}
+
 const features = tableFeatures({});
 
 /** One row per named macro, in Chord's order (by name); a row being edited becomes its form. */
 function NamedMacroTable({ entries }: { entries: ChordMacroEntry[] }) {
-  const [editing, setEditing] = useState<string | null>(null);
+  const [drafts, updateDraft] = useMacroDrafts();
   const columns = useMemo<ColumnDef<typeof features, ChordMacroEntry>[]>(
     () => [
       {
@@ -133,10 +166,15 @@ function NamedMacroTable({ entries }: { entries: ChordMacroEntry[] }) {
       {
         id: "actions",
         header: () => <span className="sr-only">Actions</span>,
-        cell: ({ row }) => <MacroActions entry={row.original} onEdit={() => setEditing(row.id)} />,
+        cell: ({ row }) => (
+          <MacroActions
+            entry={row.original}
+            onEdit={() => updateDraft(row.id, () => savedMacro(row.original))}
+          />
+        ),
       },
     ],
-    [],
+    [updateDraft],
   );
   const table = useTable({
     features,
@@ -162,10 +200,13 @@ function NamedMacroTable({ entries }: { entries: ChordMacroEntry[] }) {
       )}
       <tbody>
         {table.getRowModel().rows.map((row) =>
-          editing === row.id ? (
+          drafts[row.id] ? (
             <tr key={row.id}>
               <td colSpan={columnCount}>
-                <NamedMacroEditor entry={row.original} onDone={() => setEditing(null)} />
+                <NamedMacroEditor
+                  entry={row.original}
+                  onDone={() => updateDraft(row.id, () => null)}
+                />
               </td>
             </tr>
           ) : (
@@ -191,8 +232,10 @@ function NamedMacroTable({ entries }: { entries: ChordMacroEntry[] }) {
 }
 
 function NamedMacroEditor({ entry, onDone }: { entry?: ChordMacroEntry; onDone?: () => void }) {
-  const [name, setName] = useState(entry?.target.type === "named" ? entry.target.value : "");
-  const [text, setText] = useState(sequenceToText(entry?.sequence ?? ""));
+  const key = entry ? reference(entry.target) : NEW_MACRO;
+  const [drafts, updateDraft] = useMacroDrafts();
+  const { name, text } = drafts[key] ?? savedMacro(entry);
+  const edit = (change: Partial<MacroDraft>) => updateDraft(key, () => ({ name, text, ...change }));
   const save = useMutation({
     mutationFn: () =>
       taurpc.setChordMacro(
@@ -201,11 +244,8 @@ function NamedMacroEditor({ entry, onDone }: { entry?: ChordMacroEntry; onDone?:
         entry?.target ?? null,
       ),
     onSuccess: () => {
-      if (onDone) onDone();
-      else {
-        setName("");
-        setText("");
-      }
+      updateDraft(key, () => null);
+      onDone?.();
     },
   });
   return (
@@ -220,7 +260,7 @@ function NamedMacroEditor({ entry, onDone }: { entry?: ChordMacroEntry; onDone?:
         <input
           className="mac-field"
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => edit({ name: event.target.value })}
           required
           placeholder={entry ? "Name" : "New macro name"}
           spellCheck={false}
@@ -231,7 +271,7 @@ function NamedMacroEditor({ entry, onDone }: { entry?: ChordMacroEntry; onDone?:
         />
         <SequenceTextarea
           value={text}
-          onValueChange={setText}
+          onValueChange={(next) => edit({ text: next })}
           placeholder="Text to insert"
           aria-label={entry ? `Sequence for ${reference(entry.target)}` : "New macro sequence"}
           disabled={save.isPending}
@@ -265,7 +305,16 @@ function NamedMacroEditor({ entry, onDone }: { entry?: ChordMacroEntry; onDone?:
 
 /** Edit and Delete; a failed delete shows as a toast, like other failed actions. */
 function MacroActions({ entry, onEdit }: { entry: ChordMacroEntry; onEdit: () => void }) {
-  const remove = useMutation({ mutationFn: () => taurpc.removeChordMacro(entry.target) });
+  const restore = useMutation({
+    mutationFn: () => taurpc.setChordMacro(entry.target, entry.sequence, null),
+  });
+  const remove = useMutation({
+    mutationFn: () => taurpc.removeChordMacro(entry.target),
+    onSuccess: () =>
+      toast(`Deleted ${reference(entry.target)}`, {
+        actionProps: { children: "Undo", onPress: () => restore.mutate() },
+      }),
+  });
   return (
     <span className="flex justify-end">
       <button
@@ -297,11 +346,23 @@ function MacroActions({ entry, onEdit }: { entry: ChordMacroEntry; onEdit: () =>
 }
 
 function BufferRow({ digit, entry }: { digit: number; entry?: ChordMacroEntry }) {
-  const [text, setText] = useState(sequenceToText(entry?.sequence ?? ""));
-  const sequence = textToSequence(text);
   const target: ChordMacroName = { type: "buffer", value: digit };
-  const save = useMutation({ mutationFn: () => taurpc.setChordMacro(target, sequence, null) });
-  const clear = useMutation({ mutationFn: () => taurpc.removeChordMacro(target) });
+  const key = reference(target);
+  const [drafts, updateDraft] = useMacroDrafts();
+  const text = drafts[key]?.text ?? sequenceToText(entry?.sequence ?? "");
+  const sequence = textToSequence(text);
+  const setText = (next: string) =>
+    updateDraft(key, () =>
+      textToSequence(next) === (entry?.sequence ?? "") ? null : { name: "", text: next },
+    );
+  const save = useMutation({
+    mutationFn: () => taurpc.setChordMacro(target, sequence, null),
+    onSuccess: () => updateDraft(key, () => null),
+  });
+  const clear = useMutation({
+    mutationFn: () => taurpc.removeChordMacro(target),
+    onSuccess: () => updateDraft(key, () => null),
+  });
   const pending = save.isPending || clear.isPending;
   const dirty = sequence !== (entry?.sequence ?? "");
   return (
@@ -428,17 +489,9 @@ function reference(target: ChordMacroName) {
 }
 
 function MacroError({ error }: { error: unknown }) {
-  const message =
-    typeof error === "string"
-      ? error
-      : error instanceof Error
-        ? error.message
-        : error && typeof error === "object" && "Message" in error
-          ? String(error.Message)
-          : "Could not update this macro. Try again.";
   return (
     <p role="alert" className="mac-row-subtitle text-destructive">
-      {message}
+      {errorMessage(error, "Could not update this macro. Try again.")}
     </p>
   );
 }
