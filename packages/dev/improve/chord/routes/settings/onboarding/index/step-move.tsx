@@ -2,12 +2,7 @@ import { useMutation } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
 import { Button } from "@chord/dev.improve.chord.components.ui.button";
 import { Click, StepLayout } from "#step-layout";
-
-function errorMessage(error: unknown) {
-  if (error instanceof Error) return error.message;
-  if (error && typeof error === "object" && "Message" in error) return String(error.Message);
-  return String(error);
-}
+import { errorMessage } from "@chord/dev.improve.chord.lib.state/query-client";
 
 /** Shown when Chord is running from the disk image it was downloaded on. */
 export function MoveStep({ onSkip }: { onSkip: () => void }) {

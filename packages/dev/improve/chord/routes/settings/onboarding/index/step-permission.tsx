@@ -14,11 +14,13 @@ export function PermissionStep({
   paneName,
   stepNumber,
   stepCount,
+  onBack,
   onSkip,
 }: {
   paneName: string;
   stepNumber: number;
   stepCount: number;
+  onBack?: () => void;
   onSkip: () => void;
 }) {
   const [hasOpened, setHasOpened] = useState(false);
@@ -37,6 +39,7 @@ export function PermissionStep({
     <StepLayout
       stepNumber={stepNumber}
       stepCount={stepCount}
+      onBack={onBack}
       title="Allow Chord to use your keyboard"
       description="Chord needs to notice when you start a chord, and press keys for you. Only you can allow that, in your Mac's settings."
       actions={

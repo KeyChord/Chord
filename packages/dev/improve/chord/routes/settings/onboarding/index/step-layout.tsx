@@ -1,4 +1,6 @@
+import { Button } from "@chord/dev.improve.chord.components.ui.button";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { ChevronLeft } from "lucide-react";
 
 function handleTitleBarMouseDown(event: React.MouseEvent<HTMLElement>) {
   if (event.buttons === 1) void getCurrentWindow().startDragging();
@@ -13,6 +15,7 @@ export function StepLayout({
   children,
   actions,
   secondary,
+  onBack,
 }: {
   title: string;
   description?: React.ReactNode;
@@ -22,6 +25,8 @@ export function StepLayout({
   actions: React.ReactNode;
   /** A quieter way out, such as skipping. */
   secondary?: React.ReactNode;
+  /** Returns to the step before, so that a wrong click or skip can be undone. */
+  onBack?: () => void;
 }) {
   return (
     <div className="settings-content-surface flex h-full w-full flex-col bg-background">
@@ -45,7 +50,15 @@ export function StepLayout({
         </div>
       </main>
       <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-black/[0.06] px-6 py-3.5 dark:border-white/10">
-        <div>{secondary}</div>
+        <div className="flex items-center gap-1">
+          {onBack ? (
+            <Button type="button" variant="ghost" onClick={onBack}>
+              <ChevronLeft aria-hidden="true" />
+              Back
+            </Button>
+          ) : null}
+          {secondary}
+        </div>
         <div className="flex items-center gap-2">{actions}</div>
       </footer>
     </div>

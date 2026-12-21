@@ -27,6 +27,11 @@ export function OnboardingPage() {
   const [step, setStep] = useState<Step>("welcome");
   const [movePostponed, setMovePostponed] = useState(false);
   const [chord, setChord] = useState<CreatedChord>();
+  const [beforeDone, setBeforeDone] = useState<Step>("welcome");
+  const finishFrom = (current: Step) => {
+    setBeforeDone(current);
+    setStep("done");
+  };
 
   // The grant happens in System Settings. Chord's state hears about it, and this moves along.
   useEffect(() => {
@@ -88,18 +93,21 @@ export function OnboardingPage() {
         <PermissionStep
           {...numbers("permission")}
           paneName={info.data?.accessibilityPaneName ?? "Accessibility"}
-          onSkip={() => setStep("done")}
+          onBack={() => setStep("welcome")}
+          onSkip={() => finishFrom("permission")}
         />
       );
     case "first-chord":
       return (
         <FirstChordStep
           {...numbers("first-chord")}
+          // The permission step moves on by itself once the permission is granted.
+          onBack={() => setStep(isGranted ? "welcome" : "permission")}
           onCreated={(created) => {
             setChord(created);
             setStep("practice");
           }}
-          onSkip={() => setStep("done")}
+          onSkip={() => finishFrom("first-chord")}
         />
       );
     case "practice":
@@ -108,13 +116,14 @@ export function OnboardingPage() {
           {...numbers("practice")}
           sequence={chord?.sequence ?? ""}
           appName={chord?.appName ?? ""}
-          onContinue={() => setStep("done")}
+          onContinue={() => finishFrom("practice")}
         />
       );
     case "done":
       return (
         <DoneStep
           isPermissionGranted={isGranted}
+          onBack={() => setStep(beforeDone)}
           onFinish={(startAtLogin) => finish.mutate(startAtLogin)}
         />
       );

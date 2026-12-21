@@ -19,7 +19,9 @@ afterAll(() => {
 
 function render(node: React.ReactNode, activationKeys?: ActivationKeys) {
   const client = new QueryClient();
-  client.setQueryData(["tauri-observable-states"], { settings: { activationKeys } });
+  for (const [id, value] of Object.entries({ settings: { activationKeys } })) {
+    client.setQueryData([`tauri-state:${id}`], { [id]: value });
+  }
   return renderToString(
     <QueryClientProvider client={client}>{node}</QueryClientProvider>,
   ).replaceAll("<!-- -->", "");
@@ -167,6 +169,17 @@ test("practice celebrates the chord running", () => {
     <PracticeView progress={{ ...initialPractice, ran: true }} sequence="/s" appName="Safari" />,
   );
   expect(html).toContain("opened Safari");
+});
+
+test("each step after the welcome screen offers a way back", () => {
+  const steps = { stepNumber: 1, stepCount: 3, onBack: () => {}, onSkip: () => {} };
+  expect(render(<PermissionStep {...steps} paneName="Accessibility" />)).toContain("Back</button>");
+  expect(render(<DoneStep isPermissionGranted onBack={() => {}} onFinish={() => {}} />)).toContain(
+    "Back</button>",
+  );
+  expect(render(<WelcomeStep onContinue={() => {}} onSkip={() => {}} />)).not.toContain(
+    "Back</button>",
+  );
 });
 
 test("finishing without the permission warns that chords will not work", () => {

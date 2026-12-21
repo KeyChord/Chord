@@ -26,9 +26,11 @@ function Tip({ title, children }: { title: string; children: React.ReactNode }) 
 
 export function DoneStep({
   isPermissionGranted,
+  onBack,
   onFinish,
 }: {
   isPermissionGranted: boolean;
+  onBack?: () => void;
   onFinish: (startAtLogin: boolean) => void;
 }) {
   const activation = useActivationKeys();
@@ -38,6 +40,7 @@ export function DoneStep({
     <StepLayout
       title="You're all set"
       description="Here's what you'll want to remember."
+      onBack={onBack}
       actions={
         <Button type="button" size="lg" onClick={() => onFinish(startAtLogin)}>
           Finish
@@ -57,8 +60,8 @@ export function DoneStep({
       <div className="divide-y divide-black/[0.06] rounded-[12px] border border-black/[0.08] dark:divide-white/10 dark:border-white/10">
         <Tip title="Use any chord">
           <StartChordInstruction keys={activation} /> You can now release{" "}
-          {activationKeyName(activation.leader)}.{" "}
-          Keep holding {push} while you type the letters, then release it to run the chord.
+          {activationKeyName(activation.leader)}. Keep holding {push} while you type the letters,
+          then release it to run the chord.
         </Tip>
         <Tip title="Forgot a chord?">
           <StartChordInstruction keys={activation} /> While you hold {push}, the list on your screen

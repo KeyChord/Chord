@@ -9,6 +9,7 @@ import {
 } from "@chord/dev.improve.chord.lib.state/activation-keys";
 import type { ChordReference, ThirdPartyPackage } from "@chord/dev.improve.chord.lib.typeshare";
 import { cn } from "@chord/com.npmjs.utils-cn";
+import { errorMessage } from "@chord/dev.improve.chord.lib.state/query-client";
 import { Loader2, Search } from "lucide-react";
 import { useState } from "react";
 import {
@@ -28,11 +29,6 @@ const SUGGESTED_APPS = 12;
 export interface CreatedChord {
   sequence: string;
   appName: string;
-}
-
-function errorMessage(error: unknown) {
-  if (error && typeof error === "object" && "Message" in error) return String(error.Message);
-  return error instanceof Error ? error.message : String(error);
 }
 
 export function AppTile({
@@ -157,11 +153,13 @@ export function ChordKeysPanel({
 export function FirstChordStep({
   stepNumber,
   stepCount,
+  onBack,
   onCreated,
   onSkip,
 }: {
   stepNumber: number;
   stepCount: number;
+  onBack?: () => void;
   onCreated: (chord: CreatedChord) => void;
   onSkip: () => void;
 }) {
@@ -178,12 +176,12 @@ export function FirstChordStep({
     mutationFn: ({ app, sequence }: { app: InstalledApp; sequence: string }) =>
       taurpc.addAppChord(sequence, app.name, app.bundleId),
     // The screen explains the problem where the keys are chosen.
-    onError: () => {},
+    meta: { inlineError: true },
     onSuccess: (_, { app, sequence }) => onCreated({ sequence, appName: app.name }),
   });
   const allowFolder = useMutation({
     mutationFn: (folder: ThirdPartyPackage) => taurpc.setPackageApprovals([folder.identity], true),
-    onError: () => {},
+    meta: { inlineError: true },
   });
   const { data: packageManager } = useChordPackageManagerState();
   const existingChords = packageManager?.packages.flatMap((pkg) => pkg.globalChords) ?? [];
@@ -209,6 +207,7 @@ export function FirstChordStep({
     <StepLayout
       stepNumber={stepNumber}
       stepCount={stepCount}
+      onBack={onBack}
       title="Make your first chord"
       description="Pick an app you use a lot. We'll make a chord that opens it from anywhere."
       actions={
@@ -252,6 +251,16 @@ export function FirstChordStep({
           <p className="flex h-[212px] items-center justify-center gap-2 text-[13px] text-muted-foreground">
             <Loader2 className="size-4 animate-spin" /> Finding your apps…
           </p>
+        ) : apps.isError ? (
+          <div
+            role="alert"
+            className="flex h-[212px] flex-col items-center justify-center gap-2 text-[13px] text-muted-foreground"
+          >
+            Couldn't list your apps.
+            <Button type="button" variant="outline" size="sm" onClick={() => void apps.refetch()}>
+              Try Again
+            </Button>
+          </div>
         ) : (
           <div className="grid h-[212px] grid-cols-6 content-start gap-1 overflow-y-auto">
             {visible.map((app) => (
@@ -264,7 +273,7 @@ export function FirstChordStep({
             ))}
             {visible.length === 0 ? (
               <p className="col-span-6 py-8 text-center text-[13px] text-muted-foreground">
-                No apps match "{search}".
+                {search ? `No apps match “${search}”.` : "No apps found."}
               </p>
             ) : null}
           </div>
