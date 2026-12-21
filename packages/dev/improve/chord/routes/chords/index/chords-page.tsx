@@ -8,6 +8,7 @@ import { defaultInstantModeModifier } from '@chord/dev.improve.chord.lib.state/i
 import { emit, listen } from '@tauri-apps/api/event';
 import { blockDisplayEnds, getCommandPrefix, getRangeHint, isDeletionOf, normalizeChordTokens, normalizeToken, quoteTextPositions, withQuoteTexts } from '#chord-tokens';
 import { getEscapeSuggestions } from '#chord-suggestions';
+import { getKeyColumns } from '#key-columns';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 const LETTER_TOKENS = Array.from({ length: 26 }, (_, index) =>
@@ -484,96 +485,19 @@ export function ChordsPageContent({
 	const groupFreeText = isTyping || showsExecutedChord;
 	const quoteKeys = new Set(quoteTextPositions(selectedTokens, floatingQuotes.length, showsBuffer && chordInputState.inserting)
 		.flatMap(position => [position, position + 1]));
-	const keyColumns = [];
-	for (let columnIndex = 0; columnIndex < columnCount;) {
-		const prefixTokens = selectedTokens.slice(0, columnIndex);
-		const selectedToken = selectedTokens[columnIndex];
-		const getChordKeys = (chord: Chord) => 'keys' in chord.trigger ? [...commandPrefixTokens, ...normalizeChordTokens(chord.trigger.keys)] : [];
-
-		const matchingChords = activeChords.filter(chord =>
-			prefixTokens.every((token, tokenIndex) => getChordKeys(chord)[tokenIndex] === token),
-		);
-		const activeTokens = new Set(
-			matchingChords
-				.map(chord => getChordKeys(chord)[columnIndex])
-				.filter((token): token is string => Boolean(token)),
-		);
-		// Explicit hints are options even when their handler uses a regex trigger.
-		const matchingHints = hintSequences.filter(hint =>
-			prefixTokens.every((token, tokenIndex) => hint.tokens[tokenIndex] === token),
-		);
-		for (const hint of matchingHints) {
-			const token = hint.tokens[columnIndex];
-			if (token) {
-				activeTokens.add(token);
-			}
-		}
-
-		const matchingRanges = rangeHints.filter(
-			hint =>
-				hint.prefix.length === columnIndex &&
-				prefixTokens.every((token, index) => hint.prefix[index] === token),
-		);
-		const unmatchedToken = selectedToken && !activeTokens.has(selectedToken)
-			&& !matchingRanges.some(range => range.keys.includes(selectedToken))
-			? selectedToken
-			: undefined;
-		let nextColumnIndex = columnIndex + 1;
-		// Once a key has no matching continuation, group the following keys up to any insert-mode quote.
-		if (groupFreeText && columnIndex >= typedChordStart && unmatchedToken && !quoteKeys.has(columnIndex)) {
-			while (nextColumnIndex < selectedTokens.length && !quoteKeys.has(nextColumnIndex)) nextColumnIndex++;
-		}
-		const selectedLabel = nextColumnIndex === columnIndex + 1
-			? selectedToken
-			: selectedTokens.slice(columnIndex, nextColumnIndex);
-		if (selectedToken) {
-			activeTokens.add(selectedToken);
-		}
-		for (const range of matchingRanges) {
-			for (const token of range.keys) activeTokens.delete(token);
-		}
-
-		const rows = [...activeTokens].map(token => {
-			const sequenceKey = [...prefixTokens, token].join('').toLowerCase();
-			const exactHint = matchingHints.findLast(
-				hint => hint.tokens[columnIndex] === token && hint.tokens.length === columnIndex + 1,
-			);
-			const exactChord = matchingChords.find(
-				chord => getChordKeys(chord)[columnIndex] === token && getChordKeys(chord).length === columnIndex + 1,
-			);
-			const isDefaultPlaceholderPrefix = columnIndex === commandPrefixTokens.length && token === defaultPlaceholderToken;
-			const description = exactHint?.description ?? hintsByRawPattern[sequenceKey]?.description ?? exactChord?.name;
-
-			return {
-				token,
-				keys: [token],
-				description: description || (isDefaultPlaceholderPrefix ? exactChord?.name || 'More' : ''),
-			};
-		});
-
-		for (const range of matchingRanges) {
-			const token = range.label;
-			// Later range hints take precedence when they use the same label.
-			const existingIndex = rows.findIndex(row => row.token === token);
-			if (existingIndex !== -1) rows.splice(existingIndex, 1);
-			rows.push({
-				token,
-				keys: range.keys,
-				description: range.description,
-			});
-		}
-		const tokenOrder = sortTokens(rows.map(row => row.token).filter(token => token !== unmatchedToken));
-		if (unmatchedToken) tokenOrder.unshift(unmatchedToken);
-		rows.sort((left, right) => tokenOrder.indexOf(left.token) - tokenOrder.indexOf(right.token));
-
-		keyColumns.push({
-			index: columnIndex,
-			rows,
-			selectedToken,
-			selectedLabel,
-		});
-		columnIndex = nextColumnIndex;
-	}
+	const keyColumns = getKeyColumns({
+		activeChords,
+		hintSequences,
+		hintDescription: sequence => hintsByRawPattern[sequence]?.description,
+		rangeHints,
+		selectedTokens,
+		commandPrefixTokens,
+		columnCount,
+		defaultPlaceholderToken,
+		quoteKeys,
+		groupFreeTextFrom: groupFreeText ? typedChordStart : undefined,
+		sortTokens,
+	});
 
 	// In Instant Mode every key runs after the locked prefix, so its columns would only
 	// repeat it: show just the keys that can follow. They return once it is released.
@@ -739,21 +663,24 @@ export function ChordsPageContent({
 												</div>
 											)
 										: null}
-									{column.rows.map(row => (
-										<ChordKeyRow
-											key={row.token}
-											token={row.token === column.selectedToken ? column.selectedLabel : row.token}
-											description={row.description}
-											error={column.index === lastColumnIndex && row.keys.includes(column.selectedToken) ? executionError : undefined}
-											isSelected={row.keys.includes(column.selectedToken)}
-											isFailed={executionError !== undefined}
-											isDimmed={Boolean(column.selectedToken) && !row.keys.includes(column.selectedToken)}
-											block={getColumnBlock(column.index)}
-											keySize={keySize}
-											descriptionFontSize={descriptionFontSize}
-											compact={compact}
-										/>
-									))}
+									{column.rows.map(row => {
+										const isSelected = column.selectedToken !== undefined && row.keys.includes(column.selectedToken);
+										return (
+											<ChordKeyRow
+												key={row.token}
+												token={column.selectedToken && row.token === column.selectedToken ? column.selectedLabel : row.token}
+												description={row.description}
+												error={column.index === lastColumnIndex && isSelected ? executionError : undefined}
+												isSelected={isSelected}
+												isFailed={executionError !== undefined}
+												isDimmed={column.selectedToken !== undefined && !isSelected}
+												block={getColumnBlock(column.index)}
+												keySize={keySize}
+												descriptionFontSize={descriptionFontSize}
+												compact={compact}
+											/>
+										);
+									})}
 								</div>
 							))}
 						</div>

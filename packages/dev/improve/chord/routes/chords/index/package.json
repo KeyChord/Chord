@@ -5,7 +5,8 @@
 	"imports": {
 		"#chord-suggestions": "./chord-suggestions.ts",
 		"#chord-tokens": "./chord-tokens.ts",
-		"#chords-page": "./chords-page.tsx"
+		"#chords-page": "./chords-page.tsx",
+		"#key-columns": "./key-columns.ts"
 	},
 	"exports": {
 		".": "./+.ts"
