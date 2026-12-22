@@ -9,12 +9,10 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SettingsRouteRouteImport } from './routes/settings/route'
-import { Route as ChordsIndexRouteImport } from './routes/chords/index'
 import { Route as OnboardingIndexRouteImport } from './routes/onboarding/index'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
 import { Route as SettingsChordsIndexRouteImport } from './routes/settings/chords/index'
 import { Route as SettingsCommandLineIndexRouteImport } from './routes/settings/command-line/index'
-import { Route as SettingsConfigureIndexRouteImport } from './routes/settings/configure/index'
 import { Route as SettingsDangerIndexRouteImport } from './routes/settings/danger/index'
 import { Route as SettingsExperimentsIndexRouteImport } from './routes/settings/experiments/index'
 import { Route as SettingsGeneralIndexRouteImport } from './routes/settings/general/index'
@@ -31,11 +29,6 @@ const IndexRoute = IndexRouteImport.update({
 const SettingsRouteRoute = SettingsRouteRouteImport.update({
   id: '/settings',
   path: '/settings',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ChordsIndexRoute = ChordsIndexRouteImport.update({
-  id: '/chords/',
-  path: '/chords/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OnboardingIndexRoute = OnboardingIndexRouteImport.update({
@@ -59,11 +52,6 @@ const SettingsCommandLineIndexRoute =
     path: '/command-line/',
     getParentRoute: () => SettingsRouteRoute,
   } as any)
-const SettingsConfigureIndexRoute = SettingsConfigureIndexRouteImport.update({
-  id: '/configure/',
-  path: '/configure/',
-  getParentRoute: () => SettingsRouteRoute,
-} as any)
 const SettingsDangerIndexRoute = SettingsDangerIndexRouteImport.update({
   id: '/danger/',
   path: '/danger/',
@@ -105,12 +93,10 @@ const SettingsPersonalIndexRoute = SettingsPersonalIndexRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/settings': typeof SettingsRouteRouteWithChildren
-  '/chords/': typeof ChordsIndexRoute
   '/onboarding/': typeof OnboardingIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/settings/chords/': typeof SettingsChordsIndexRoute
   '/settings/command-line/': typeof SettingsCommandLineIndexRoute
-  '/settings/configure/': typeof SettingsConfigureIndexRoute
   '/settings/danger/': typeof SettingsDangerIndexRoute
   '/settings/experiments/': typeof SettingsExperimentsIndexRoute
   '/settings/general/': typeof SettingsGeneralIndexRoute
@@ -121,12 +107,10 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/chords': typeof ChordsIndexRoute
   '/onboarding': typeof OnboardingIndexRoute
   '/settings': typeof SettingsIndexRoute
   '/settings/chords': typeof SettingsChordsIndexRoute
   '/settings/command-line': typeof SettingsCommandLineIndexRoute
-  '/settings/configure': typeof SettingsConfigureIndexRoute
   '/settings/danger': typeof SettingsDangerIndexRoute
   '/settings/experiments': typeof SettingsExperimentsIndexRoute
   '/settings/general': typeof SettingsGeneralIndexRoute
@@ -139,12 +123,10 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/settings': typeof SettingsRouteRouteWithChildren
-  '/chords/': typeof ChordsIndexRoute
   '/onboarding/': typeof OnboardingIndexRoute
   '/settings/': typeof SettingsIndexRoute
   '/settings/chords/': typeof SettingsChordsIndexRoute
   '/settings/command-line/': typeof SettingsCommandLineIndexRoute
-  '/settings/configure/': typeof SettingsConfigureIndexRoute
   '/settings/danger/': typeof SettingsDangerIndexRoute
   '/settings/experiments/': typeof SettingsExperimentsIndexRoute
   '/settings/general/': typeof SettingsGeneralIndexRoute
@@ -158,12 +140,10 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/settings'
-    | '/chords/'
     | '/onboarding/'
     | '/settings/'
     | '/settings/chords/'
     | '/settings/command-line/'
-    | '/settings/configure/'
     | '/settings/danger/'
     | '/settings/experiments/'
     | '/settings/general/'
@@ -174,12 +154,10 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/chords'
     | '/onboarding'
     | '/settings'
     | '/settings/chords'
     | '/settings/command-line'
-    | '/settings/configure'
     | '/settings/danger'
     | '/settings/experiments'
     | '/settings/general'
@@ -191,12 +169,10 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/settings'
-    | '/chords/'
     | '/onboarding/'
     | '/settings/'
     | '/settings/chords/'
     | '/settings/command-line/'
-    | '/settings/configure/'
     | '/settings/danger/'
     | '/settings/experiments/'
     | '/settings/general/'
@@ -209,7 +185,6 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SettingsRouteRoute: typeof SettingsRouteRouteWithChildren
-  ChordsIndexRoute: typeof ChordsIndexRoute
   OnboardingIndexRoute: typeof OnboardingIndexRoute
 }
 
@@ -227,13 +202,6 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/chords/': {
-      id: '/chords/'
-      path: '/chords'
-      fullPath: '/chords/'
-      preLoaderRoute: typeof ChordsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/onboarding/': {
@@ -262,13 +230,6 @@ declare module '@tanstack/react-router' {
       path: '/command-line'
       fullPath: '/settings/command-line/'
       preLoaderRoute: typeof SettingsCommandLineIndexRouteImport
-      parentRoute: typeof SettingsRouteRoute
-    }
-    '/settings/configure/': {
-      id: '/settings/configure/'
-      path: '/configure'
-      fullPath: '/settings/configure/'
-      preLoaderRoute: typeof SettingsConfigureIndexRouteImport
       parentRoute: typeof SettingsRouteRoute
     }
     '/settings/danger/': {
@@ -327,7 +288,6 @@ interface SettingsRouteRouteChildren {
   SettingsIndexRoute: typeof SettingsIndexRoute
   SettingsChordsIndexRoute: typeof SettingsChordsIndexRoute
   SettingsCommandLineIndexRoute: typeof SettingsCommandLineIndexRoute
-  SettingsConfigureIndexRoute: typeof SettingsConfigureIndexRoute
   SettingsDangerIndexRoute: typeof SettingsDangerIndexRoute
   SettingsExperimentsIndexRoute: typeof SettingsExperimentsIndexRoute
   SettingsGeneralIndexRoute: typeof SettingsGeneralIndexRoute
@@ -341,7 +301,6 @@ const SettingsRouteRouteChildren: SettingsRouteRouteChildren = {
   SettingsIndexRoute: SettingsIndexRoute,
   SettingsChordsIndexRoute: SettingsChordsIndexRoute,
   SettingsCommandLineIndexRoute: SettingsCommandLineIndexRoute,
-  SettingsConfigureIndexRoute: SettingsConfigureIndexRoute,
   SettingsDangerIndexRoute: SettingsDangerIndexRoute,
   SettingsExperimentsIndexRoute: SettingsExperimentsIndexRoute,
   SettingsGeneralIndexRoute: SettingsGeneralIndexRoute,
@@ -358,7 +317,6 @@ const SettingsRouteRouteWithChildren = SettingsRouteRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SettingsRouteRoute: SettingsRouteRouteWithChildren,
-  ChordsIndexRoute: ChordsIndexRoute,
   OnboardingIndexRoute: OnboardingIndexRoute,
 }
 export const routeTree = rootRouteImport

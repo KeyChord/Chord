@@ -22,44 +22,31 @@
         "@chord/dev.improve.chord": "workspace:*",
         "@chord/dev.improve.chord.api.taurpc": "workspace:*",
         "@chord/dev.improve.chord.components.ui.alert-dialog": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.badge": "workspace:*",
         "@chord/dev.improve.chord.components.ui.button": "workspace:*",
         "@chord/dev.improve.chord.components.ui.card": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.checkbox": "workspace:*",
         "@chord/dev.improve.chord.components.ui.code-editor": "workspace:*",
         "@chord/dev.improve.chord.components.ui.collapsible": "workspace:*",
         "@chord/dev.improve.chord.components.ui.dialog": "workspace:*",
         "@chord/dev.improve.chord.components.ui.dropdown-menu": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.empty": "workspace:*",
         "@chord/dev.improve.chord.components.ui.group-card": "workspace:*",
         "@chord/dev.improve.chord.components.ui.input": "workspace:*",
         "@chord/dev.improve.chord.components.ui.kbd": "workspace:*",
         "@chord/dev.improve.chord.components.ui.label": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.popover": "workspace:*",
         "@chord/dev.improve.chord.components.ui.select": "workspace:*",
         "@chord/dev.improve.chord.components.ui.switch": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.tabs": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.textarea": "workspace:*",
         "@chord/dev.improve.chord.components.ui.toast": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.toggle-group": "workspace:*",
         "@chord/dev.improve.chord.components.ui.tooltip": "workspace:*",
         "@chord/dev.improve.chord.configs.dev": "workspace:*",
         "@chord/dev.improve.chord.configs.dev.tauri": "workspace:*",
         "@chord/dev.improve.chord.configs.e2e.macos": "workspace:*",
         "@chord/dev.improve.chord.configs.release.macos": "workspace:*",
-        "@chord/dev.improve.chord.lib.chord-files": "workspace:*",
-        "@chord/dev.improve.chord.lib.github": "workspace:*",
-        "@chord/dev.improve.chord.lib.permissions": "workspace:*",
         "@chord/dev.improve.chord.lib.state": "workspace:*",
         "@chord/dev.improve.chord.lib.typeshare": "workspace:*",
         "@chord/dev.improve.chord.routes": "workspace:*",
         "@chord/dev.improve.chord.routes.chords.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.activation-trigger-card": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.active-chords-tab": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.active-chords-tree": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.app-icon": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.apps-needing-relaunch-card": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.command-line-card": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.launch-on-login-card": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.local-folders-card": "workspace:*",
@@ -68,13 +55,11 @@
         "@chord/dev.improve.chord.routes.settings._components.permissions-card": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.permissions-dialog": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.quit-chord-card": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.relaunch-app-button": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.reset-chords-card": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.shortcut-keys": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.update-card": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.chords.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.command-line.index": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings.configure.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.danger.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.experiments.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.general.index": "workspace:*",
@@ -114,7 +99,6 @@
         "@chord/dev.improve.chord.routes.settings": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.chords.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.command-line.index": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings.configure.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.danger.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.experiments.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.general.index": "workspace:*",
@@ -275,18 +259,6 @@
         "@types/react-dom": "^19.3.0",
       },
     },
-    "packages/dev/improve/chord/components/ui/badge": {
-      "name": "@chord/dev.improve.chord.components.ui.badge",
-      "dependencies": {
-        "@chord/com.npmjs.utils-cn": "workspace:*",
-        "@heroui/react": "^3.2.7",
-        "react": "^19.3.1",
-      },
-      "devDependencies": {
-        "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
-      },
-    },
     "packages/dev/improve/chord/components/ui/button": {
       "name": "@chord/dev.improve.chord.components.ui.button",
       "dependencies": {
@@ -303,17 +275,6 @@
       "name": "@chord/dev.improve.chord.components.ui.card",
       "dependencies": {
         "@chord/com.npmjs.utils-cn": "workspace:*",
-        "@heroui/react": "^3.2.7",
-        "react": "^19.3.1",
-      },
-      "devDependencies": {
-        "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
-      },
-    },
-    "packages/dev/improve/chord/components/ui/checkbox": {
-      "name": "@chord/dev.improve.chord.components.ui.checkbox",
-      "dependencies": {
         "@heroui/react": "^3.2.7",
         "react": "^19.3.1",
       },
@@ -374,17 +335,6 @@
         "@types/react-dom": "^19.3.0",
       },
     },
-    "packages/dev/improve/chord/components/ui/empty": {
-      "name": "@chord/dev.improve.chord.components.ui.empty",
-      "dependencies": {
-        "@chord/com.npmjs.utils-cn": "workspace:*",
-        "react": "^19.3.1",
-      },
-      "devDependencies": {
-        "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
-      },
-    },
     "packages/dev/improve/chord/components/ui/group-card": {
       "name": "@chord/dev.improve.chord.components.ui.group-card",
       "dependencies": {
@@ -430,18 +380,6 @@
         "@types/react-dom": "^19.3.0",
       },
     },
-    "packages/dev/improve/chord/components/ui/popover": {
-      "name": "@chord/dev.improve.chord.components.ui.popover",
-      "dependencies": {
-        "@chord/com.npmjs.utils-cn": "workspace:*",
-        "@heroui/react": "^3.2.7",
-        "react": "^19.3.1",
-      },
-      "devDependencies": {
-        "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
-      },
-    },
     "packages/dev/improve/chord/components/ui/resizable": {
       "name": "@chord/dev.improve.chord.components.ui.resizable",
       "dependencies": {
@@ -477,43 +415,8 @@
         "@types/react-dom": "^19.3.0",
       },
     },
-    "packages/dev/improve/chord/components/ui/tabs": {
-      "name": "@chord/dev.improve.chord.components.ui.tabs",
-      "dependencies": {
-        "@chord/com.npmjs.utils-cn": "workspace:*",
-        "@heroui/react": "^3.2.7",
-        "react": "^19.3.1",
-      },
-      "devDependencies": {
-        "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
-      },
-    },
-    "packages/dev/improve/chord/components/ui/textarea": {
-      "name": "@chord/dev.improve.chord.components.ui.textarea",
-      "dependencies": {
-        "@chord/com.npmjs.utils-cn": "workspace:*",
-        "@heroui/react": "^3.2.7",
-        "react": "^19.3.1",
-      },
-      "devDependencies": {
-        "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
-      },
-    },
     "packages/dev/improve/chord/components/ui/toast": {
       "name": "@chord/dev.improve.chord.components.ui.toast",
-      "dependencies": {
-        "@heroui/react": "^3.2.7",
-        "react": "^19.3.1",
-      },
-      "devDependencies": {
-        "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
-      },
-    },
-    "packages/dev/improve/chord/components/ui/toggle-group": {
-      "name": "@chord/dev.improve.chord.components.ui.toggle-group",
       "dependencies": {
         "@heroui/react": "^3.2.7",
         "react": "^19.3.1",
@@ -582,32 +485,6 @@
       "devDependencies": {
         "@fontsource-variable/inter": "^5.3.0",
         "@types/bun": "^1.4.3",
-      },
-    },
-    "packages/dev/improve/chord/lib/chord-files": {
-      "name": "@chord/dev.improve.chord.lib.chord-files",
-      "dependencies": {
-        "@chord/dev.improve.chord.lib.typeshare": "workspace:*",
-      },
-    },
-    "packages/dev/improve/chord/lib/github": {
-      "name": "@chord/dev.improve.chord.lib.github",
-    },
-    "packages/dev/improve/chord/lib/native-menu": {
-      "name": "@chord/dev.improve.chord.lib.native-menu",
-      "dependencies": {
-        "@tauri-apps/api": "^2.12.4",
-      },
-    },
-    "packages/dev/improve/chord/lib/permissions": {
-      "name": "@chord/dev.improve.chord.lib.permissions",
-      "dependencies": {
-        "@chord/dev.improve.chord.lib.typeshare": "workspace:*",
-        "@tauri-apps/api": "^2.12.4",
-        "react": "^19.3.1",
-      },
-      "devDependencies": {
-        "@types/react": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/lib/state": {
@@ -710,52 +587,11 @@
         "react-dom": "^19.3.1",
       },
     },
-    "packages/dev/improve/chord/routes/settings/_components/active-chords-tab": {
-      "name": "@chord/dev.improve.chord.routes.settings._components.active-chords-tab",
-      "dependencies": {
-        "@chord/dev.improve.chord.components.ui.badge": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.card": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.input": "workspace:*",
-        "@chord/dev.improve.chord.lib.state": "workspace:*",
-        "@chord/dev.improve.chord.lib.typeshare": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.active-chords-tree": "workspace:*",
-        "react": "^19.3.1",
-      },
-      "devDependencies": {
-        "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
-      },
-    },
-    "packages/dev/improve/chord/routes/settings/_components/active-chords-tree": {
-      "name": "@chord/dev.improve.chord.routes.settings._components.active-chords-tree",
-      "dependencies": {
-        "react": "^19.3.1",
-      },
-      "devDependencies": {
-        "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
-      },
-    },
     "packages/dev/improve/chord/routes/settings/_components/app-icon": {
       "name": "@chord/dev.improve.chord.routes.settings._components.app-icon",
       "dependencies": {
         "@chord/dev.improve.chord.components.ui.tooltip": "workspace:*",
         "@chord/dev.improve.chord.lib.typeshare": "workspace:*",
-        "react": "^19.3.1",
-      },
-      "devDependencies": {
-        "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
-      },
-    },
-    "packages/dev/improve/chord/routes/settings/_components/apps-needing-relaunch-card": {
-      "name": "@chord/dev.improve.chord.routes.settings._components.apps-needing-relaunch-card",
-      "dependencies": {
-        "@chord/dev.improve.chord.components.ui.badge": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.card": "workspace:*",
-        "@chord/dev.improve.chord.lib.state": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.app-icon": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.relaunch-app-button": "workspace:*",
         "react": "^19.3.1",
       },
       "devDependencies": {
@@ -923,19 +759,6 @@
         "@types/react-dom": "^19.3.0",
       },
     },
-    "packages/dev/improve/chord/routes/settings/_components/relaunch-app-button": {
-      "name": "@chord/dev.improve.chord.routes.settings._components.relaunch-app-button",
-      "dependencies": {
-        "@chord/com.npmjs.tanstack__react-query": "workspace:*",
-        "@chord/dev.improve.chord.api.taurpc": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.button": "workspace:*",
-        "react": "^19.3.1",
-      },
-      "devDependencies": {
-        "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
-      },
-    },
     "packages/dev/improve/chord/routes/settings/_components/reset-chords-card": {
       "name": "@chord/dev.improve.chord.routes.settings._components.reset-chords-card",
       "dependencies": {
@@ -1025,16 +848,6 @@
       "name": "@chord/dev.improve.chord.routes.settings.command-line.index",
       "dependencies": {
         "@chord/dev.improve.chord.routes.settings._components.command-line-card": "workspace:*",
-        "react": "^19.3.1",
-      },
-      "devDependencies": {
-        "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
-      },
-    },
-    "packages/dev/improve/chord/routes/settings/configure/index": {
-      "name": "@chord/dev.improve.chord.routes.settings.configure.index",
-      "dependencies": {
         "react": "^19.3.1",
       },
       "devDependencies": {
@@ -1267,13 +1080,9 @@
 
     "@chord/dev.improve.chord.components.ui.alert-dialog": ["@chord/dev.improve.chord.components.ui.alert-dialog@workspace:packages/dev/improve/chord/components/ui/alert-dialog"],
 
-    "@chord/dev.improve.chord.components.ui.badge": ["@chord/dev.improve.chord.components.ui.badge@workspace:packages/dev/improve/chord/components/ui/badge"],
-
     "@chord/dev.improve.chord.components.ui.button": ["@chord/dev.improve.chord.components.ui.button@workspace:packages/dev/improve/chord/components/ui/button"],
 
     "@chord/dev.improve.chord.components.ui.card": ["@chord/dev.improve.chord.components.ui.card@workspace:packages/dev/improve/chord/components/ui/card"],
-
-    "@chord/dev.improve.chord.components.ui.checkbox": ["@chord/dev.improve.chord.components.ui.checkbox@workspace:packages/dev/improve/chord/components/ui/checkbox"],
 
     "@chord/dev.improve.chord.components.ui.code-editor": ["@chord/dev.improve.chord.components.ui.code-editor@workspace:packages/dev/improve/chord/components/ui/code-editor"],
 
@@ -1283,8 +1092,6 @@
 
     "@chord/dev.improve.chord.components.ui.dropdown-menu": ["@chord/dev.improve.chord.components.ui.dropdown-menu@workspace:packages/dev/improve/chord/components/ui/dropdown-menu"],
 
-    "@chord/dev.improve.chord.components.ui.empty": ["@chord/dev.improve.chord.components.ui.empty@workspace:packages/dev/improve/chord/components/ui/empty"],
-
     "@chord/dev.improve.chord.components.ui.group-card": ["@chord/dev.improve.chord.components.ui.group-card@workspace:packages/dev/improve/chord/components/ui/group-card"],
 
     "@chord/dev.improve.chord.components.ui.input": ["@chord/dev.improve.chord.components.ui.input@workspace:packages/dev/improve/chord/components/ui/input"],
@@ -1293,21 +1100,13 @@
 
     "@chord/dev.improve.chord.components.ui.label": ["@chord/dev.improve.chord.components.ui.label@workspace:packages/dev/improve/chord/components/ui/label"],
 
-    "@chord/dev.improve.chord.components.ui.popover": ["@chord/dev.improve.chord.components.ui.popover@workspace:packages/dev/improve/chord/components/ui/popover"],
-
     "@chord/dev.improve.chord.components.ui.resizable": ["@chord/dev.improve.chord.components.ui.resizable@workspace:packages/dev/improve/chord/components/ui/resizable"],
 
     "@chord/dev.improve.chord.components.ui.select": ["@chord/dev.improve.chord.components.ui.select@workspace:packages/dev/improve/chord/components/ui/select"],
 
     "@chord/dev.improve.chord.components.ui.switch": ["@chord/dev.improve.chord.components.ui.switch@workspace:packages/dev/improve/chord/components/ui/switch"],
 
-    "@chord/dev.improve.chord.components.ui.tabs": ["@chord/dev.improve.chord.components.ui.tabs@workspace:packages/dev/improve/chord/components/ui/tabs"],
-
-    "@chord/dev.improve.chord.components.ui.textarea": ["@chord/dev.improve.chord.components.ui.textarea@workspace:packages/dev/improve/chord/components/ui/textarea"],
-
     "@chord/dev.improve.chord.components.ui.toast": ["@chord/dev.improve.chord.components.ui.toast@workspace:packages/dev/improve/chord/components/ui/toast"],
-
-    "@chord/dev.improve.chord.components.ui.toggle-group": ["@chord/dev.improve.chord.components.ui.toggle-group@workspace:packages/dev/improve/chord/components/ui/toggle-group"],
 
     "@chord/dev.improve.chord.components.ui.tooltip": ["@chord/dev.improve.chord.components.ui.tooltip@workspace:packages/dev/improve/chord/components/ui/tooltip"],
 
@@ -1318,14 +1117,6 @@
     "@chord/dev.improve.chord.configs.e2e.macos": ["@chord/dev.improve.chord.configs.e2e.macos@workspace:packages/dev/improve/chord/configs/e2e/macos"],
 
     "@chord/dev.improve.chord.configs.release.macos": ["@chord/dev.improve.chord.configs.release.macos@workspace:packages/dev/improve/chord/configs/release/macos"],
-
-    "@chord/dev.improve.chord.lib.chord-files": ["@chord/dev.improve.chord.lib.chord-files@workspace:packages/dev/improve/chord/lib/chord-files"],
-
-    "@chord/dev.improve.chord.lib.github": ["@chord/dev.improve.chord.lib.github@workspace:packages/dev/improve/chord/lib/github"],
-
-    "@chord/dev.improve.chord.lib.native-menu": ["@chord/dev.improve.chord.lib.native-menu@workspace:packages/dev/improve/chord/lib/native-menu"],
-
-    "@chord/dev.improve.chord.lib.permissions": ["@chord/dev.improve.chord.lib.permissions@workspace:packages/dev/improve/chord/lib/permissions"],
 
     "@chord/dev.improve.chord.lib.state": ["@chord/dev.improve.chord.lib.state@workspace:packages/dev/improve/chord/lib/state"],
 
@@ -1339,13 +1130,7 @@
 
     "@chord/dev.improve.chord.routes.settings._components.activation-trigger-card": ["@chord/dev.improve.chord.routes.settings._components.activation-trigger-card@workspace:packages/dev/improve/chord/routes/settings/_components/activation-trigger-card"],
 
-    "@chord/dev.improve.chord.routes.settings._components.active-chords-tab": ["@chord/dev.improve.chord.routes.settings._components.active-chords-tab@workspace:packages/dev/improve/chord/routes/settings/_components/active-chords-tab"],
-
-    "@chord/dev.improve.chord.routes.settings._components.active-chords-tree": ["@chord/dev.improve.chord.routes.settings._components.active-chords-tree@workspace:packages/dev/improve/chord/routes/settings/_components/active-chords-tree"],
-
     "@chord/dev.improve.chord.routes.settings._components.app-icon": ["@chord/dev.improve.chord.routes.settings._components.app-icon@workspace:packages/dev/improve/chord/routes/settings/_components/app-icon"],
-
-    "@chord/dev.improve.chord.routes.settings._components.apps-needing-relaunch-card": ["@chord/dev.improve.chord.routes.settings._components.apps-needing-relaunch-card@workspace:packages/dev/improve/chord/routes/settings/_components/apps-needing-relaunch-card"],
 
     "@chord/dev.improve.chord.routes.settings._components.command-line-card": ["@chord/dev.improve.chord.routes.settings._components.command-line-card@workspace:packages/dev/improve/chord/routes/settings/_components/command-line-card"],
 
@@ -1367,8 +1152,6 @@
 
     "@chord/dev.improve.chord.routes.settings._components.quit-chord-card": ["@chord/dev.improve.chord.routes.settings._components.quit-chord-card@workspace:packages/dev/improve/chord/routes/settings/_components/quit-chord-card"],
 
-    "@chord/dev.improve.chord.routes.settings._components.relaunch-app-button": ["@chord/dev.improve.chord.routes.settings._components.relaunch-app-button@workspace:packages/dev/improve/chord/routes/settings/_components/relaunch-app-button"],
-
     "@chord/dev.improve.chord.routes.settings._components.reset-chords-card": ["@chord/dev.improve.chord.routes.settings._components.reset-chords-card@workspace:packages/dev/improve/chord/routes/settings/_components/reset-chords-card"],
 
     "@chord/dev.improve.chord.routes.settings._components.segmented-control": ["@chord/dev.improve.chord.routes.settings._components.segmented-control@workspace:packages/dev/improve/chord/routes/settings/_components/segmented-control"],
@@ -1380,8 +1163,6 @@
     "@chord/dev.improve.chord.routes.settings.chords.index": ["@chord/dev.improve.chord.routes.settings.chords.index@workspace:packages/dev/improve/chord/routes/settings/chords/index"],
 
     "@chord/dev.improve.chord.routes.settings.command-line.index": ["@chord/dev.improve.chord.routes.settings.command-line.index@workspace:packages/dev/improve/chord/routes/settings/command-line/index"],
-
-    "@chord/dev.improve.chord.routes.settings.configure.index": ["@chord/dev.improve.chord.routes.settings.configure.index@workspace:packages/dev/improve/chord/routes/settings/configure/index"],
 
     "@chord/dev.improve.chord.routes.settings.danger.index": ["@chord/dev.improve.chord.routes.settings.danger.index@workspace:packages/dev/improve/chord/routes/settings/danger/index"],
 
