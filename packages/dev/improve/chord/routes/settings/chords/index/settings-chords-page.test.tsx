@@ -211,7 +211,7 @@ test("an approved third-party package is an ordinary card with Revoke Approval i
     ],
   );
   expect(html).toContain('aria-label="Show test chords"');
-  expect(html).toContain("Third-party, approved");
+  expect(html).not.toContain("Third-party, approved");
   expect(html).toContain('aria-label="More actions for test"');
   expect(html).not.toContain("awaiting approval");
   expect(html).not.toContain("mac-group-warning");
@@ -248,7 +248,7 @@ test("packages awaiting approval stay alphabetized and can be approved together"
   expect(html.indexOf("Approve All…")).toBeLessThan(order[0]!);
 });
 
-test("a package installed from GitHub opens its repository and updates from its card", () => {
+test("a package installed from GitHub opens its repository from its card", () => {
   const repo: GitRepo = {
     owner: "KeyChord",
     name: "chords-finder",
@@ -262,11 +262,10 @@ test("a package installed from GitHub opens its repository and updates from its 
     repos: [repo],
   });
   expect(html).toContain('aria-label="Open KeyChord/chords-finder on GitHub"');
-  expect(html).toContain('aria-label="Update @keychord/chords-finder"');
+  expect(html).not.toContain('aria-label="Update ');
   expect(html).toContain('aria-label="More actions for @keychord/chords-finder"');
-  expect(html).toContain("KeyChord/chords-finder (pre-release)");
-  // A package from elsewhere has nothing to open, update or remove.
-  expect(html).not.toContain('aria-label="Update @keychord/local"');
+  expect(html).not.toContain("(pre-release)");
+  // A package from elsewhere has nothing to open or remove.
   expect(html).not.toContain('aria-label="More actions for @keychord/local"');
 });
 
@@ -354,7 +353,7 @@ test("moves among many packages land exactly where they are dropped", () => {
   expect(movePackage(rows, "a", "e", "after")).toEqual(["b", "c", "d", "e", "a"]);
 });
 
-test("the packages table shows manifest versions before the package names", () => {
+test("the packages table lists each package's chord count", () => {
   const core = "@keychord/chords-chord";
   const raycast = "@keychord/raycast";
   const finder = "@keychord/finder";
@@ -368,22 +367,24 @@ test("the packages table shows manifest versions before the package names", () =
   expect(html.indexOf(`data-package="${finder}"`)).toBeLessThan(
     html.indexOf(`data-package="${core}"`),
   );
-  expect(html).toContain(`0.4.1 · <span title="${finder}"`);
-  expect(html).toContain(`0.0.1 · <span title="${core}"`);
-  expect(html).toContain(`1.5.0-beta.2 · <span title="${raycast}"`);
-  expect(html).toContain('No version · <span title="unversioned"');
+  // Each card lists how many chords it defines, not its version, name or repository.
+  expect(html).toContain(">1 chord<");
+  expect(html).not.toContain("0.4.1");
+  expect(html).not.toContain("No version");
   expect(html).toContain("the higher one runs.");
   expect(html).toContain(">Raycast</span>");
-  expect(html).toMatch(/aria-pressed="false" aria-label="Edit Order"/);
-  expect(html).not.toContain('aria-label="Reorder');
+  expect(html).not.toContain("Edit Order");
+  expect(html).toContain('aria-label="Reorder ');
   expect(html).toContain("press the Up or Down arrow key");
 });
 
-test("Edit Order exposes a drag handle for every package", () => {
+test("every package shows a drag handle without an edit mode", () => {
   const names = ["@keychord/chords-chord", "@keychord/raycast", "@keychord/finder"];
   const rows = listLibraryPackages(names.map(pkg), new Set(), {});
   const html = renderToString(
-    <ChordLibrary packages={rows} apps={{}} editing onReorder={() => {}} />,
+    <QueryClientProvider client={new QueryClient()}>
+      <ChordLibrary packages={rows} apps={{}} onReorder={() => {}} />
+    </QueryClientProvider>,
   );
   for (const name of names) {
     expect(html).toContain(`aria-label="Reorder ${name}"`);
@@ -393,6 +394,13 @@ test("Edit Order exposes a drag handle for every package", () => {
 test("package titles use the app or the name after chords-", () => {
   const entry = (name: string) => listLibraryPackages([pkg(name)], new Set(), {})[0]!;
   expect(packageTitle(entry("@keychord/chords-spotify"))).toBe("Spotify");
+  // A manifest's displayName wins over anything inferred from the name.
+  const declared = listLibraryPackages(
+    [{ ...pkg("@keychord/chords-com.apple.Safari"), displayName: "Safari" }],
+    new Set(),
+    {},
+  )[0]!;
+  expect(packageTitle(declared)).toBe("Safari");
   expect(packageTitle(entry("@keychord/chords-com.apple.ActivityMonitor"))).toBe(
     "Activity Monitor",
   );
@@ -478,7 +486,7 @@ test("placeholders are configured inside their package, not in a separate sectio
       <ChordLibrary packages={rows} apps={{}} />
     </QueryClientProvider>,
   ).replaceAll("<!-- -->", "");
-  expect(html.match(/needs keys/g)).toHaveLength(1);
+  expect(html.match(/Needs keys/g)).toHaveLength(1);
   // Placeholder fields render only once their package is expanded.
   expect(html).not.toContain("Window management prefix");
   // Without onReorder, there is nothing to reorder.

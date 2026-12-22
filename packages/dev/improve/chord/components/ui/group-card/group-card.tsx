@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useId, useState, type HTMLAttributes, type ReactNode } from "react";
 
 /**
@@ -8,10 +8,12 @@ import { useId, useState, type HTMLAttributes, type ReactNode } from "react";
  */
 export function GroupCard({
   leading,
+  edge,
   icon,
   title,
   subtitle,
   count,
+  chevron = "right",
   actions,
   listLabel,
   as: List = "div",
@@ -26,10 +28,14 @@ export function GroupCard({
 }: {
   /** A control before the header, such as a selection checkbox. */
   leading?: ReactNode;
+  /** A control over the card's left edge, shown while the pointer is there, such as a drag handle. */
+  edge?: ReactNode;
   icon?: ReactNode;
   title: ReactNode;
   subtitle?: ReactNode;
-  count?: number;
+  count?: ReactNode;
+  /** `down` points down when closed and up when open, beside the count; the default turns from right to down. */
+  chevron?: "right" | "down";
   /** Buttons beside the disclosure button, such as Edit Order or a menu. */
   actions?: ReactNode;
   listLabel?: string;
@@ -79,6 +85,7 @@ export function GroupCard({
       data-dragging={dragging || undefined}
     >
       <div className="mac-group-bar">
+        {edge && <div className="mac-group-edge">{edge}</div>}
         {leading && <div className="mac-group-leading">{leading}</div>}
         <h3 className="min-w-0 flex-1">
           {disclosable ? (
@@ -91,12 +98,22 @@ export function GroupCard({
               onClick={() => setOpen(!open)}
             >
               {heading}
-              <ChevronRight
-                className="mac-disclosure-chevron"
-                size={14}
-                strokeWidth={2.2}
-                aria-hidden="true"
-              />
+              {chevron === "down" ? (
+                <ChevronDown
+                  className="mac-disclosure-chevron"
+                  data-down
+                  size={14}
+                  strokeWidth={2.2}
+                  aria-hidden="true"
+                />
+              ) : (
+                <ChevronRight
+                  className="mac-disclosure-chevron"
+                  size={14}
+                  strokeWidth={2.2}
+                  aria-hidden="true"
+                />
+              )}
             </button>
           ) : (
             <div className="mac-group-header">{heading}</div>

@@ -20,6 +20,10 @@ pub struct ChordPackage {
     /// The version declared by the loaded package's manifest, if provided.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// The `displayName` of the manifest, like a VS Code extension's: the name to show people
+    /// in place of the package name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
 
     pub js_package: Option<ChordJsPackage>,
 

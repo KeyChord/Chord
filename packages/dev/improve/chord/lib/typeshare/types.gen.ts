@@ -324,6 +324,11 @@ export interface ChordPackage {
 	name: string;
 	/** The version declared by the loaded package's manifest, if provided. */
 	version?: string;
+	/**
+	 * The `displayName` of the manifest, like a VS Code extension's: the name to show people
+	 * in place of the package name.
+	 */
+	displayName?: string;
 	jsPackage?: ChordJsPackage;
 	rawChordsFiles: Record<FilePathslug, RawChordsFile>;
 	compiledChordsFiles: Record<FilePathslug, CompiledChordsFile>;

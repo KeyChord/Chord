@@ -12,6 +12,10 @@ use std::path::{Path, PathBuf};
 const BUNDLED_BINDINGS: &str = include_str!(concat!(env!("OUT_DIR"), "/chords-chord.macos.toml"));
 const BUNDLED_MANIFEST: &str = include_str!(concat!(env!("OUT_DIR"), "/chords-chord.package.json"));
 
+pub(in crate::app::chord_package_manager) fn bundled_display_name() -> Option<String> {
+    RawChordPackage::manifest_display_name(BUNDLED_MANIFEST)
+}
+
 pub(in crate::app::chord_package_manager) fn bundled_version() -> Option<String> {
     RawChordPackage::manifest_version(BUNDLED_MANIFEST)
 }
@@ -108,6 +112,7 @@ fn compile_core_contents(contents: &str) -> Result<ChordPackage> {
     let package = ChordPackage {
         name: CORE_CHORD_PACKAGE.into(),
         version: bundled_version(),
+        display_name: bundled_display_name(),
         js_package: None,
         global_chords,
         raw_chords_files: HashMap::from([(path.clone(), toml::from_str(contents)?)]),

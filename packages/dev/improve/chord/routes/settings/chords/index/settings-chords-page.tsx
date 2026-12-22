@@ -1,6 +1,5 @@
 import {
   applyPackageOrder,
-  canReorderPackages,
   ChordLibrary,
   listLibraryPackages,
   withPackageSources,
@@ -17,7 +16,7 @@ import {
 } from "@chord/dev.improve.chord.lib.state";
 import { LocalFoldersCard } from "@chord/dev.improve.chord.routes.settings._components.local-folders-card";
 import { PersonalChords } from "@chord/dev.improve.chord.routes.settings._components.personal-chords";
-import { ChevronRight, FolderDown, ListOrdered, Search, X } from "lucide-react";
+import { ChevronRight, FolderDown, Search, X } from "lucide-react";
 import {
   SegmentedControl,
   segmentPanelProps,
@@ -59,7 +58,6 @@ export function SettingsChordsPageContent({
   const [search, setSearch] = useState("");
   // Local Chords keeps its own query, so switching tabs doesn't carry a search across.
   const [localSearch, setLocalSearch] = useState("");
-  const [editingOrder, setEditingOrder] = useState(false);
   const { packages, personalPackages, errors, packageRepos } = chordPackageManagerData;
   const thirdPartyPackages = useMemo(
     () => chordPackageManagerData.thirdPartyPackages ?? [],
@@ -136,22 +134,6 @@ export function SettingsChordsPageContent({
           onChange={setView}
           idPrefix={idPrefix}
         />
-        {view === "packages" && canReorderPackages(shownPackages, search) && (
-          <button
-            type="button"
-            className="mac-circle-button ml-auto"
-            aria-pressed={editingOrder}
-            aria-label={editingOrder ? "Done Editing Order" : "Edit Order"}
-            title={
-              editingOrder
-                ? "Done"
-                : "Edit Order: when two packages define the same chord, the higher one runs."
-            }
-            onClick={() => setEditingOrder(!editingOrder)}
-          >
-            <ListOrdered size={15} strokeWidth={2} aria-hidden="true" />
-          </button>
-        )}
         {
           <label className="mac-search">
             <Search size={13} aria-hidden="true" />
@@ -186,7 +168,6 @@ export function SettingsChordsPageContent({
           apps={apps}
           search={search}
           initiallyExpanded={configurePackage}
-          editing={editingOrder && canReorderPackages(shownPackages, search)}
           onReorder={setPackageOrder}
         />
         {packageOrderFailed && (

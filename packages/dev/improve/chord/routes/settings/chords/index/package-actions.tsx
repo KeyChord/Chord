@@ -15,8 +15,7 @@ import { useSetApprovals } from "#package-approvals";
 const CORE_REPO = "keychord/chords-chord";
 
 /**
- * A package's own actions in its card header: open the repository it came from and update it
- * to the newest release, then a menu with the rest.
+ * A package's own actions in its card header: open the repository it came from, then a menu with the rest.
  */
 export function PackageActions({
   name,
@@ -29,15 +28,6 @@ export function PackageActions({
   thirdParty?: ThirdPartyPackage;
 }) {
   const openRepo = useMutation({ mutationFn: (url: string) => openUrl(url) });
-  const update = useMutation({
-    mutationFn: (slug: string) => taurpc.syncGitRepo(slug),
-    onSuccess: (updated) =>
-      toast.success(
-        updated.headShortSha && updated.headShortSha !== repo?.headShortSha
-          ? `Updated ${name} to ${updated.headShortSha}.`
-          : `${name} is up to date.`,
-      ),
-  });
   const preRelease = useMutation({
     mutationFn: ({ slug, preRelease }: { slug: string; preRelease: boolean }) =>
       taurpc.setGitRepoPreRelease(slug, preRelease),
@@ -51,7 +41,7 @@ export function PackageActions({
     onSuccess: () => toast.success(`Removed ${name}.`),
   });
   const revoke = useSetApprovals();
-  const busy = update.isPending || preRelease.isPending || remove.isPending || revoke.isPending;
+  const busy = preRelease.isPending || remove.isPending || revoke.isPending;
   const removable = repo && repo.slug.toLowerCase() !== CORE_REPO;
   const hasMenu = Boolean(repo || thirdParty);
 
@@ -70,22 +60,6 @@ export function PackageActions({
           onClick={() => openRepo.mutate(repo.url)}
         >
           <ExternalLink size={14} strokeWidth={1.8} aria-hidden="true" />
-        </button>
-      )}
-      {repo && (
-        <button
-          type="button"
-          className="mac-button"
-          aria-label={`Update ${name}`}
-          title={
-            repo.preRelease
-              ? "Install the newest pre-release now"
-              : "Install the newest release now"
-          }
-          disabled={busy}
-          onClick={() => update.mutate(repo.slug)}
-        >
-          {update.isPending ? "Updating…" : "Update"}
         </button>
       )}
       {hasMenu && (

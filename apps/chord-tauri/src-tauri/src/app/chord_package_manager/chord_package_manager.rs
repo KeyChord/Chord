@@ -670,6 +670,7 @@ impl ChordPackageManager {
                         if let Some(loaded_core) = loaded.get_mut(&package.name) {
                             // Keep the already compiled protected bindings if the source disappeared.
                             loaded_core.version = core::bundled_version();
+                            loaded_core.display_name = core::bundled_display_name();
                             loaded_core.js_package = None;
                             loaded_core
                                 .compiled_chords_files
@@ -997,6 +998,7 @@ impl ChordPackageManager {
         if version.is_none() && name == CORE_CHORD_PACKAGE {
             version = core::bundled_version();
         }
+        let display_name = raw_chord_package.package_display_name();
         log::debug!("loading package {}", name);
         let root = raw_chord_package.root.clone();
         anyhow::ensure!(
@@ -1126,6 +1128,7 @@ impl ChordPackageManager {
         let chord_package = ChordPackage {
             name,
             version,
+            display_name,
             js_package,
             compiled_chords_files,
             raw_chords_files,
@@ -1484,6 +1487,7 @@ mod executable_app_ids_tests {
         ChordPackage {
             name: name.into(),
             version: None,
+            display_name: None,
             js_package: None,
             raw_chords_files: HashMap::new(),
             compiled_chords_files,
@@ -1736,6 +1740,7 @@ mod file_picker_tests {
         ChordPackage {
             name: name.into(),
             version: None,
+            display_name: None,
             js_package: None,
             raw_chords_files: HashMap::new(),
             compiled_chords_files: HashMap::from([(path, file)]),
@@ -1842,6 +1847,7 @@ mod file_picker_tests {
         ChordPackage {
             name: name.into(),
             version: None,
+            display_name: None,
             js_package: None,
             raw_chords_files: HashMap::new(),
             compiled_chords_files: HashMap::new(),
@@ -1987,6 +1993,7 @@ mod worker_scope_tests {
         let package = ChordPackage {
             name: "fixture".into(),
             version: None,
+            display_name: None,
             js_package: None,
             raw_chords_files: HashMap::new(),
             compiled_chords_files: HashMap::from([
@@ -2054,6 +2061,7 @@ mod worker_scope_tests {
         let package = ChordPackage {
             name: "fixture".into(),
             version: None,
+            display_name: None,
             js_package: None,
             raw_chords_files: HashMap::new(),
             compiled_chords_files: HashMap::from([

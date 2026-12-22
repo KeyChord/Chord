@@ -42,6 +42,21 @@ impl RawChordPackage {
             .and_then(Self::manifest_version)
     }
 
+    /// The manifest's `displayName`, as a VS Code extension declares one.
+    pub fn package_display_name(&self) -> Option<String> {
+        self.package_json_contents
+            .as_deref()
+            .and_then(Self::manifest_display_name)
+    }
+
+    pub(crate) fn manifest_display_name(contents: &str) -> Option<String> {
+        Self::read_manifest_field(contents, "displayName")
+            .ok()
+            .flatten()
+            .map(|name| name.trim().to_string())
+            .filter(|name| !name.is_empty())
+    }
+
     pub(crate) fn manifest_version(contents: &str) -> Option<String> {
         Self::read_manifest_field(contents, "version")
             .ok()

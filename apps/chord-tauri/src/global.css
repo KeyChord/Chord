@@ -1212,10 +1212,31 @@ a.mac-row {
   margin-top: 24px;
 }
 
-/* Reordering: handles appear only while the list is in Edit mode. */
+/* Reordering: a handle shows when the pointer is over a card's left edge, or it has focus. */
+.mac-group-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  width: 16px;
+  align-items: center;
+  justify-content: center;
+}
+.mac-group-edge .mac-handle {
+  height: 100%;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.mac-group-edge:hover .mac-handle,
+.mac-group-edge .mac-handle:focus-visible,
+.mac-group[data-dragging] .mac-handle {
+  opacity: 1;
+}
 .mac-handle {
   display: inline-flex;
-  width: 22px;
+  width: 16px;
   height: 28px;
   flex-shrink: 0;
   align-items: center;
@@ -1335,6 +1356,9 @@ a.mac-row {
 }
 [aria-expanded="true"] > .mac-disclosure-chevron {
   transform: rotate(90deg);
+}
+[aria-expanded="true"] > .mac-disclosure-chevron[data-down] {
+  transform: rotate(180deg);
 }
 @media (prefers-reduced-motion: reduce) {
   .mac-disclosure-chevron {

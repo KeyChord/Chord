@@ -91,6 +91,8 @@ const CORE_PACKAGE = "@keychord/chords-chord";
 export interface LibraryPackage {
   name: string;
   version?: string;
+  /** The manifest's `displayName`, shown in place of the package name. */
+  displayName?: string;
   chords: LibraryChord[];
   placeholders: PlaceholderEntry[];
   fileCount: number;
@@ -142,6 +144,7 @@ export function listLibraryPackages(
     return {
       name: pkg.name,
       version: pkg.version,
+      displayName: pkg.displayName,
       chords,
       placeholders: listPlaceholders([pkg]),
       fileCount: new Set([
@@ -255,10 +258,13 @@ function spaceWords(text: string) {
 }
 
 /**
- * A readable title for a package: the app's own name for an app package, otherwise the part
+ * A readable title for a package: the `displayName` its manifest declares, else the app's own
+ * name for an app package, otherwise the part
  * after `chords-`, so `@keychord/chords-spotify` reads as "Spotify".
  */
 export function packageTitle(entry: LibraryPackage, app?: DesktopAppMetadata): string {
+  const declared = entry.displayName?.trim();
+  if (declared) return declared;
   const appName = app?.displayName?.trim();
   if (appName) return appName;
   const base = entry.name.replace(/^@[^/]+\//, "").replace(/^chords-/, "");
@@ -532,7 +538,6 @@ export function ChordLibrary({
   apps,
   search = "",
   initiallyExpanded,
-  editing = false,
   onReorder,
 }: {
   packages: LibraryPackage[];
@@ -547,8 +552,6 @@ export function ChordLibrary({
   search?: string;
   /** A package to show disclosed and scrolled into view, such as one opened to configure. */
   initiallyExpanded?: string;
-  /** Edit Order mode, toggled from the page's toolbar: cards collapse and show drag handles. */
-  editing?: boolean;
   /** Save the new package order. */
   onReorder?: (order: string[]) => void;
 }) {
@@ -598,9 +601,9 @@ export function ChordLibrary({
     data: preview,
     getRowId: (entry) => `package:${entry.name}`,
   });
-  // Reordering a filtered list would be confusing, so Edit needs the full list.
+  // Reordering a filtered list would be confusing, so drag handles need the full list.
   const canReorder = !!onReorder && canReorderPackages(packages, search);
-  const reordering = editing && canReorder;
+  const reordering = canReorder;
 
   function save(name: string, { target, place, order }: Drop) {
     onReorder?.(order);
@@ -794,40 +797,32 @@ export function ChordLibrary({
   function renderCard(entry: LibraryPackage) {
     const app = entry.appId ? apps[entry.appId] : undefined;
     const needsKeys = entry.placeholders.some(placeholderNeedsKeys);
+    const hasErrors = !!entry.errors && entry.errors.length > 0;
     return (
       <div data-package={entry.name}>
         <GroupCard
           icon={<PackageIcon entry={entry} app={app} />}
           title={packageTitle(entry, app)}
           subtitle={
-            <>
-              {entry.version ?? "No version"} · <span title={entry.name}>{entry.name}</span>
-              {entry.repo && (
-                <span title={entry.repo.url}>
-                  {" · "}
-                  {entry.repo.slug}
-                  {entry.repo.preRelease ? " (pre-release)" : ""}
-                </span>
-              )}
-              {entry.thirdParty && (
-                <span title={entry.thirdParty.path}> · Third-party, approved</span>
-              )}
-              {entry.errors && entry.errors.length > 0 && (
-                <span className="text-destructive"> · some files didn&apos;t load</span>
-              )}
-              {needsKeys && (
-                <span className="text-amber-700 dark:text-amber-300"> · needs keys</span>
-              )}
-            </>
+            (hasErrors || needsKeys) && (
+              <>
+                {hasErrors && <span className="text-destructive">Some files didn&apos;t load</span>}
+                {hasErrors && needsKeys && " · "}
+                {needsKeys && (
+                  <span className="text-amber-700 dark:text-amber-300">Needs keys</span>
+                )}
+              </>
+            )
           }
-          count={entry.chords.length}
+          count={plural(entry.chords.length, "chord")}
+          chevron="down"
           headerLabel={`Show ${entry.name} chords`}
           listLabel={`${entry.name} details`}
-          open={!reordering && expanded.has(entry.name)}
+          open={expanded.has(entry.name)}
           dragging={dragging?.name === entry.name}
           onOpenChange={() => toggle(entry.name)}
-          actions={
-            reordering ? (
+          edge={
+            reordering && (
               // The shared Button drops `title` and handles presses itself.
               <button
                 type="button"
@@ -838,11 +833,12 @@ export function ChordLibrary({
                 onPointerDown={(event) => startDrag(event, entry)}
                 onKeyDown={(event) => stepDrag(event, entry)}
               >
-                <GripVertical size={15} strokeWidth={1.8} aria-hidden="true" />
+                <GripVertical size={14} strokeWidth={1.8} aria-hidden="true" />
               </button>
-            ) : (
-              <PackageActions name={entry.name} repo={entry.repo} thirdParty={entry.thirdParty} />
             )
+          }
+          actions={
+            <PackageActions name={entry.name} repo={entry.repo} thirdParty={entry.thirdParty} />
           }
         >
           <PackageContents entry={entry} apps={apps} />
@@ -873,14 +869,13 @@ export function ChordLibrary({
           data-dragging={isDragging || undefined}
         >
           <tbody className="[&>tr+tr>td]:pt-2.5">
-            {!reordering &&
-              visibleUnloaded.map((pkg) => (
-                <tr key={`unloaded:${pkg.identity}`}>
-                  <td className="p-0">
-                    <UnloadedPackageCard pkg={pkg} errors={errors[pkg.name]} />
-                  </td>
-                </tr>
-              ))}
+            {visibleUnloaded.map((pkg) => (
+              <tr key={`unloaded:${pkg.identity}`}>
+                <td className="p-0">
+                  <UnloadedPackageCard pkg={pkg} errors={errors[pkg.name]} />
+                </td>
+              </tr>
+            ))}
             {table.getRowModel().rows.map((row) => (
               <tr key={row.id}>
                 <td className="p-0">{renderCard(row.original)}</td>
