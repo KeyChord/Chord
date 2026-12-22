@@ -75,7 +75,7 @@
     "@chord/dev.improve.chord.components.ui.toast": "workspace:*"
   },
   "devDependencies": {
-    "vite-plus": "^1.2.0",
+    "vite-plus": "1.11.1",
     "chord-tauri": "workspace:*"
   },
   "overrides": {
@@ -87,5 +87,5 @@
     "@tanstack/react-router-devtools": "workspace:packages/com/npmjs/tanstack__react-router-devtools",
     "@tanstack/router-plugin": "workspace:packages/com/npmjs/tanstack__router-plugin"
   },
-  "packageManager": "bun@1.4.4"
+  "packageManager": "bun@1.5.0"
 }

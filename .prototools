@@ -1,6 +1,6 @@
-proto = "0.61.1"
-bun = "1.4.4"
-rust = "1.98.0"
+proto = "0.65.1"
+bun = "1.5.0"
+rust = "1.100.1"
 
 [settings]
 auto-install = true
