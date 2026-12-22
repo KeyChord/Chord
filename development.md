@@ -660,9 +660,9 @@ and cleared too quickly for rendered state to see it.
 ## Releases
 
 The disk image comes from `vpx _make-dmg`, not Tauri, whose window is blank on CI because Finder
-can't be scripted there. It arranges the window with [dmgbuild](https://dmgbuild.readthedocs.io)
-from a fresh virtual environment, so building one needs `python3`. The background image is checked
-in under `packages/dev/improve/chord/configs/release/macos/@assets/dmg`; change it by editing
+can't be scripted there. `dmg-layout.ts` writes the `.DS_Store` that arranges the window, and its
+test holds it to the exact bytes of a released image. The background image is checked in under
+`packages/dev/improve/chord/configs/release/macos/@assets/dmg`; change it by editing
 `dmg-background.swift` and running `vpx _gen-dmg-background`.
 
 Every push to `staging` or `production` runs [`.github/workflows/release.yaml`](.github/workflows/release.yaml),

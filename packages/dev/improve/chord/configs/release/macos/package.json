@@ -11,6 +11,7 @@
 		"_release-macos": "./_release-macos.ts"
 	},
 	"imports": {
+		"#dmg-layout": "./dmg-layout.ts",
 		"#load-paths": "./load-paths.ts",
 		"#make-dmg": "./make-dmg.ts",
 		"#notarize": "./notarize.ts"
