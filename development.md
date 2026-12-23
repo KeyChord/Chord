@@ -770,13 +770,13 @@ runtime. The release workflow and `vpx _release-macos` stop before publishing if
 `vpx _check-load-paths <app>` finds a library or rpath outside the app and the system.
 
 CI cannot build the vendored Bun itself — that takes ~30 minutes. Instead
-[`KeyChord/rbun`](https://github.com/KeyChord/rbun) builds `libbun_embed.dylib` once per Bun source
-commit and publishes it as a `bun-embed-<sha>` release asset; Chord's workflow downloads it and
+[`KeyChord/rbun`](https://github.com/KeyChord/rbun) builds `libbun_embed.dylib` when Bun or its patches
+change and publishes it in a `bun-embed-<sha>-abi<version>` release; Chord's workflow downloads it and
 points the build at it with `RBUN_BUN_LIB_DIR` plus a generated overlay config that overrides
 `bundle.macOS.frameworks`. Both repos are checked out side by side so that the relative `rbun` path
 in `Cargo.toml` resolves — the dylib satisfies the linker, but cargo still needs rbun's source
-manifest. The workflow downloads the release for the Bun commit that rbun's checkout pins, because
-Chord links against that commit's embedding API. After bumping the Bun submodule in rbun, let its
+manifest. The workflow downloads the release that `releaseTag` in rbun's `npm/rbun/package.json` names,
+because Chord links against that version's embedding API. After bumping rbun, let its
 `build-bun-embed` workflow finish for both architectures before the next Chord release build.
 The Intel runtime is built on `macos-15-intel` using prebuilt LLVM tools from conda-forge, avoiding
 the Homebrew LLVM source build that previously exceeded the job limit.

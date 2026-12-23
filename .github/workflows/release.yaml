@@ -75,7 +75,7 @@ jobs:
         with:
           repository: KeyChord/rbun
           # Pin the source to the ABI of the prebuilt macOS libraries used by Chord.
-          ref: b466c471b89327717401b1c07eb715c2f078ea3e
+          ref: 6418c1dcb6716d5649cc338129fc4707206379c8
           path: rbun
 
       - name: Setup node
@@ -132,18 +132,16 @@ jobs:
           dir="$RUNNER_TEMP/bun-embed"
           mkdir -p "$dir"
           asset="libbun_embed-${{ matrix.target }}.dylib"
-          # rbun tags each build by the Bun source commit it pins, and Chord
-          # links against that commit's embedding API, so only that release
-          # fits; an older one fails at link time on a missing symbol. The rbun
-          # checkout holds the submodule's commit without fetching Bun.
-          sha="$(git -C ../rbun ls-tree HEAD packages/com/github/oven-sh/bun/src | awk '{print $3}')"
-          test -n "$sha" || { echo "::error::rbun does not pin a Bun submodule commit"; exit 1; }
-          tag="bun-embed-${sha:0:12}"
+          # rbun names the release of its library, by the Bun source commit and
+          # the version of the embedding API. Only that release fits: an older
+          # one fails at link time on a missing symbol, or is refused at startup.
+          tag="$(jq -er .rbun.releaseTag ../rbun/npm/rbun/package.json)" \
+            || { echo "::error::rbun does not name the release of its library"; exit 1; }
           # Not a pipe into grep: with pipefail, grep leaving at its first match can
           # kill gh with a broken pipe, which looks the same as no match.
           if ! names="$(gh release view "$tag" -R KeyChord/rbun --json assets --jq '.assets[].name')" \
              || ! grep -qxF "$asset" <<<"$names"; then
-            echo "::error::KeyChord/rbun has no $asset for Bun ${sha:0:12} (release $tag); run its build-bun-embed workflow first"
+            echo "::error::KeyChord/rbun has no $asset in release $tag; run its build-bun-embed workflow first"
             exit 1
           fi
           echo "using $tag / $asset"
@@ -349,7 +347,7 @@ jobs:
         with:
           repository: KeyChord/rbun
           # Pin the source to the ABI of the prebuilt macOS libraries used by Chord.
-          ref: b466c471b89327717401b1c07eb715c2f078ea3e
+          ref: 6418c1dcb6716d5649cc338129fc4707206379c8
           path: rbun
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
