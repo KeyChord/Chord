@@ -710,7 +710,7 @@ dependencies = [
 
 [[package]]
 name = "chords"
-version = "0.4.6"
+version = "0.4.7"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -5243,7 +5243,7 @@ checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
 
 [[package]]
 name = "rbun"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "rbun-macros",
  "serde",
@@ -5254,7 +5254,7 @@ dependencies = [
 
 [[package]]
 name = "rbun-macros"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "proc-macro2",
  "quote",
