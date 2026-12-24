@@ -9,18 +9,15 @@ const TITLES: Record<OfferedUpdate["status"], string> = {
   available: "Update available",
   downloading: "Downloading update…",
   installing: "Installing update…",
-  ready: "Update installed",
 };
 
 export function UpdateCardContent({
   update,
   onInstall,
-  onRestart,
   className,
 }: {
   update: OfferedUpdate;
   onInstall: () => void;
-  onRestart: () => void;
   className?: string;
 }) {
   const title = TITLES[update.status];
@@ -42,11 +39,6 @@ export function UpdateCardContent({
         {update.status === "available" ? (
           <Button type="button" size="sm" onClick={onInstall}>
             Update
-          </Button>
-        ) : null}
-        {update.status === "ready" ? (
-          <Button type="button" size="sm" onClick={onRestart}>
-            Restart
           </Button>
         ) : null}
         {percent === undefined ? null : (

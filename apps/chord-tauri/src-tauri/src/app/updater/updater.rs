@@ -137,10 +137,6 @@ impl AppUpdater {
                     "Update in Progress",
                     format!("Chord is updating to {version}."),
                 ),
-                Ok(Some(AppUpdateState::Ready { version })) => (
-                    "Restart to Finish Updating",
-                    format!("Restart Chord to start using version {version}."),
-                ),
                 Ok(None) => (
                     "Check in Progress",
                     "Chord is already checking for updates.".to_string(),
@@ -223,8 +219,12 @@ impl AppUpdater {
         self.refresh_tray()
     }
 
-    /// Downloads and installs the newest release. Chord keeps running the old build until it
-    /// restarts. Returns once that's done, and does nothing if there's no update to start.
+    /// Downloads and installs the newest release, then restarts into it. Does nothing if there's
+    /// no update to start.
+    ///
+    /// The old build can't keep running once it's replaced: the updater deletes its bundle, and
+    /// macOS then can't tell which app the package workers belong to. It refuses them
+    /// Accessibility access, so their chords fail.
     pub async fn install(&self) -> Result<()> {
         let result = self.try_install().await;
         if let Err(error) = &result {
@@ -270,8 +270,11 @@ impl AppUpdater {
         log::info!("Installing Chord {version} over {}", update.current_version);
         match self.download_and_install(update).await {
             Ok(()) => {
-                log::info!("Installed Chord {version}");
-                self.publish(AppUpdateState::Ready { version })
+                log::info!("Installed Chord {version}; restarting into it");
+                // `AppHandle::restart` skips the exit events on the main thread, and those give
+                // Caps Lock and the keyboard back.
+                self.handle.request_restart();
+                Ok(())
             }
             Err(error) => {
                 // The offer stands, so the card and the menu item can try again.
@@ -329,18 +332,6 @@ impl AppUpdater {
         Ok(())
     }
 
-    /// Starts the new build. Only an installed update has anything to restart into.
-    /// `AppHandle::restart` would skip the exit events when called on the main thread, as the
-    /// tray does, and those give Caps Lock and the keyboard back.
-    pub fn restart(&self) -> Result<()> {
-        anyhow::ensure!(
-            matches!(self.state()?, AppUpdateState::Ready { .. }),
-            "There's no installed update to restart into"
-        );
-        self.handle.request_restart();
-        Ok(())
-    }
-
     /// The tray has no toast to report through, so a failure from there gets a dialog.
     pub fn on_menu_item_clicked(&self) {
         match self.state() {
@@ -358,7 +349,6 @@ impl AppUpdater {
                     }
                 });
             }
-            Ok(AppUpdateState::Ready { .. }) => self.handle.request_restart(),
             Ok(_) => {}
             Err(error) => log::error!("Couldn't read the update state: {error:#}"),
         }

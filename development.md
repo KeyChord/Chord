@@ -694,8 +694,9 @@ in the bottom left of Settings and in the tray menu. With **Settings → Experim
 on, they also read the rolling `beta` release's `latest.json` and offer whichever release is newer;
 a build from `staging` (compiled with `CHORD_RELEASE_CHANNEL=beta`) starts with it on, and turning
 it off waits for the next stable release rather than going back. Nothing downloads until someone clicks Update,
-which checks again first and installs the newest release; the new build takes over on Restart or
-the next launch. Each archive is named after its version and a hash of its contents, such as
+which checks again first, installs the newest release and restarts into it straight away. (Through
+0.4.7 the old build kept running until someone restarted it. macOS refused its package workers
+Accessibility access, because installing deletes the old bundle, so their chords only beeped.) Each archive is named after its version and a hash of its contents, such as
 `Chord-0.2.9-aarch64-<hash>.app.tar.gz`, and is never replaced or deleted: a copy that can't check
 again still downloads exactly the bytes its signature covers. (Through 0.2.8 every release
 overwrote `Chord-<arch>.app.tar.gz`, so an offer older than the newest release failed with "The

@@ -573,11 +573,8 @@ export type AppUpdateState =
 	/** Unknown until the download reports its size. */
 	percent?: number;
 }}
+	/** Chord restarts into the new build as soon as it's in place, so nothing comes after this. */
 	| { status: "installing", update: {
-	version: string;
-}}
-	/** The new build is on disk and takes over the next time Chord starts. */
-	| { status: "ready", update: {
 	version: string;
 }};
 

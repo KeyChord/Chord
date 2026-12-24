@@ -6,7 +6,6 @@ import { UpdateCardContent } from "#update-card-content";
 export function UpdateCard({ className }: { className?: string }) {
   const appUpdate = useAppUpdateState();
   const installUpdate = useMutation({ mutationFn: () => taurpc.installUpdate() });
-  const restartToUpdate = useMutation({ mutationFn: () => taurpc.restartToUpdate() });
 
   if (!appUpdate.data || appUpdate.data.status === "idle") {
     return null;
@@ -18,9 +17,6 @@ export function UpdateCard({ className }: { className?: string }) {
       className={className}
       onInstall={() => {
         installUpdate.mutate();
-      }}
-      onRestart={() => {
-        restartToUpdate.mutate();
       }}
     />
   );

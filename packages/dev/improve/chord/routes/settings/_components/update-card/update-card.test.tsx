@@ -4,14 +4,13 @@ import { type OfferedUpdate, UpdateCardContent } from "#update-card-content";
 
 const update = { version: "0.2.4" };
 const render = (state: OfferedUpdate) =>
-  renderToString(<UpdateCardContent update={state} onInstall={() => {}} onRestart={() => {}} />);
+  renderToString(<UpdateCardContent update={state} onInstall={() => {}} />);
 
 test("an available update names the version and offers Update", () => {
   const html = render({ status: "available", update });
   expect(html).toContain("Update available");
   expect(html).toContain("0.2.4");
   expect(html).toContain(">Update<");
-  expect(html).not.toContain("Restart");
   expect(html).not.toContain('role="progressbar"');
 });
 
@@ -37,11 +36,4 @@ test("installing shows progress and no action", () => {
   expect(html).toContain("Installing update…");
   expect(html).toContain('role="progressbar"');
   expect(html).not.toContain("<button");
-});
-
-test("an installed update offers Restart", () => {
-  const html = render({ status: "ready", update });
-  expect(html).toContain("Update installed");
-  expect(html).toContain(">Restart<");
-  expect(html).not.toContain(">Update<");
 });

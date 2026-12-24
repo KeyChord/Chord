@@ -92,7 +92,6 @@ fn update_menu_item(state: &AppUpdateState) -> Option<(String, bool)> {
         AppUpdateState::Installing { version } => {
             Some((format!("Installing Chord {version}…"), false))
         }
-        AppUpdateState::Ready { .. } => Some(("Restart to Finish Updating".to_string(), true)),
     }
 }
 
@@ -223,14 +222,8 @@ mod tests {
             Some(("Downloading Chord 0.2.4…".to_string(), false))
         );
         assert_eq!(
-            update_menu_item(&AppUpdateState::Installing {
-                version: version.clone()
-            }),
+            update_menu_item(&AppUpdateState::Installing { version }),
             Some(("Installing Chord 0.2.4…".to_string(), false))
-        );
-        assert_eq!(
-            update_menu_item(&AppUpdateState::Ready { version }),
-            Some(("Restart to Finish Updating".to_string(), true))
         );
     }
 }

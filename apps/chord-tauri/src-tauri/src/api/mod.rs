@@ -129,7 +129,6 @@ pub trait Api {
     async fn set_settings_sidebar_collapsed(collapsed: bool) -> AppResult<()>;
     async fn quit_app() -> AppResult<()>;
     async fn install_update() -> AppResult<()>;
-    async fn restart_to_update() -> AppResult<()>;
     async fn get_current_states() -> AppResult<String>;
     /// Only these states, by observable ID, as JSON.
     async fn get_states(ids: Vec<String>) -> AppResult<String>;

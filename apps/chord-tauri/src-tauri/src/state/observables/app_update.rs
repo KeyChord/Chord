@@ -17,22 +17,16 @@ pub enum AppUpdateState {
         /// Unknown until the download reports its size.
         percent: Option<u32>,
     },
+    /// Chord restarts into the new build as soon as it's in place, so nothing comes after this.
     Installing {
-        version: String,
-    },
-    /// The new build is on disk and takes over the next time Chord starts.
-    Ready {
         version: String,
     },
 }
 
 impl AppUpdateState {
-    /// Whether an update is under way or finished, so a new check has nothing to add.
+    /// Whether an update is under way, so a new check has nothing to add.
     pub fn is_applying(&self) -> bool {
-        matches!(
-            self,
-            Self::Downloading { .. } | Self::Installing { .. } | Self::Ready { .. }
-        )
+        matches!(self, Self::Downloading { .. } | Self::Installing { .. })
     }
 }
 
