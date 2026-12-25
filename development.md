@@ -208,6 +208,24 @@ for two seconds, startup verifies its socket ownership and sends SIGKILL. Concur
 are serialized. CLI chord commands still forward to the running app, and
 production/beta launches retain the existing instance.
 
+### Rust builds
+
+[mbx](https://mr-boxington.jdx.dev) caches Rust builds across every checkout on a machine. Install it
+(`cargo install mbx --locked` or its release archive), run `mbx setup` once, and put its shim directory
+(`~/Library/Application Support/mbx/bin` on macOS) first on `PATH`. Every `cargo` then goes through it,
+including the ones Tauri and the scripts here start. A new checkout restores its dependencies instead of
+compiling them, `target` becomes a link to a folder that mbx cleans up by size and age, and all builds
+share one CPU and memory budget. Chord builds the same without it.
+
+- `src-tauri/.mbx.toml` holds this repository's settings. Debug info and panic locations name the
+  workspace root `${workspace}`; set `MBX_SHARE_WORKSPACE_ROOT=0` for real paths.
+- Don't set a compiler wrapper (`RUSTC_WRAPPER`, `build.rustc-wrapper`) or use Cranelift. Either turns
+  mbx's Rust caching off.
+- `MBX_SUMMARY=full` reports what a build reused, and `mbx explain --last` why something missed.
+- A build with nothing changed should compile nothing. If Chord compiles again, `cargo build -v` names
+  the cause. The usual one is a `rerun-if-changed` path that doesn't exist: Cargo doesn't expand
+  wildcards, and it treats a missing path as changed on every build.
+
 ### Input ownership across app instances
 
 Each process registers at most one keyboard event tap.

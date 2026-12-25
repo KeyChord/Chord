@@ -1,0 +1,14 @@
+# mbx (https://mr-boxington.jdx.dev) reads this at the Cargo workspace root. See "Rust builds" in
+# development.md. A machine without mbx ignores it.
+
+# A workspace crate rebuilt in a sibling checkout still gives its dependents the same inputs.
+# Debug paths and panic locations name the workspace root `${workspace}`.
+share_workspace_root = true
+
+# Most checkouts never edit most of what they compile, so the first build is published without
+# rustc's per-checkout state. mbx still learns incremental compilation for the crates you edit.
+shared_incremental = false
+
+# Real compilers share one budget across every build on the machine. Cache hits don't wait for it.
+[scheduler]
+enabled = true

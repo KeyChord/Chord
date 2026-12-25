@@ -22,11 +22,9 @@ unwrap_used = "warn"
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "chords_lib"
-crate-type = [
-	"staticlib",
-	"cdylib",
-	"rlib"
-]
+# Only the `chord` program links this. Tauri's template adds `staticlib` and `cdylib` for mobile
+# apps, and every build would link both for nothing.
+crate-type = ["rlib"]
 
 [[bin]]
 name = "chord"
@@ -130,3 +128,8 @@ split-debuginfo = "unpacked"
 
 [profile.dev.package."*"]
 debug = 0
+
+# Release builds strip debug info by default, and a stripped proc-macro dylib can end up with a
+# misaligned string table. macOS 27's loader refuses those, and rustc then reports "can't find crate".
+[profile.release.build-override]
+strip = false

@@ -6,7 +6,6 @@ fn main() {
         "cargo:rustc-env=CHORD_TARGET_TRIPLE={}",
         std::env::var("TARGET").expect("cargo sets TARGET")
     );
-    println!("cargo:rerun-if-changed=../data/*");
 
     // rbun links `libbun_embed.dylib` dynamically. Development builds (`tauri dev`,
     // `cargo test`, plain `cargo build`) run from `target/` and find it where rbun
@@ -53,7 +52,13 @@ fn bundle_core_chords() {
     let relative = "chords/com/leonsilicon/chord/macos.toml";
     let canonical = manifest.join("../../../../chords/@keychord/chords-chord");
     let bundled = manifest.join("../data/chords-chord");
-    for root in [&canonical, &bundled] {
+    // Cargo runs this script, and compiles Chord again, on every build while a path it watches is
+    // missing. So the sibling `chords` checkout is watched only where there is one. After cloning it
+    // beside an already built Chord, touch this file once to switch to its bindings.
+    for root in [&canonical, &bundled]
+        .into_iter()
+        .filter(|root| root.join(relative).is_file())
+    {
         println!("cargo:rerun-if-changed={}", root.join(relative).display());
         println!(
             "cargo:rerun-if-changed={}",
