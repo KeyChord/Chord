@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseRbunPin, prebuiltUrl, targetTriple } from "#bun-runtime";
+import { parseRbunPin, prebuiltRelease, prebuiltUrl, targetTriple } from "#bun-runtime";
 import { devApp } from "#setup-dev";
 import { chooseExistingIdentity, parseIdentities } from "#signing";
 
@@ -22,9 +24,24 @@ test("refuses a workflow whose rbun checkouts disagree", () => {
 test("names the prebuilt Bun runtime the way rbun publishes it", () => {
   expect(targetTriple("arm64")).toBe("aarch64-apple-darwin");
   expect(targetTriple("x64")).toBe("x86_64-apple-darwin");
-  expect(prebuiltUrl("a7733435cf40429e3b35c36072769df2052b80f1", "aarch64-apple-darwin")).toBe(
-    "https://github.com/KeyChord/rbun/releases/download/bun-embed-a7733435cf40/libbun_embed-aarch64-apple-darwin.dylib",
+  expect(prebuiltUrl("bun-embed-9749a871ac9f-abi3", "aarch64-apple-darwin")).toBe(
+    "https://github.com/KeyChord/rbun/releases/download/bun-embed-9749a871ac9f-abi3/libbun_embed-aarch64-apple-darwin.dylib",
   );
+});
+
+test("takes the release from the rbun checkout's manifest, and refuses one that names none", async () => {
+  const rbun = mkdtempSync(join(tmpdir(), "chord-setup-rbun-"));
+  const manifest = join(rbun, "npm/rbun/package.json");
+  try {
+    await expect(prebuiltRelease(rbun)).rejects.toThrow(/doesn't name the release/);
+    await Bun.write(manifest, JSON.stringify({ rbun: { bunRevision: "9749a871ac9f" } }));
+    await expect(prebuiltRelease(rbun)).rejects.toThrow(/doesn't name the release/);
+    const releaseTag = "bun-embed-9749a871ac9f-abi3";
+    await Bun.write(manifest, JSON.stringify({ rbun: { releaseTag } }));
+    expect(await prebuiltRelease(rbun)).toBe(releaseTag);
+  } finally {
+    rmSync(rbun, { recursive: true, force: true });
+  }
 });
 
 const LISTING = `

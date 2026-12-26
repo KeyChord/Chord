@@ -20,8 +20,8 @@ import {
   hasRbunCheckout,
   localBunBuild,
   parseRbunPin,
-  pinnedBunCommit,
   prebuiltDirectory,
+  prebuiltRelease,
 } from "#bun-runtime";
 import {
   createLocalIdentity,
@@ -31,7 +31,7 @@ import {
   unlockLocalKeychain,
   type SigningIdentity,
 } from "#signing";
-import { createReporter, run, SetupError, type Reporter, type StepResult } from "#steps";
+import { capture, createReporter, run, SetupError, type Reporter, type StepResult } from "#steps";
 
 export type SetupDevOptions = {
   /** Report what is set up and what is missing, and change nothing. */
@@ -124,6 +124,19 @@ export async function setupDev(options: SetupDevOptions): Promise<boolean> {
   return true;
 }
 
+/**
+ * The macOS SDK for the build, when Cargo's own setting doesn't work: src-tauri/.cargo/config.toml
+ * points SDKROOT into Xcode.app, which a Mac with only the Command Line Tools doesn't have.
+ */
+async function fallbackSdkRoot(): Promise<string | undefined> {
+  const config = Bun.TOML.parse(await Bun.file(join(SRC_TAURI, ".cargo/config.toml")).text()) as {
+    env?: { SDKROOT?: string };
+  };
+  const configured = config.env?.SDKROOT;
+  if (!configured || existsSync(configured)) return undefined;
+  return capture(["xcrun", "--sdk", "macosx", "--show-sdk-path"])?.trim();
+}
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -161,19 +174,19 @@ function steps(options: SetupDevOptions, reporter: Reporter): Step[] {
           state.bunLibDir = local;
           return { status: "ok", detail: `rbun's own build (${local})` };
         }
-        const commit = pinnedBunCommit(RBUN_DIR);
-        const dir = prebuiltDirectory(commit);
+        const release = await prebuiltRelease(RBUN_DIR);
+        const dir = prebuiltDirectory(release);
         state.bunLibDir = dir;
         if (existsSync(join(dir, "libbun_embed.dylib"))) {
-          return { status: "ok", detail: `prebuilt for Bun ${commit.slice(0, 12)} (${dir})` };
+          return { status: "ok", detail: `prebuilt ${release} (${dir})` };
         }
         if (check)
           return {
             status: "missing",
-            detail: `would download the prebuilt runtime for Bun ${commit.slice(0, 12)}`,
+            detail: `would download the prebuilt runtime ${release}`,
           };
-        await downloadPrebuilt(commit, dir);
-        return { status: "done", detail: `downloaded for Bun ${commit.slice(0, 12)} into ${dir}` };
+        await downloadPrebuilt(release, dir);
+        return { status: "done", detail: `downloaded ${release} into ${dir}` };
       },
     },
     {
@@ -227,6 +240,7 @@ function steps(options: SetupDevOptions, reporter: Reporter): Step[] {
         const env: Record<string, string | undefined> = {
           ...process.env,
           RBUN_BUN_LIB_DIR: state.bunLibDir,
+          SDKROOT: process.env.SDKROOT ?? (await fallbackSdkRoot()),
           // Would override signingIdentity above.
           APPLE_SIGNING_IDENTITY: undefined,
           APPLE_CERTIFICATE: undefined,

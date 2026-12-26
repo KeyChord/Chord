@@ -51,7 +51,7 @@ dependencies. It then runs `vpx _setup-dev`, which:
 
 - clones [rbun](https://github.com/KeyChord/rbun) next to the repository at the commit releases
   build against, unless it is already there;
-- downloads rbun's prebuilt Bun runtime for that commit into `~/.cache/rbun/`, unless the rbun
+- downloads the prebuilt Bun runtime that rbun checkout names into `~/.cache/rbun/`, unless the rbun
   checkout has its own build. You don't need to build Bun or install its Homebrew packages;
 - picks a signing identity: `CHORD_DEV_SIGNING_IDENTITY`, the one `tauri.conf.json` names, or any
   Apple Development identity. Without one it creates a self-signed certificate in a keychain of its

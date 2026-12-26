@@ -1,18 +1,18 @@
 /**
  * Chord embeds Bun through KeyChord/rbun: Cargo needs rbun's source next to this repo, and the
  * linker needs `libbun_embed.dylib`. Building that dylib takes ~20 minutes and a dozen Homebrew
- * packages, but rbun publishes it for every Bun commit it pins, as release
- * `bun-embed-<first 12 of the commit>`. Setup downloads that one, the same way the release
- * workflow does, unless the rbun checkout has its own build.
+ * packages, but rbun publishes it in a GitHub release that its npm manifest names. The name covers
+ * the Bun commit and the version of rbun's embedding API: a library from another release fails to
+ * link or is refused at startup. Setup downloads the named one, the same way the release workflow
+ * does, unless the rbun checkout has its own build.
  */
 import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { capture } from "#steps";
 
 const RBUN_REPOSITORY = "https://github.com/KeyChord/rbun";
-/** Where rbun's checkout keeps the pinned Bun source, a submodule setup never fetches. */
-const BUN_SUBMODULE = "packages/com/github/oven-sh/bun/src";
+/** The manifest in rbun's checkout that names the release of its library. */
+const RBUN_MANIFEST = "npm/rbun/package.json";
 /** Where `bun run _build-bun` in rbun writes the dylib. */
 const LOCAL_BUILD = "packages/com/github/oven-sh/bun/dist/build/release";
 
@@ -48,15 +48,18 @@ export function cloneRbunArgv(rbunDir: string): string[] {
   return ["git", "clone", "--filter=blob:none", RBUN_REPOSITORY, rbunDir];
 }
 
-/** The Bun commit an rbun checkout pins, read from git without fetching the submodule. */
-export function pinnedBunCommit(rbunDir: string): string {
-  const listing = capture(["git", "-C", rbunDir, "ls-tree", "HEAD", BUN_SUBMODULE]);
-  // `160000 commit <sha>\t<path>`
-  const sha = listing?.trim().split(/\s+/)[2];
-  if (!sha || !/^[0-9a-f]{40}$/.test(sha)) {
-    throw new Error(`${rbunDir} doesn't pin a Bun commit at ${BUN_SUBMODULE}`);
+/** The release with the prebuilt library that fits an rbun checkout. */
+export async function prebuiltRelease(rbunDir: string): Promise<string> {
+  const manifest = Bun.file(join(rbunDir, RBUN_MANIFEST));
+  const tag: unknown = (await manifest.exists())
+    ? (await manifest.json())?.rbun?.releaseTag
+    : undefined;
+  if (typeof tag !== "string" || !/^bun-embed-[0-9a-z-]+$/.test(tag)) {
+    throw new Error(
+      `${rbunDir} doesn't name the release of its library in ${RBUN_MANIFEST}; update that checkout`,
+    );
   }
-  return sha;
+  return tag;
 }
 
 export function localBunBuild(rbunDir: string): string | undefined {
@@ -65,8 +68,8 @@ export function localBunBuild(rbunDir: string): string | undefined {
 }
 
 /** rbun's README downloads into the same place, so a dylib fetched either way is reused. */
-export function prebuiltDirectory(bunCommit: string): string {
-  return join(homedir(), ".cache/rbun", `bun-embed-${bunCommit.slice(0, 12)}`);
+export function prebuiltDirectory(release: string): string {
+  return join(homedir(), ".cache/rbun", release);
 }
 
 export function targetTriple(arch: string = process.arch): string {
@@ -75,18 +78,18 @@ export function targetTriple(arch: string = process.arch): string {
   throw new Error(`no prebuilt Bun runtime for ${arch}`);
 }
 
-export function prebuiltUrl(bunCommit: string, triple: string): string {
-  return `${RBUN_REPOSITORY}/releases/download/bun-embed-${bunCommit.slice(0, 12)}/libbun_embed-${triple}.dylib`;
+export function prebuiltUrl(release: string, triple: string): string {
+  return `${RBUN_REPOSITORY}/releases/download/${release}/libbun_embed-${triple}.dylib`;
 }
 
 /** Downloads the prebuilt dylib into `dir` and checks it against the published SHA-256. */
-export async function downloadPrebuilt(bunCommit: string, dir: string): Promise<void> {
-  const url = prebuiltUrl(bunCommit, targetTriple());
+export async function downloadPrebuilt(release: string, dir: string): Promise<void> {
+  const url = prebuiltUrl(release, targetTriple());
   const [library, checksum] = await Promise.all([fetch(url), fetch(`${url}.sha256`)]);
   if (!library.ok || !checksum.ok) {
     throw new Error(
-      `KeyChord/rbun has no prebuilt Bun runtime for Bun ${bunCommit.slice(0, 12)} (${url}: ${library.status}). ` +
-        "Build it in the rbun checkout instead: `bun install && bun run _build-bun`.",
+      `KeyChord/rbun has no prebuilt Bun runtime in release ${release} (${url}: ${library.status}). ` +
+        "Build it in the rbun checkout instead, as its README describes.",
     );
   }
   const expected = (await checksum.text()).trim().split(/\s+/)[0]?.toLowerCase();
