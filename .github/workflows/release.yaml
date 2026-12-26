@@ -599,7 +599,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.website-token.outputs.token }}
         run: |
-          website_branch=prod
+          website_branch=production
           if [ "$GITHUB_REF" = refs/heads/staging ]; then
             website_branch=staging
           fi

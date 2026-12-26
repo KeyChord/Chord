@@ -766,7 +766,7 @@ all older updater archives remain available for pending downloads.
 
 After publication, the `deploy-website` job dispatches `deploy.yaml` in `KeyChord/trychord.app`.
 A beta release from `staging` refreshes `staging.trychord.app` from the website's `staging` branch.
-A stable release from `production` refreshes `trychord.app` from the website's `prod` branch.
+A stable release from `production` refreshes `trychord.app` from the website's `production` branch.
 Chord's `website-deploy` environment allows both desktop release branches and provides
 `WEBSITE_DEPLOY_APP_CLIENT_ID` (a variable) and
 `WEBSITE_DEPLOY_APP_PRIVATE_KEY` (a secret). The private GitHub App is installed on
