@@ -23,5 +23,13 @@ pub async fn list_global_shortcut_mappings(
             .then(left.shortcut.cmp(&right.shortcut))
     });
 
+    // The page shows each app's name and icon, also for apps no package has chords for.
+    handle.app_state().desktop_app_manager().load_apps_metadata(
+        mappings
+            .iter()
+            .map(|mapping| mapping.bundle_id.clone())
+            .collect(),
+    );
+
     Ok(mappings)
 }

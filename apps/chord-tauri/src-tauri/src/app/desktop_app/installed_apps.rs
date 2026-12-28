@@ -9,7 +9,7 @@ use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-/// Drawn at twice the size shown, for Retina displays.
+/// Setup shows these icons at 40 points; this is twice that, for Retina displays.
 const ICON_PIXELS: f64 = 80.0;
 const FINDER: &str = "/System/Library/CoreServices/Finder.app";
 
@@ -80,10 +80,10 @@ fn dock_bundle_ids(home: &Path) -> Vec<String> {
 
 /// The app's icon, drawn only at the size shown. `TIFFRepresentation` would rasterize every size
 /// the icon comes in, up to 1024 px, which takes a noticeable moment for each app.
-fn icon_data_url(path: &Path) -> Option<String> {
+pub(super) fn icon_data_url(path: &Path, pixels: f64) -> Option<String> {
     let path = NSString::from_str(&path.to_string_lossy());
     let icon = NSWorkspace::sharedWorkspace().iconForFile(&path);
-    let size = NSSize::new(ICON_PIXELS, ICON_PIXELS);
+    let size = NSSize::new(pixels, pixels);
     icon.setSize(size);
     let mut rect = NSRect::new(NSPoint::new(0.0, 0.0), size);
     let image = unsafe { icon.CGImageForProposedRect_context_hints(&mut rect, None, None) }?;
@@ -130,7 +130,7 @@ pub fn installed_apps() -> Vec<InstalledApp> {
     apps.into_iter()
         .map(|app| InstalledApp {
             in_dock: rank(&app).is_some(),
-            icon_data_url: icon_data_url(&app.path),
+            icon_data_url: icon_data_url(&app.path, ICON_PIXELS),
             bundle_id: app.bundle_id,
             name: app.name,
         })

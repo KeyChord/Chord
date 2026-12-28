@@ -1,5 +1,10 @@
-use crate::app::desktop_app::DesktopApp;
-use crate::state::{DesktopAppManagerObservable, DesktopAppManagerState, Observable};
+use crate::app::AppHandleExt;
+use crate::app::chord_package_manager::chords_file_app_id;
+use crate::app::desktop_app::find_apps_metadata;
+use crate::state::{
+    ChordPackageManagerObservable, ChordPackageManagerState, DesktopAppManagerObservable,
+    DesktopAppManagerState, Observable,
+};
 use anyhow::Result;
 #[cfg(target_os = "macos")]
 use macos::init_macos_observers;
@@ -8,7 +13,10 @@ use nject::injectable;
 use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceLaunchOptions};
 #[cfg(target_os = "macos")]
 use objc2_foundation::NSString;
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::sync::Arc;
 #[cfg(target_os = "macos")]
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
@@ -16,29 +24,73 @@ use tauri::AppHandle;
 #[injectable]
 pub struct DesktopAppManager {
     observable: DesktopAppManagerObservable,
+    handle: AppHandle,
+
+    /// Held for a whole lookup, so the next one sees what it found.
+    #[inject(Mutex::new(()))]
+    metadata_lookup: Mutex<()>,
+}
+
+/// Loads the name and icon of each app that a package has chords for, whenever packages load.
+pub fn load_package_apps_metadata(
+    handle: &AppHandle,
+    packages: &ChordPackageManagerObservable,
+) -> Result<()> {
+    let handle = handle.clone();
+    packages.subscribe(Arc::new(
+        move |_: &ChordPackageManagerState, state: &ChordPackageManagerState| {
+            let app_ids = state
+                .packages
+                .iter()
+                .flat_map(|package| &package.chords_files)
+                .filter_map(|pathslug| chords_file_app_id(pathslug))
+                .collect();
+            handle
+                .app_state()
+                .desktop_app_manager()
+                .load_apps_metadata(app_ids);
+        },
+    ))?;
+    Ok(())
 }
 
 impl DesktopAppManager {
-    #[allow(dead_code)]
-    pub fn load_apps_metadata(&self, bundle_ids: &[&str]) -> Result<()> {
-        self.observable.try_set_state(|prev| {
-            let mut next = prev;
-
-            for bundle_id in bundle_ids {
-                let app = DesktopApp::new(&bundle_id)?;
-                if let Ok(metadata) = app.get_metadata() {
-                    next.apps_metadata.insert(bundle_id.to_string(), metadata);
-                }
+    /// Finds the names and icons of these apps in the background, for Settings to show. Those
+    /// already found stay as they are; an app that isn't installed is looked for again next time.
+    pub fn load_apps_metadata(&self, app_ids: BTreeSet<String>) {
+        let handle = self.handle.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let manager = handle.app_state().desktop_app_manager();
+            if let Err(error) = manager.publish_apps_metadata(app_ids) {
+                log::error!("Failed to load the names and icons of apps: {error:#}");
             }
+        });
+    }
 
-            Ok(next)
-        })?;
-        Ok(())
+    fn publish_apps_metadata(&self, mut app_ids: BTreeSet<String>) -> Result<()> {
+        let _lookup = self.metadata_lookup.lock();
+        let known = self.observable.get_state()?.apps_metadata;
+        app_ids.retain(|app_id| !known.contains_key(app_id));
+        if app_ids.is_empty() {
+            return Ok(());
+        }
+        // Outside the update: AppKit may need the main thread, which may be waiting for the
+        // update's lock.
+        let found = find_apps_metadata(&app_ids);
+        if found.is_empty() {
+            return Ok(());
+        }
+        self.observable.set_state(|mut state| {
+            state
+                .apps_metadata
+                .extend(found.into_iter().map(|app| (app.bundle_id.clone(), app)));
+            state
+        })
     }
 
     #[cfg(target_os = "macos")]
     pub fn relaunch_app(&self, bundle_id: &str) -> Result<()> {
-        let _app = DesktopApp::new(bundle_id)?;
+        anyhow::ensure!(!bundle_id.trim().is_empty(), "bundle id cannot be empty");
 
         let bundle_id = NSString::from_str(bundle_id);
         let running_apps =

@@ -54,6 +54,10 @@ pub fn setup(app: &mut tauri::App) -> Result<()> {
         &frontmost_observable,
         &chord_package_manager_observable,
     )?;
+    crate::app::desktop_app::load_package_apps_metadata(
+        &handle,
+        &chord_package_manager_observable,
+    )?;
 
     let managed = Managed {
         handle: handle.clone(),
