@@ -1,6 +1,6 @@
 use super::AppFrontmost;
 use crate::app::AppSingleton;
-use crate::state::{FrontmostObservable, FrontmostState, Observable};
+use crate::state::FrontmostObservable;
 use anyhow::Result;
 use nject::provider;
 use tauri::AppHandle;

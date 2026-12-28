@@ -8,9 +8,7 @@ use frontmost::{Detector, start_nsrunloop};
 use nject::injectable;
 #[cfg(target_os = "macos")]
 use objc2_app_kit::NSWorkspace;
-use observable_property::ObservableProperty;
 use parking_lot::Mutex;
-use std::sync::Arc;
 use std::thread;
 use tauri::AppHandle;
 
@@ -51,7 +49,6 @@ impl frontmost::app::FrontmostApp for FrontmostTracker {
 #[injectable]
 #[derive(Debug)]
 pub struct AppFrontmost {
-    /// Needs to be shared with `FrontmostTracker
     observable: FrontmostObservable,
     handle: AppHandle,
     /// Kept to re-resolve bare executables when packages change their `executables` claims.
@@ -77,7 +74,6 @@ impl AppFrontmost {
             handle: self.handle.clone(),
         }));
 
-        #[cfg(target_os = "macos")]
         super::file_picker::init(self.handle.clone())?;
 
         Ok(())

@@ -3,11 +3,7 @@ use crate::app::AppHandleExt;
 use crate::state::AppPermissionsState;
 use anyhow::Result;
 use objc2::MainThreadMarker;
-use std::{
-    cell::RefCell,
-    rc::Rc,
-    sync::{Arc, OnceLock},
-};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 use tauri::{AppHandle, Manager};
 
 mod native;
@@ -40,20 +36,12 @@ fn set_enabled(handle: &AppHandle, enabled: bool) -> Result<()> {
         } else {
             // Drop outside the RefCell borrow: Drop publishes the inactive state.
             drop(LISTENER.with(|slot| slot.borrow_mut().take()));
-            let _ = callback_handle
-                .app_state()
-                .frontmost()
-                .set_file_picker_active(false);
         }
     })?;
     Ok(())
 }
 
 pub(super) fn init(handle: AppHandle) -> Result<()> {
-    static INITIALIZED: OnceLock<()> = OnceLock::new();
-    if INITIALIZED.set(()).is_err() {
-        return Ok(());
-    }
     let permissions =
         handle.state::<observable_property::ObservableProperty<AppPermissionsState>>();
     let observer_handle = handle.clone();

@@ -2,17 +2,11 @@
 //! repetitions and loops keep targeting the same window when focus changes. The Hint Panel
 //! reads the focused window's bounds to choose a display each time it appears.
 
+#[cfg(not(target_os = "macos"))]
 use tauri::AppHandle;
 
 #[cfg(target_os = "macos")]
-pub use macos::focused_window_bounds;
-
-/// The focused, else main, window of `app_id`, or of the focused application when absent,
-/// as a Core Graphics window number. `None` when no window can be identified.
-#[cfg(target_os = "macos")]
-pub fn focused_window_id(handle: &AppHandle, app_id: Option<&str>) -> Option<u32> {
-    macos::focused_window_id(handle, app_id)
-}
+pub use macos::{focused_window_bounds, focused_window_id};
 
 #[cfg(not(target_os = "macos"))]
 pub fn focused_window_id(_handle: &AppHandle, _app_id: Option<&str>) -> Option<u32> {
@@ -92,7 +86,9 @@ mod macos {
         Some(application)
     }
 
-    pub(super) fn focused_window_id(handle: &AppHandle, app_id: Option<&str>) -> Option<u32> {
+    /// The focused, else main, window of `app_id`, or of the focused application when absent,
+    /// as a Core Graphics window number. `None` when no window can be identified.
+    pub fn focused_window_id(handle: &AppHandle, app_id: Option<&str>) -> Option<u32> {
         let get_window = window_number_getter()?;
         autoreleasepool(|_| {
             let application = application(handle, app_id)?;
