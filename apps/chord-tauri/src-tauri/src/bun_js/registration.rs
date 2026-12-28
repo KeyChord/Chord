@@ -71,7 +71,6 @@ pub async fn register<'js>(
     let globals = ctx.globals();
     let registry_key = "__RUST_HANDLER_REGISTRY";
 
-    // Fetch the global registry object, or create it if it doesn't exist
     let registry: Object = match globals.get(registry_key) {
         Ok(obj) => obj,
         Err(_) => {

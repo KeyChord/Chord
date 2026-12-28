@@ -32,7 +32,6 @@ pub struct Chord {
     #[typeshare(typescript(type = "{ keys: string[] } | { regex: string }"))]
     pub trigger: ChordTrigger,
 
-    /// A mandatory chord name
     pub name: String,
 
     /// The relative index of the chord inside the TOML file
@@ -59,16 +58,4 @@ impl Chord {
         }
         self.name.clone()
     }
-}
-
-/// The chord equivalent of `onKeyPress`.
-pub struct ChordPressEvent {
-    /// The sequence of keys the user pressed to trigger the chord.
-    pub input: ChordInput,
-
-    /// The chord whose trigger matched the input.
-    pub chord: Chord,
-
-    /// The ID of the application the chord execution applied to.
-    pub application_id: Option<String>,
 }

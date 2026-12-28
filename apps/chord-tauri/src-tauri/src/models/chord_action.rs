@@ -6,7 +6,6 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
-/// The action that a chord can define.
 #[typeshare]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -133,7 +132,6 @@ impl BuiltinChordAction {
     }
 }
 
-/// The action that a chord task is meant to execute.
 #[typeshare]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -1,4 +1,3 @@
-#![allow(unused)]
 mod git;
 pub use git::*;
 mod git_repos_store;

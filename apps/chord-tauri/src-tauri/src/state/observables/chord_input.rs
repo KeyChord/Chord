@@ -35,7 +35,6 @@ pub struct ChordInputState {
     /// The chord currently being pressed down.
     pub pressed_input_event: Option<ChordInputEvent>,
 
-    /// The chord that is "active"
     pub selected_input_event: Option<ChordInputEvent>,
 
     /// Resolved action name for the current buffer or the last executed chord.
