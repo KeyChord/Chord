@@ -38,6 +38,7 @@ import {
   SettingsInspectorHeader,
 } from "@chord/dev.improve.chord.routes.settings._components.inspector";
 import {
+  desktopPlatform,
   StateQueries,
   useChordPackageManagerState,
   useDesktopAppManagerState,
@@ -211,7 +212,7 @@ export function PersonalChordsContent({
       )}
       {current && editor(current)}
       <div className="mac-list-actions flex-wrap">
-        <OpenInFinderButton label="Open in Finder" />
+        <OpenInFinderButton label={`Open in ${FILE_MANAGER[desktopPlatform]}`} />
         <span className="flex-1" />
         <NewPackageButton existing={existing} />
         {listing.packages.length > 0 && (
@@ -351,6 +352,8 @@ function PackageSection({
     </div>
   );
 }
+
+const FILE_MANAGER = { macos: "Finder", windows: "File Explorer", linux: "File Manager" };
 
 function OpenInFinderButton({ dirname, label }: { dirname?: string; label: string }) {
   const open = useMutation({ mutationFn: () => taurpc.openPersonalPackage(dirname ?? null) });
