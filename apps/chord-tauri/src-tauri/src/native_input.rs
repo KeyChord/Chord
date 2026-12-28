@@ -158,9 +158,7 @@ impl MouseSession {
                 }
                 return Ok(());
             }
-            MouseAction::Down | MouseAction::Click => {
-                ensure!(self.held.is_none(), "a mouse button is already held")
-            }
+            MouseAction::Down | MouseAction::Click => self.release(),
             MouseAction::Move => {}
         }
         let (x, y) = if let Some(id) = options.window_id {
