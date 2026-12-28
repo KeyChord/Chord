@@ -171,7 +171,8 @@ fn runtime_cwd() -> PathBuf {
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"))
 }
 
-/// A file that is run on its own, and the `process.argv` it gets after its path.
+/// What `chord bun` or `chord run` runs. `process.argv` ends with `arguments`, and has the
+/// entry point before them unless that is `[eval]`.
 struct Program {
     entrypoint: PathBuf,
     arguments: Vec<String>,
