@@ -70,7 +70,8 @@ pub struct PersonalPackages {
 pub struct PersonalPackageFiles {
     pub dirname: String,
     pub path: String,
-    /// Chords files relative to the package root (`chords/…`), sorted.
+    /// Chords files relative to the package root (`chords/…`), sorted, with `/` separators on
+    /// every platform.
     pub files: Vec<String>,
 }
 
@@ -333,7 +334,12 @@ fn chords_files(root: &Path) -> anyhow::Result<Vec<String>> {
                 .extension()
                 .is_some_and(|extension| extension == "toml")
         {
-            files.push(path.strip_prefix(root)?.to_string_lossy().into_owned());
+            let components: Vec<_> = path
+                .strip_prefix(root)?
+                .components()
+                .map(|component| component.as_os_str().to_string_lossy())
+                .collect();
+            files.push(components.join("/"));
         }
     }
     files.sort();
