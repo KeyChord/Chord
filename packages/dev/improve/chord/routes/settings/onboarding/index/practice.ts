@@ -1,3 +1,5 @@
+import { punctuation } from "@chord/dev.improve.chord.lib.state/activation-keys";
+
 /**
  * Follows someone typing their first chord, from the events Chord itself publishes, so the
  * guidance reacts to what they actually did. Every event matters: a chord that runs is reported
@@ -40,19 +42,8 @@ export type PracticeEvent =
       error: string | null;
     };
 
-const NAMED_KEYS: Record<string, string> = {
-  Slash: "/",
-  Backslash: "\\",
-  Semicolon: ";",
-  Quote: "'",
-  Comma: ",",
-  Period: ".",
-  Minus: "-",
-  Equal: "=",
-  Backquote: "`",
-  BracketLeft: "[",
-  BracketRight: "]",
-};
+// IntlBackslash has a label there, not the character it types.
+const { IntlBackslash: _, ...NAMED_KEYS }: Record<string, string> = punctuation;
 
 const punctuationCodes = new Map(Object.entries(NAMED_KEYS).map(([code, key]) => [key, code]));
 

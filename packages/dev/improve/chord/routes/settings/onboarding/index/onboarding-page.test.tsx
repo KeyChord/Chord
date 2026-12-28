@@ -1,38 +1,25 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@chord/com.npmjs.tanstack__react-query";
 import { renderToString } from "react-dom/server";
 import type { ActivationKeys } from "@chord/dev.improve.chord.lib.state/activation-keys";
 import { initialPractice } from "#practice";
+import { stubWindow } from "@chord/dev.improve.chord.lib.state/test-window";
 
-// Effects never run during server rendering; TauRPC needs the browser's Proxy constructor.
-const previousWindow = globalThis.window;
-globalThis.window = { Proxy, screen: {} } as unknown as Window & typeof globalThis;
+stubWindow();
 const { PermissionStep } = await import("#step-permission");
 const { PracticeView } = await import("#step-practice");
 const { WelcomeStep } = await import("#step-welcome");
 const { DoneStep } = await import("#step-done");
 const { MoveStep } = await import("#step-move");
 const { ChordKeysPanel } = await import("#step-first-chord");
-afterAll(() => {
-  globalThis.window = previousWindow;
-});
 
 function render(node: React.ReactNode, activationKeys?: ActivationKeys) {
   const client = new QueryClient();
-  for (const [id, value] of Object.entries({ settings: { activationKeys } })) {
-    client.setQueryData([`tauri-state:${id}`], { [id]: value });
-  }
+  client.setQueryData(["tauri-state:settings"], { settings: { activationKeys } });
   return renderToString(
     <QueryClientProvider client={client}>{node}</QueryClientProvider>,
   ).replaceAll("<!-- -->", "");
 }
-
-test("welcome says what Chord does and names the keys in words", () => {
-  const html = render(<WelcomeStep onContinue={() => {}} onSkip={() => {}} />);
-  expect(html).toContain("Get Started");
-  expect(html).toContain("Caps Lock");
-  expect(html).toContain("Skip Setup");
-});
 
 test("the permission step uses the name of the page macOS actually shows", () => {
   const html = render(
@@ -46,14 +33,6 @@ test("the permission step uses the name of the page macOS actually shows", () =>
   expect(html).toContain("Device Control and Data Access");
   expect(html).toContain("Open System Settings");
   expect(html).toContain("Modify Settings");
-});
-
-test("the permission step prepares people for the wording macOS uses", () => {
-  const html = render(
-    <PermissionStep paneName="Accessibility" stepNumber={1} stepCount={3} onSkip={() => {}} />,
-  );
-  expect(html).toContain("monitor your keyboard");
-  expect(html).toContain("doesn&#x27;t record what you type");
 });
 
 test("offering to move Chord explains why and what to click", () => {

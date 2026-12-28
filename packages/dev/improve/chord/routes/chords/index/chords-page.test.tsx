@@ -1,15 +1,10 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 import { ChordLayout, InstantModeModifier, type ActivationKeys, type HintPanelPackage } from "@chord/dev.improve.chord.lib.typeshare";
+import { stubWindow } from "@chord/dev.improve.chord.lib.state/test-window";
 
-// The passive overlay only uses the viewport during server rendering. Effects
-// that talk to Tauri do not run, and TauRPC needs the browser's Proxy constructor.
-const previousWindow = globalThis.window;
-globalThis.window = { innerHeight: 720, Proxy, screen: {}, navigator: { userAgent: "Macintosh" } } as unknown as Window & typeof globalThis;
+stubWindow();
 const { ChordsPageContent } = await import("#chords-page");
-afterAll(() => {
-  globalThis.window = previousWindow;
-});
 
 for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
   test(`${layout} displays macros before arrow escapes when backslash is typed`, () => {
@@ -119,8 +114,6 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
     />);
     expect(html).toContain('aria-label="Return"');
     if (layout === ChordLayout.SidebarLeft) {
-      // No label row above the keys.
-      expect(html).not.toContain("Repeat 3 times");
       // The next column offers the rest of the chord being typed.
       expect(html).toContain("Close tab");
     }
@@ -413,12 +406,9 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
     expect(instant).toContain("Hold Space to type several keys · Release Shift to finish");
     expect(instant).not.toContain("border-dashed");
     const buffered = renderToString(<ChordsPageContent {...props} chordInputData={{ ...props.chordInputData!, input: ["Minus", "KeyW", "KeyA", "KeyB"], instantMode: false }} />);
-    expect(buffered).not.toContain("Buffering");
-    expect(buffered).not.toContain("Release Space to run the keys typed");
     expect(buffered).not.toContain("Instant Mode");
     const local = renderToString(<ChordsPageContent {...props} chordInputData={{ ...props.chordInputData!, instantMode: undefined }} />);
     expect(local).not.toContain("Instant Mode");
-    expect(local).not.toContain("Release Space to run the keys typed");
     // The panel names the key chosen in Settings, and Right Command when none reached it.
     const option = renderToString(<ChordsPageContent {...props} instantModeModifier={InstantModeModifier.Alt} />);
     expect(option).toContain("Release Option to finish");

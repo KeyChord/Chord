@@ -1,15 +1,11 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@chord/com.npmjs.tanstack__react-query";
 import type { ChordMacroEntry } from "@chord/dev.improve.chord.lib.typeshare";
+import { stubWindow } from "@chord/dev.improve.chord.lib.state/test-window";
 
-// Mutations never run during server rendering; TauRPC needs the browser's Proxy constructor.
-const previousWindow = globalThis.window;
-globalThis.window = { Proxy, screen: {} } as unknown as Window & typeof globalThis;
+stubWindow();
 const { MacrosContent } = await import("#settings-macros-page");
-afterAll(() => {
-  globalThis.window = previousWindow;
-});
 
 function render(entries: ChordMacroEntry[]) {
   return renderToString(

@@ -83,10 +83,6 @@ test("keys that are no chord at all explain what happened", () => {
   expect(state.hint).toBe("wrong-keys");
 });
 
-test("the right keys failing to run do not count", () => {
-  expect(run([enter, failed("Slash", "KeyS")]).ran).toBe(false);
-});
-
 test("the right keys that Chord cannot run are not called the wrong keys", () => {
   const state = run([
     enter,

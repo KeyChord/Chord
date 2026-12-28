@@ -14,7 +14,8 @@
 		"#instant-mode-modifier": "./instant-mode-modifier.ts",
 		"#query-client": "./query-client.ts",
 		"#drafts": "./drafts.ts",
-		"#chords-file": "./chords-file.ts"
+		"#chords-file": "./chords-file.ts",
+		"#test-window": "./test-window.ts"
 	},
 	"exports": {
 		".": "./+.ts",
@@ -26,7 +27,8 @@
 		"./instant-mode-modifier": "./+instant-mode-modifier.ts",
 		"./query-client": "./+query-client.ts",
 		"./drafts": "./+drafts.ts",
-		"./chords-file": "./+chords-file.ts"
+		"./chords-file": "./+chords-file.ts",
+		"./test-window": "./+test-window.ts"
 	},
 	"dependencies": {
 		"@chord/dev.improve.chord.api.taurpc": "workspace:*",

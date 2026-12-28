@@ -1,17 +1,10 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@chord/com.npmjs.tanstack__react-query";
+import { stubWindow } from "@chord/dev.improve.chord.lib.state/test-window";
 
-const previousWindow = globalThis.window;
-globalThis.window = {
-  Proxy,
-  navigator: { userAgent: "Macintosh" },
-  screen: {},
-} as unknown as Window & typeof globalThis;
+stubWindow();
 const { SettingsExperimentsPage } = await import("#settings-experiments-page");
-afterAll(() => {
-  globalThis.window = previousWindow;
-});
 
 function betaSwitch(betaUpdatesEnabled: boolean) {
   const client = new QueryClient();

@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@chord/com.npmjs.tanstack__react-query";
 import type {
@@ -8,13 +8,9 @@ import type {
   GitRepo,
   ThirdPartyPackage,
 } from "@chord/dev.improve.chord.lib.typeshare";
+import { stubWindow } from "@chord/dev.improve.chord.lib.state/test-window";
 
-const previousWindow = globalThis.window;
-globalThis.window = {
-  Proxy,
-  navigator: { userAgent: "Macintosh" },
-  screen: {},
-} as unknown as Window & typeof globalThis;
+stubWindow();
 const { SettingsChordsPageContent } = await import("#settings-chords-page");
 const {
   applyPackageOrder,
@@ -28,9 +24,6 @@ const {
 } = await import("#chord-library");
 const { listPlaceholders, PackagePlaceholders } =
   await import("@chord/dev.improve.chord.routes.settings._components.package-placeholders");
-afterAll(() => {
-  globalThis.window = previousWindow;
-});
 
 function pkg(name: string): ChordPackage {
   return {

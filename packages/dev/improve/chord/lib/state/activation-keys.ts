@@ -12,7 +12,7 @@ export const DEFAULT_ACTIVATION_KEYS: ActivationKeys = { leader: "CapsLock", pus
 const digits = Array.from("0123456789");
 const letters = Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
 
-const punctuation = {
+export const punctuation = {
   Backquote: "`",
   Minus: "-",
   Equal: "=",

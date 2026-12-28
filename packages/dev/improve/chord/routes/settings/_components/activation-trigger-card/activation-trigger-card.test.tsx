@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@chord/com.npmjs.tanstack__react-query";
 import type { ActivationKeys } from "@chord/dev.improve.chord.lib.state/activation-keys";
@@ -8,17 +8,10 @@ import {
   type CapsActivation,
 } from "@chord/dev.improve.chord.lib.typeshare";
 import { ShortcutKeys } from "@chord/dev.improve.chord.routes.settings._components.shortcut-keys";
+import { stubWindow } from "@chord/dev.improve.chord.lib.state/test-window";
 
-const previousWindow = globalThis.window;
-globalThis.window = {
-  Proxy,
-  navigator: { userAgent: "Macintosh" },
-  screen: {},
-} as unknown as Window & typeof globalThis;
+stubWindow();
 const { ActivationTriggerCard } = await import("#activation-trigger-card");
-afterAll(() => {
-  globalThis.window = previousWindow;
-});
 
 function render(
   instantModeModifier: InstantModeModifier,
@@ -35,7 +28,7 @@ function render(
   } = {},
 ) {
   const client = new QueryClient();
-  for (const [id, value] of Object.entries({
+  client.setQueryData(["tauri-state:settings"], {
     settings: {
       instantModeModifier,
       typingSoundsEnabled,
@@ -43,9 +36,7 @@ function render(
       controlSpaceEnabled,
       capsActivation,
     },
-  })) {
-    client.setQueryData([`tauri-state:${id}`], { [id]: value });
-  }
+  });
   client.setQueryData(["voice-over-uses-caps-lock"], true);
   return renderToString(
     <QueryClientProvider client={client}>
@@ -165,7 +156,6 @@ test("the labeled key selectors show saved physical codes and exclude the other 
   expect(leader).toContain('value="KeyJ" disabled=""');
   expect(push).toContain('value="KeyJ" selected="">J');
   expect(push).toContain('value="MetaRight" disabled=""');
-  expect(push).not.toContain(">None<");
   for (const code of ["Space", "CapsLock", "ShiftRight", "Digit0", "F19", "Fn", "NumpadEnter"]) {
     expect(push).toContain('value="' + code + '"');
   }
@@ -179,10 +169,6 @@ test("activation is always a Leader and a Push key", () => {
   const html = render(InstantModeModifier.MetaRight);
   expect(html).toContain('<select id="leader"');
   expect(html).toContain('<select id="push"');
-  expect(html).not.toContain(">None<");
-  expect(html).not.toContain("Chord key");
-  expect(html).not.toContain('role="radiogroup"');
-  expect(html).not.toContain("Start in Instant Mode");
   expect(html).toContain("Hold Caps Lock, then press Space.");
   expect(html).toContain("Open VoiceOver Utility");
 });

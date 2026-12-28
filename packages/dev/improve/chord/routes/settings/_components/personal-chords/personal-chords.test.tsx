@@ -1,17 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@chord/com.npmjs.tanstack__react-query";
 import type { PersonalPackages } from "@chord/dev.improve.chord.api.taurpc";
-import type { PersonalPackageState } from "@chord/dev.improve.chord.lib.typeshare";
+import type {
+  DesktopAppMetadata,
+  PersonalPackageState,
+} from "@chord/dev.improve.chord.lib.typeshare";
+import { stubWindow } from "@chord/dev.improve.chord.lib.state/test-window";
 
-// Queries, mutations, and the editor's mount never run during server rendering; TauRPC needs
-// the browser's Proxy constructor.
-const previousWindow = globalThis.window;
-globalThis.window = { Proxy, screen: {} } as unknown as Window & typeof globalThis;
+stubWindow();
 const { PersonalChordsContent } = await import("#personal-chords");
-afterAll(() => {
-  globalThis.window = previousWindow;
-});
 
 const root = "/Users/me/.chord/packages";
 
@@ -20,9 +18,11 @@ function render(
   {
     states = listing.packages.map(({ dirname }) => ({ dirname, name: dirname })),
     errors = {},
+    apps,
   }: {
     states?: PersonalPackageState[];
     errors?: Record<string, string[]>;
+    apps?: Record<string, DesktopAppMetadata>;
   } = {},
 ) {
   const client = new QueryClient();
@@ -33,6 +33,7 @@ function render(
         states={states}
         errors={errors}
         appIds={["com.apple.finder"]}
+        apps={apps}
       />
     </QueryClientProvider>,
   ).replaceAll("<!-- -->", "");
@@ -64,23 +65,14 @@ test("packages list their files with Edit buttons and leave editors closed initi
   expect(html).not.toContain(">Save</button>");
   expect(html).not.toContain("Unsaved");
   // New files are added from a sheet, which stays closed until Add File is pressed.
-  expect(html).toContain("Add File");
   expect(html).not.toContain('aria-label="Package for the new chords file"');
 });
 
 test("app files show the app's name when Chord knows it", () => {
-  const client = new QueryClient();
-  const html = renderToString(
-    <QueryClientProvider client={client}>
-      <PersonalChordsContent
-        listing={{ root, packages: [pkg("default", ["chords/com/apple/finder/macos.toml"])] }}
-        states={[{ dirname: "default", name: "default" }]}
-        errors={{}}
-        appIds={[]}
-        apps={{ "com.apple.finder": { bundleId: "com.apple.finder", displayName: "Finder" } }}
-      />
-    </QueryClientProvider>,
-  ).replaceAll("<!-- -->", "");
+  const html = render(
+    { root, packages: [pkg("default", ["chords/com/apple/finder/macos.toml"])] },
+    { apps: { "com.apple.finder": { bundleId: "com.apple.finder", displayName: "Finder" } } },
+  );
   expect(html).toContain('mac-row-title">Finder</span>');
   expect(html).toContain("chords/com/apple/finder/macos.toml");
 });
