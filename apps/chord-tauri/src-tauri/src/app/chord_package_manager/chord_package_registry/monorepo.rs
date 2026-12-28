@@ -38,13 +38,11 @@ mod tests {
     use super::*;
     use std::fs;
 
-    struct Fixture(PathBuf);
+    struct Fixture(PathBuf, tempfile::TempDir);
     impl Fixture {
         fn new() -> Self {
-            let root =
-                std::env::temp_dir().join(format!("chord-monorepo-{}", uuid::Uuid::new_v4()));
-            fs::create_dir_all(&root).unwrap();
-            Self(fs::canonicalize(root).unwrap())
+            let root = tempfile::tempdir().unwrap();
+            Self(fs::canonicalize(&root).unwrap(), root)
         }
         fn package(&self, folder: &str, name: &str) -> PathBuf {
             let path = self.0.join(folder);
@@ -55,11 +53,6 @@ mod tests {
             )
             .unwrap();
             path
-        }
-    }
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
         }
     }
 

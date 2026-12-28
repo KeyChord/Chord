@@ -200,7 +200,8 @@ mod tests {
 
     #[test]
     fn an_older_copy_is_replaced_only_when_the_new_one_can_take_its_place() {
-        let root = std::env::temp_dir().join(format!("chord-install-{}", uuid::Uuid::new_v4()));
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
         let (staging, destination) = (root.join("Chord.app.installing"), root.join("Chord.app"));
         std::fs::create_dir_all(&destination).unwrap();
         std::fs::write(destination.join("version"), "old").unwrap();
@@ -213,8 +214,7 @@ mod tests {
         std::fs::write(staging.join("version"), "new").unwrap();
         swap_in(&staging, &destination).unwrap();
         assert_eq!(version(), "new");
-        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
-        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(std::fs::read_dir(root).unwrap().count(), 1);
     }
 
     #[test]

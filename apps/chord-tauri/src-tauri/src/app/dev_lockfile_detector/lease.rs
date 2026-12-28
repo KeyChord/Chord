@@ -120,24 +120,13 @@ impl Drop for InputLease {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    struct Directory(std::path::PathBuf);
+    struct Directory(tempfile::TempDir);
     impl Directory {
         fn new() -> Self {
-            Self(std::env::temp_dir().join(format!(
-                "chord-lease-test-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            )))
+            Self(tempfile::tempdir().unwrap())
         }
         fn lease(&self, dev: bool) -> InputLease {
-            InputLease::open(&self.0, dev).unwrap()
-        }
-    }
-    impl Drop for Directory {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+            InputLease::open(self.0.path(), dev).unwrap()
         }
     }
     fn refresh(lease: &mut InputLease, eligible: bool) -> Vec<bool> {

@@ -215,7 +215,8 @@ mod tests {
 
     #[test]
     fn a_release_needing_a_newer_chord_is_found_in_any_chords_folder() {
-        let root = std::env::temp_dir().join(format!("chord-requirement-{}", uuid::Uuid::new_v4()));
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
         let nested = root.join("@keychord/chords-x/chords/com/apple/finder");
         std::fs::create_dir_all(&nested).unwrap();
         std::fs::create_dir_all(root.join("node_modules/dep/chords")).unwrap();
@@ -227,14 +228,14 @@ mod tests {
         std::fs::write(nested.join("macos.toml"), "[meta]\nchord = '>=0.4'\n").unwrap();
         let version = |v: &str| semver::Version::parse(v).unwrap();
 
-        assert_eq!(unmet_requirement(&root, &version("0.4.2")).unwrap(), None);
+        assert_eq!(unmet_requirement(root, &version("0.4.2")).unwrap(), None);
         // A pre-release build of a version counts as that version.
         assert_eq!(
-            unmet_requirement(&root, &version("0.4.0-beta.1")).unwrap(),
+            unmet_requirement(root, &version("0.4.0-beta.1")).unwrap(),
             None
         );
         assert_eq!(
-            unmet_requirement(&root, &version("0.3.9"))
+            unmet_requirement(root, &version("0.3.9"))
                 .unwrap()
                 .as_deref(),
             Some(
@@ -242,6 +243,5 @@ mod tests {
                  but this is Chord 0.3.9"
             )
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

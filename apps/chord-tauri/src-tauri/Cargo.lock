@@ -772,6 +772,7 @@ dependencies = [
  "tauri-plugin-user-input",
  "taurpc",
  "taurpc-macros 0.1.0",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "toml 1.1.8+spec-1.1.0",

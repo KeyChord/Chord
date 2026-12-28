@@ -237,21 +237,14 @@ fn copy_directory(source: &Path, destination: &Path) -> Result<()> {
 mod tests {
     use super::*;
 
-    struct Fixture(PathBuf);
+    struct Fixture(PathBuf, tempfile::TempDir);
     impl Fixture {
         fn new() -> Self {
-            let root =
-                std::env::temp_dir().join(format!("chord-package-store-{}", uuid::Uuid::new_v4()));
-            fs::create_dir_all(&root).unwrap();
-            Self(fs::canonicalize(root).unwrap())
+            let root = tempfile::tempdir().unwrap();
+            Self(fs::canonicalize(&root).unwrap(), root)
         }
         fn store(&self) -> PackageStore {
             PackageStore::new(self.0.join("packages"))
-        }
-    }
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
         }
     }
 

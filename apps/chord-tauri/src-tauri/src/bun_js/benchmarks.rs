@@ -40,20 +40,23 @@ export default function() {
 }
 "#;
 
-struct Fixture(PathBuf);
+struct Fixture(tempfile::TempDir);
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("chord-benchmark-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("package.json"), r#"{"name":"benchmark-fixture"}"#).unwrap();
-        std::fs::write(root.join("handler.js"), SOURCE).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(
+            root.path().join("package.json"),
+            r#"{"name":"benchmark-fixture"}"#,
+        )
+        .unwrap();
+        std::fs::write(root.path().join("handler.js"), SOURCE).unwrap();
         Self(root)
     }
 
     fn registration(&self) -> Request {
         Request::Register {
-            module: self.0.join("handler.js").display().to_string(),
+            module: self.0.path().join("handler.js").display().to_string(),
             raw: json!({"name":"benchmark"}),
             pathslug: "benchmark.toml".into(),
             app_id: Some("dev.benchmark".into()),
@@ -66,8 +69,8 @@ impl Fixture {
             executable,
             "benchmark-fixture".into(),
             WorkerConfig {
-                root: self.0.clone(),
-                cwd: self.0.clone(),
+                root: self.0.path().into(),
+                cwd: self.0.path().into(),
             },
             None,
             ACTION_TIMEOUT,
@@ -75,12 +78,6 @@ impl Fixture {
         )
         .await
         .unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -309,8 +306,8 @@ async fn package_worker_benchmarks() {
     drop(listener);
     let direct = Engine::InProcess(crate::bun_js::PackageContext {
         config: WorkerConfig {
-            root: baseline_fixture.0.clone(),
-            cwd: baseline_fixture.0.clone(),
+            root: baseline_fixture.0.path().into(),
+            cwd: baseline_fixture.0.path().into(),
         },
         host: Arc::new(HostClient::new(socket)),
     });

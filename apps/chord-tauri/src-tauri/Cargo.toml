@@ -81,6 +81,9 @@ tauri-plugin-updater = "2"
 fastrand = "2"
 rodio = { version = "0.22.2", default-features = false, features = ["hound", "playback"] }
 
+[dev-dependencies]
+tempfile = "3"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-plugin-user-input = "0.1.1"
 rdev = { git = "https://github.com/KeyChord/rdev" }

@@ -125,12 +125,11 @@ mod tests {
     use super::*;
     use std::fs;
 
-    struct Fixture(PackageStore);
+    struct Fixture(PackageStore, tempfile::TempDir);
     impl Fixture {
         fn new() -> Self {
-            Self(PackageStore::new(
-                std::env::temp_dir().join(format!("chord-trust-{}", uuid::Uuid::new_v4())),
-            ))
+            let root = tempfile::tempdir().unwrap();
+            Self(PackageStore::new(root.path().into()), root)
         }
         fn package(&self, location: &str, name: &str) -> HashMap<String, RawChordPackage> {
             let root = self.0.root.join(location);
@@ -152,11 +151,6 @@ mod tests {
             )
             .unwrap();
             HashMap::from([(name.to_owned(), self.0.import_package(&root).unwrap())])
-        }
-    }
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0.root);
         }
     }
 

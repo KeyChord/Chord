@@ -174,8 +174,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn installs_idempotently_and_preserves_conflicts() {
-        let root = std::env::temp_dir().join(format!("chord-cli-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&root).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
         let executable = root.join("Chord Dev's executable");
         fs::write(&executable, "app").unwrap();
         let destination = root.join("bin/chordd");
@@ -194,6 +194,5 @@ mod tests {
         std::os::unix::fs::symlink(root.join("missing"), &destination).unwrap();
         assert!(install(&executable, &destination).is_err());
         assert_eq!(fs::read_link(&destination).unwrap(), root.join("missing"));
-        fs::remove_dir_all(root).unwrap();
     }
 }

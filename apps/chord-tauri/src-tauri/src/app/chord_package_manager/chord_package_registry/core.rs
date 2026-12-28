@@ -210,8 +210,8 @@ mod tests {
 
     #[test]
     fn bootstrap_and_protected_core_read_from_the_package_store() {
-        let root = std::env::temp_dir().join(format!("chord-core-store-{}", uuid::Uuid::new_v4()));
-        let store = PackageStore::new(root.join("packages"));
+        let root = tempfile::tempdir().unwrap();
+        let store = PackageStore::new(root.path().join("packages"));
         let (path, contents) = core_bindings(&store).unwrap();
         assert!(store.contains(&path));
         assert_eq!(
@@ -226,7 +226,6 @@ mod tests {
         let raw = &packages[CORE_CHORD_PACKAGE];
         assert!(store.contains(&raw.root));
         assert_eq!(raw.package_version(), compiled.version);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
