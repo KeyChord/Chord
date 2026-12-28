@@ -146,8 +146,26 @@ impl AppSettings {
         }))
     }
 
+    fn cli_executable(&self) -> anyhow::Result<std::path::PathBuf> {
+        #[cfg(target_os = "macos")]
+        {
+            crate::dev_runtime::cli_executable()
+        }
+        #[cfg(target_os = "linux")]
+        {
+            Ok(super::cli::installed_executable(
+                std::env::current_exe()?,
+                &tauri::Manager::env(&self.handle),
+            ))
+        }
+        #[cfg(windows)]
+        {
+            Ok(std::env::current_exe()?)
+        }
+    }
+
     pub fn refresh_cli_installation(&self) -> anyhow::Result<()> {
-        let executable = cli_executable()?;
+        let executable = self.cli_executable()?;
         self.observable.try_set_state(|mut state| {
             state.is_cli_installed =
                 super::cli::is_installed(&self.cli_destination(&state.cli_command)?, &executable)?;
@@ -158,7 +176,7 @@ impl AppSettings {
     pub fn install_cli(&self) -> anyhow::Result<()> {
         let state = self.observable.get_state()?;
         let destination = self.cli_destination(&state.cli_command)?;
-        super::cli::install(&cli_executable()?, &destination)?;
+        super::cli::install(&self.cli_executable()?, &destination)?;
         self.refresh_cli_installation()
     }
 
@@ -308,17 +326,6 @@ impl AppSettings {
         self.change(ONBOARDING_COMPLETE_KEY, complete, |state| {
             state.is_onboarding_complete = complete;
         })
-    }
-}
-
-fn cli_executable() -> anyhow::Result<std::path::PathBuf> {
-    #[cfg(target_os = "macos")]
-    {
-        crate::dev_runtime::cli_executable()
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        Ok(std::env::current_exe()?)
     }
 }
 

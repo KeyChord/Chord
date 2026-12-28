@@ -1,4 +1,6 @@
 use anyhow::{Context, Result, bail};
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
 use std::{fs, io::ErrorKind, path::Path};
 
 pub fn is_installed(destination: &Path, executable: &Path) -> Result<bool> {
@@ -59,6 +61,16 @@ pub fn install(executable: &Path, destination: &Path) -> Result<()> {
     install_with_administrator_access(executable, destination, parent)
 }
 
+/// An AppImage runs from a mount that goes away when it quits, so its command is the AppImage file.
+#[cfg(target_os = "linux")]
+pub fn installed_executable(executable: PathBuf, env: &tauri::Env) -> PathBuf {
+    match (&env.appimage, &env.appdir) {
+        // Both are inherited, so a Chord started from another program's AppImage has them too.
+        (Some(app_image), Some(mount)) if executable.starts_with(mount) => app_image.into(),
+        _ => executable,
+    }
+}
+
 #[cfg(windows)]
 fn command_script(executable: &Path) -> String {
     let path = executable.to_string_lossy().replace('%', "%%");
@@ -102,10 +114,28 @@ fn install_with_administrator_access(
     Ok(())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn installs_the_app_image_rather_than_its_mount() {
+        let mut env = tauri::Env::default();
+        env.appimage = Some("/home/me/Chord.AppImage".into());
+        env.appdir = Some("/tmp/.mount_ChordAbc".into());
+        assert_eq!(
+            installed_executable("/tmp/.mount_ChordAbc/usr/bin/chord".into(), &env),
+            Path::new("/home/me/Chord.AppImage")
+        );
+        assert_eq!(
+            installed_executable("/usr/bin/chord".into(), &env),
+            Path::new("/usr/bin/chord"),
+            "the AppImage is another program's"
+        );
+    }
+
+    #[cfg(unix)]
     #[test]
     fn installs_idempotently_and_preserves_conflicts() {
         let root = std::env::temp_dir().join(format!("chord-cli-{}", uuid::Uuid::new_v4()));
