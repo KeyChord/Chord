@@ -9,8 +9,4 @@ pub struct ChordPackageStoreProvider {
     pub handle: AppHandle,
 }
 
-impl AppSingleton for ChordPackageStore {
-    fn init(&self) -> anyhow::Result<()> {
-        Ok(())
-    }
-}
+impl AppSingleton for ChordPackageStore {}
