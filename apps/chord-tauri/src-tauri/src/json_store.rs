@@ -65,7 +65,7 @@ pub struct JsonStore {
 impl JsonStore {
     /// A file that isn't a JSON object, such as one cut short by a crash, is kept aside under
     /// another name and the store starts empty, so it can't keep Chord from starting.
-    fn open(path: PathBuf) -> Result<Self> {
+    pub(crate) fn open(path: PathBuf) -> Result<Self> {
         let values = match fs::read(&path) {
             Ok(contents) => serde_json::from_slice(&contents).or_else(|error| {
                 log::error!("Starting over with {}: {error}", path.display());

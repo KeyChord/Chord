@@ -97,6 +97,11 @@ impl GitReposStore {
         let id = slug.trim();
         anyhow::ensure!(!id.is_empty(), "Repository cannot be empty");
         ensure_repo_removable(id)?;
+        // First, so that a built-in package is never gone without Chord knowing it was here.
+        if crate::default_packages::is_default_package(id)? {
+            let store = self.handle.json_store(BUILTIN_PACKAGES_STORE)?;
+            record_offered(&store, id)?;
+        }
         let removed = self.commit(|repos| {
             repos
                 .remove(id)
@@ -244,12 +249,18 @@ impl GitReposStore {
 
     fn install_missing_defaults(&self, installed: &HashMap<String, GitRepo>) -> Result<()> {
         let store = self.handle.json_store(BUILTIN_PACKAGES_STORE)?;
-        let offered = offered_packages(installed.is_empty(), store.read(OFFERED_KEY));
+        let saved = store.read::<Vec<String>>(OFFERED_KEY);
+        let offered = offered_packages(installed.is_empty(), saved.clone());
         let installed = installed
             .values()
             .map(|repo| (repo.slug.clone(), repo.pinned_rev.clone()))
             .collect::<Vec<_>>();
         let plan = crate::default_packages::plan_default_packages(&installed, offered.as_deref())?;
+        // Saved before the downloads. Without it the next launch would take the ones that fail, or
+        // that quitting cuts off, for ones the user removed. That launch adds those installed now.
+        if saved.as_ref() != Some(&plan.offered) {
+            store.set(OFFERED_KEY, &plan.offered)?;
+        }
         if !plan.install.is_empty() || !plan.remove.is_empty() {
             log::info!(
                 "Installing the new built-in packages {:?}, removing {:?}",
@@ -265,10 +276,6 @@ impl GitReposStore {
         }
         for slug in &plan.remove {
             self.remove_repo(slug)?;
-        }
-        // Saved last, so a launch that couldn't download a new package tries again.
-        if offered.as_ref() != Some(&plan.offered) {
-            store.set(OFFERED_KEY, &plan.offered)?;
         }
         Ok(())
     }
@@ -367,6 +374,20 @@ impl GitReposStore {
         repo.pre_release = from.pre_release;
         self.commit(|repos| Ok(replace_unchanged(repos, from, repo)))
     }
+}
+
+/// Adds a package to the saved built-in packages an install has had. Until a launch has saved
+/// some there is nothing to add to: `plan_default_packages` works out which it has had.
+fn record_offered(store: &JsonStore, slug: &str) -> Result<()> {
+    store.update(|values| {
+        if let Some(offered) = values.get_mut(OFFERED_KEY).and_then(|v| v.as_array_mut()) {
+            let slug = serde_json::Value::from(slug.to_ascii_lowercase());
+            if !offered.contains(&slug) {
+                offered.push(slug);
+            }
+        }
+        Ok(())
+    })
 }
 
 /// The built-in packages an install has had, from the ones it saved. Without any package
@@ -501,6 +522,22 @@ mod core_protection_tests {
             "keychord/chords-menu".to_owned(),
         ];
         assert_eq!(offered_packages(true, Some(macos)), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_package_is_recorded_once_and_only_after_a_launch_saved_some() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = JsonStore::open(dir.path().join(BUILTIN_PACKAGES_STORE)).unwrap();
+        record_offered(&store, "KeyChord/chords-menu").unwrap();
+        assert!(!store.exists());
+        store.set(OFFERED_KEY, ["keychord/chords-chord"]).unwrap();
+        for _ in 0..2 {
+            record_offered(&store, "KeyChord/chords-menu").unwrap();
+        }
+        assert_eq!(
+            store.read::<Vec<String>>(OFFERED_KEY).unwrap(),
+            ["keychord/chords-chord", "keychord/chords-menu"]
+        );
     }
 
     #[test]
