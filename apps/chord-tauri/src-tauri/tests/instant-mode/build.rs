@@ -73,6 +73,7 @@ fn main() {
         "\nfn rebase_blocks(",
         "fn tab_toggles_hint_panel(",
         "fn format_keys(",
+        "fn hide_quoted(",
     ] {
         source.push_str(&function(&manager, signature));
         source.push('\n');
