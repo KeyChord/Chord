@@ -220,6 +220,8 @@ impl ParsedChordsFile {
                 for (k, v) in t {
                     meta.insert(k.clone(), v.clone());
                 }
+            } else {
+                log::warn!("ignoring `meta` because it isn't a table");
             }
         };
         Ok(meta)
@@ -279,6 +281,8 @@ impl ParsedChordsFile {
                 if let Some(args_val) = handler_table.get("args") {
                     if let Some(args_array) = args_val.as_array() {
                         args_vec = args_array.clone();
+                    } else {
+                        log::warn!("handler {key}: ignoring `args` because it isn't an array");
                     }
                 }
                 let handler = ChordsFileHandler {
