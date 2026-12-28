@@ -717,6 +717,12 @@ impl Key {
                     .chars()
                     .next()
                     .ok_or_else(|| anyhow::anyhow!("empty sequence"))?;
+                // Dropping the Shift that an uppercase letter suggests would match another chord.
+                anyhow::ensure!(
+                    !c.is_ascii_uppercase(),
+                    "Failed to parse chord sequence: {}",
+                    sequence
+                );
                 keys.push(Key::from_str(&c.to_string()).map_err(|_| {
                     anyhow::anyhow!("Failed to parse chord sequence: {}", sequence)
                 })?);
@@ -794,6 +800,12 @@ mod sequence_tests {
     }
 
     #[test]
+    fn an_uppercase_letter_names_a_shortcut_key_but_is_no_sequence_key() {
+        assert_eq!(Key::from_str("A").unwrap(), Key(KeyA));
+        assert!(Key::parse_sequence("aB").is_err());
+    }
+
+    #[test]
     fn command_or_control_is_the_main_modifier_of_the_platform() {
         let modifier = if cfg!(target_os = "macos") {
             MetaLeft
@@ -844,7 +856,7 @@ impl FromStr for Key {
             return Err(anyhow::anyhow!("Invalid key: empty string"));
         };
 
-        if first_char.is_ascii_uppercase() {
+        if first_char.is_ascii_uppercase() && value.len() > 1 {
             KeyMappingCode::from_str(value)
                 .map(Key)
                 .map_err(|_| anyhow::anyhow!("Invalid key mapping id: {}", value))
