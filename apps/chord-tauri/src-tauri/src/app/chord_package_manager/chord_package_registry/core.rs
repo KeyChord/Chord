@@ -94,16 +94,7 @@ fn compile_core_contents(contents: &str) -> Result<ChordPackage> {
             chord: chord.clone(),
         })
         .collect();
-    let file = CompiledChordsFile {
-        name: parsed.name,
-        pathslug: path.clone(),
-        meta: parsed.meta,
-        handlers: vec![],
-        executables: parsed.executables,
-        chords: parsed.chords,
-        chord_hints: parsed.chord_hints,
-        placeholders: parsed.placeholders,
-    };
+    let file = CompiledChordsFile::new(parsed, path.clone(), vec![]);
     let package = ChordPackage {
         name: CORE_CHORD_PACKAGE.into(),
         version: bundled_version(),

@@ -62,6 +62,26 @@ pub struct CompiledChordsFile {
     pub placeholders: Vec<ChordsFilePlaceholder>,
 }
 
+impl CompiledChordsFile {
+    /// Compiles a file without imports.
+    pub fn new(
+        parsed: ParsedChordsFile,
+        pathslug: FilePathslug,
+        handlers: Vec<CompiledChordsFileHandler>,
+    ) -> Self {
+        Self {
+            name: parsed.name,
+            pathslug,
+            meta: parsed.meta,
+            handlers,
+            executables: parsed.executables,
+            chords: parsed.chords,
+            chord_hints: parsed.chord_hints,
+            placeholders: parsed.placeholders,
+        }
+    }
+}
+
 /// A `<>` or `<name>` token that a chords file declares under `[placeholders]`, such as
 /// `"<>" = { name = 'Prefix', default = ';' }` for keys like `'<>q'`. Chord replaces it with the
 /// value the user set in Settings, or else the default. A chord or hint that uses a placeholder

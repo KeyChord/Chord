@@ -355,10 +355,6 @@ impl ChordSequence {
         self.active.drain().map(|(_, id)| id).collect()
     }
 
-    pub fn set_macro(&mut self, name: ChordMacroName, sequence: String) {
-        self.macros.set(name, sequence);
-    }
-
     /// A background loop owns its persistent values until it halts or fails.
     pub fn detach(&mut self, id: &str) {
         self.active.retain(|_, active_id| active_id != id);
@@ -660,16 +656,7 @@ mod tests {
                 handler_id: event.into(),
             })
             .to_vec();
-        let file = CompiledChordsFile {
-            name: parsed.name,
-            pathslug: path.clone(),
-            meta: parsed.meta,
-            handlers,
-            executables: parsed.executables,
-            chords: parsed.chords,
-            chord_hints: parsed.chord_hints,
-            placeholders: parsed.placeholders,
-        };
+        let file = CompiledChordsFile::new(parsed, path.clone(), handlers);
         ChordPackage {
             name: "@fixture/test".into(),
             version: None,
@@ -758,7 +745,7 @@ mod tests {
             panic!("expected core macro setter")
         };
         // The input manager applies the resolved native operation on completion.
-        sequence.set_macro(name, value);
+        sequence.macros.set(name, value);
     }
 
     fn handlers(dispatch: &ChordSequenceDispatch) -> Vec<&str> {
@@ -783,15 +770,17 @@ name = "Instagram"
 "#,
         );
         for input in ["hs.12", "hsr12"] {
-            let input_event = event(input);
-            let reference = package
-                .resolve_chord_from_input_event(&input_event)
+            let e = event(input);
+            let dispatch = ChordSequence::default()
+                .dispatch(
+                    &e,
+                    &contexts(&package, &e),
+                    &[ChordEventTrigger::Input],
+                    None,
+                    1,
+                )
                 .unwrap();
-            let task = package
-                .resolve_task(input_event, reference, 1)
-                .unwrap()
-                .unwrap();
-            let ChordTaskAction::Handler(action) = task.action else {
+            let ChordTaskAction::Handler(action) = &dispatch.tasks[0].action else {
                 panic!("expected Instagram handler");
             };
             assert_eq!(action.handler_id, "instagram");
@@ -799,11 +788,7 @@ name = "Instagram"
             assert_eq!(action.event_args, vec!["story".into(), "12".into()]);
         }
         for input in ["hs,12", "xhsr12", "hsr12x", "hsr"] {
-            assert!(
-                package
-                    .resolve_chord_from_input_event(&event(input))
-                    .is_none()
-            );
+            assert!(contexts(&package, &event(input)).is_empty());
         }
     }
 
@@ -816,7 +801,7 @@ name = "Instagram"
 "#,
         );
         let mut sequence = ChordSequence::default();
-        sequence.set_macro(ChordMacroName::Buffer(1), "hsr34".into());
+        sequence.macros.set(ChordMacroName::Buffer(1), "hsr34".into());
         for (input, description) in [
             ("hsr34", "Reply to story 34"),
             ("012hsr34", "Repeat 12 times · Reply to story 34"),
@@ -945,8 +930,6 @@ name = "fixture"
         );
         let e = event("j,");
         let references = contexts(&package, &e);
-        let resolved = package.resolve_chord_from_input_event(&e).unwrap();
-        assert_eq!(resolved.chord.raw_trigger, "j,(.*)");
         let mut sequence = ChordSequence::default();
         let dispatch = sequence
             .dispatch(
