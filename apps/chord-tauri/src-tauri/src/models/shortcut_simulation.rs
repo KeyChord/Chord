@@ -12,16 +12,14 @@ pub struct SimulatedShortcut {
 
 impl SimulatedShortcut {
     pub fn has_shift(&self) -> bool {
-        let has_shift = self.chords.iter().any(|chord| {
+        self.chords.iter().any(|chord| {
             chord.keys.iter().any(|key| {
                 matches!(
                     key,
                     Key(KeyMappingCode::ShiftLeft) | Key(KeyMappingCode::ShiftRight)
                 )
             })
-        });
-
-        has_shift
+        })
     }
 }
 

@@ -300,7 +300,7 @@ impl ChordInputManager {
             return self.dispatch_current_buffer(&press_triggers, &event);
         }
         let is_shift_pressed = event.shift_key;
-        if (!role_key && Key::modifiers().contains(key))
+        if (!role_key && Key::MODIFIERS.contains(key))
             || event.ctrl_key
             || event.alt_key
             || event.meta_key

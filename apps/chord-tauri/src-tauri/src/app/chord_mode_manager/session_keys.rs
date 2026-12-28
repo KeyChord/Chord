@@ -53,8 +53,7 @@ impl SessionKeys {
     /// Both the activating press and the press closing a quote are consumed by
     /// the controller. Seed their held state before the first repeat arrives.
     pub fn resume(&mut self, held_modifiers: &[Key]) {
-        let modifiers = Key::modifiers();
-        self.held.retain(|key| !modifiers.contains(key));
+        self.held.retain(|key| !Key::MODIFIERS.contains(key));
         self.held.extend(held_modifiers);
         self.held.insert(self.activation.leader);
         self.held.insert(self.push());
@@ -204,15 +203,18 @@ impl SessionKeys {
             .held
             .iter()
             .filter(|held| !self.is_activation_key(held) || !self.carried.contains(held));
-        let non_shift = Key::non_shift_modifiers();
-        if Key::modifiers().contains(key) || modifiers.clone().any(|held| non_shift.contains(held))
+        let is_shift = |key: &Key| matches!(key.0, ShiftLeft | ShiftRight);
+        if Key::MODIFIERS.contains(key)
+            || modifiers
+                .clone()
+                .any(|held| Key::MODIFIERS.contains(held) && !is_shift(held))
         {
             return None;
         }
         if key.0 == Backspace {
             return Some(QuoteEdit::Backspace);
         }
-        let shift = modifiers.any(|key| matches!(key.0, ShiftLeft | ShiftRight));
+        let shift = modifiers.any(is_shift);
         key.text_char(shift || (caps_lock && key.is_letter()))
             .map(QuoteEdit::Type)
     }

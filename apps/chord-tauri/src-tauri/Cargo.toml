@@ -87,7 +87,6 @@ tempfile = "3"
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-plugin-user-input = "0.1.1"
 rdev = { git = "https://github.com/KeyChord/rdev" }
-device_query = "4"
 elevated-command = "1.1.3"
 frontmost = { git = "https://github.com/KeyChord/frontmost" }
 rbun = { path = "../../../../rbun/crates/rbun" }

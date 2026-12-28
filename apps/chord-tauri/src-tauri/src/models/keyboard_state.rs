@@ -158,7 +158,7 @@ impl PhysicalKeyboard {
             .iter()
             .filter_map(|key| {
                 let stamp = self.local_stamp();
-                self.capture_event(
+                self.capture_with_stamp(
                     KeyEvent::Release(*key),
                     false,
                     None,
@@ -215,9 +215,13 @@ impl PhysicalKeyboard {
 
     pub(crate) fn reset(&mut self) {
         self.held.clear();
+        self.caps_armed = false;
+        self.clear_gesture();
+    }
+
+    fn clear_gesture(&mut self) {
         self.active = None;
         self.instant_push = None;
-        self.caps_armed = false;
         self.pending_caps = None;
         self.inserting = false;
         self.pending_quote_edits = 0;
@@ -227,13 +231,9 @@ impl PhysicalKeyboard {
     /// A blind Caps press is still paired by its separately registered Carbon hotkey.
     pub(crate) fn interrupt(&mut self, keep_caps: bool) {
         let caps = keep_caps && self.held.contains_key(&Key(CapsLock));
-        self.active = None;
-        self.instant_push = None;
         self.held.retain(|key, _| caps && *key == Key(CapsLock));
         self.caps_armed &= caps;
-        self.pending_caps = None;
-        self.inserting = false;
-        self.pending_quote_edits = 0;
+        self.clear_gesture();
     }
 
     /// Chord's key window closed. The ordinary keys still down come up where Chord may not see
@@ -273,12 +273,8 @@ impl PhysicalKeyboard {
         if !self.overflowed && tx.try_send(event).is_err() {
             log::error!("Keyboard event queue unavailable; cancelling the incomplete gesture");
             self.overflowed = true;
-            self.active = None;
-            self.instant_push = None;
             self.caps_armed = false;
-            self.pending_caps = None;
-            self.inserting = false;
-            self.pending_quote_edits = 0;
+            self.clear_gesture();
         }
         !self.overflowed
     }
@@ -349,9 +345,7 @@ impl PhysicalKeyboard {
     /// The stamp of an event that carries none of its own.
     fn local_stamp(&self) -> InputStamp {
         let modified = self.pending_caps.is_some()
-            && Key::modifiers()
-                .iter()
-                .any(|key| self.held.contains_key(key));
+            && Key::MODIFIERS.iter().any(|key| self.held.contains_key(key));
         InputStamp {
             arrived: Instant::now(),
             event_ns: None,
@@ -387,17 +381,6 @@ impl PhysicalKeyboard {
     }
 
     pub(crate) fn capture_with_stamp(
-        &mut self,
-        event: KeyEvent,
-        native_repeat: bool,
-        caps_lock_on: Option<bool>,
-        evidence: LeaderEvidence,
-        stamp: InputStamp,
-    ) -> (KeyEventAction, Option<CapturedKeyEvent>) {
-        self.capture_event(event, native_repeat, caps_lock_on, evidence, stamp)
-    }
-
-    fn capture_event(
         &mut self,
         event: KeyEvent,
         native_repeat: bool,
@@ -611,10 +594,6 @@ impl AppKeyboardState {
     pub(crate) fn physical(&self) -> MutexGuard<'_, PhysicalKeyboard> {
         self.physical.lock()
     }
-
-    pub fn reset(&self) {
-        self.physical().reset();
-    }
 }
 
 #[cfg(test)]
@@ -743,7 +722,7 @@ mod tests {
     /// What an event shows when every modifier but `held` is up.
     fn up_except(held: &[KeyMappingCode]) -> ModifiersUp {
         ModifiersUp::from_keys(
-            Key::modifiers()
+            Key::MODIFIERS
                 .into_iter()
                 .filter(|key| !held.contains(&key.0)),
         )

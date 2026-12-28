@@ -1,5 +1,5 @@
 use super::{DesktopProcess, KeyFilter, Ready, executable_name, installed_app, running};
-use crate::models::{ActivationKeys, Key, KeyEvent};
+use crate::models::{ActivationKeys, Key, KeyEvent, SIDED_MODIFIERS};
 use anyhow::{Context, Result, ensure};
 use evdev::{AttributeSetRef, Device, EventType, InputEvent, KeyCode, uinput::VirtualDevice};
 use keycode::{KeyMap, KeyMapping, KeyMappingCode};
@@ -456,29 +456,27 @@ pub fn listen(
     Ok(())
 }
 
+fn fake_input(event: u8, detail: u8, x: i16, y: i16) -> Result<()> {
+    let (connection, screen) = connect()?;
+    let root = connection.setup().roots[screen].root;
+    connection
+        .xtest_fake_input(event, detail, 0, root, x, y, 0)?
+        .check()?;
+    Ok(())
+}
+
 pub fn inject_key(key: Key, down: bool) -> Result<()> {
     let map = KeyMap::from(key.0);
     ensure!(
         map.evdev != 0 && map.xkb <= u16::from(u8::MAX),
         "unsupported X11 key {key}"
     );
-    let (connection, screen) = connect()?;
-    connection
-        .xtest_fake_input(
-            if down {
-                xproto::KEY_PRESS_EVENT
-            } else {
-                xproto::KEY_RELEASE_EVENT
-            },
-            map.xkb as u8,
-            0,
-            connection.setup().roots[screen].root,
-            0,
-            0,
-            0,
-        )?
-        .check()?;
-    Ok(())
+    let event = if down {
+        xproto::KEY_PRESS_EVENT
+    } else {
+        xproto::KEY_RELEASE_EVENT
+    };
+    fake_input(event, map.xkb as u8, 0, 0)
 }
 
 fn xkb_connect() -> Result<RustConnection> {
@@ -530,26 +528,16 @@ pub fn held_modifier_keys() -> Vec<Key> {
     else {
         return Vec::new();
     };
-    [
-        KeyMappingCode::ShiftLeft,
-        KeyMappingCode::ShiftRight,
-        KeyMappingCode::ControlLeft,
-        KeyMappingCode::ControlRight,
-        KeyMappingCode::AltLeft,
-        KeyMappingCode::AltRight,
-        KeyMappingCode::MetaLeft,
-        KeyMappingCode::MetaRight,
-    ]
-    .into_iter()
-    .filter(|&code| {
-        let xkb = usize::from(KeyMap::from(code).xkb);
-        state
-            .keys
-            .get(xkb / 8)
-            .is_some_and(|byte| byte & (1 << (xkb % 8)) != 0)
-    })
-    .map(Key)
-    .collect()
+    SIDED_MODIFIERS
+        .into_iter()
+        .filter(|key| {
+            let xkb = usize::from(KeyMap::from(key.0).xkb);
+            state
+                .keys
+                .get(xkb / 8)
+                .is_some_and(|byte| byte & (1 << (xkb % 8)) != 0)
+        })
+        .collect()
 }
 
 fn active_window(connection: &RustConnection, screen: usize) -> Option<u32> {
@@ -755,19 +743,12 @@ pub fn move_mouse(x: f64, y: f64) -> Result<()> {
             && y <= f64::from(i16::MAX),
         "point is outside the desktop"
     );
-    let (connection, screen) = connect()?;
-    connection
-        .xtest_fake_input(
-            xproto::MOTION_NOTIFY_EVENT,
-            0,
-            0,
-            connection.setup().roots[screen].root,
-            x.round() as i16,
-            y.round() as i16,
-            0,
-        )?
-        .check()?;
-    Ok(())
+    fake_input(
+        xproto::MOTION_NOTIFY_EVENT,
+        0,
+        x.round() as i16,
+        y.round() as i16,
+    )
 }
 
 pub fn pointer_targets_window(id: u32) -> Result<bool> {
@@ -794,23 +775,12 @@ pub fn mouse_button(button: crate::native_input::MouseButton, down: bool) -> Res
         Middle => 2,
         Right => 3,
     };
-    let (connection, screen) = connect()?;
-    connection
-        .xtest_fake_input(
-            if down {
-                xproto::BUTTON_PRESS_EVENT
-            } else {
-                xproto::BUTTON_RELEASE_EVENT
-            },
-            detail,
-            0,
-            connection.setup().roots[screen].root,
-            0,
-            0,
-            0,
-        )?
-        .check()?;
-    Ok(())
+    let event = if down {
+        xproto::BUTTON_PRESS_EVENT
+    } else {
+        xproto::BUTTON_RELEASE_EVENT
+    };
+    fake_input(event, detail, 0, 0)
 }
 
 fn desktop_entries() -> BTreeMap<String, String> {
@@ -965,8 +935,4 @@ pub fn launch_command(id: &str) -> Result<String> {
         "Desktop app is unavailable"
     );
     Ok(format!("gtk-launch -- {desktop}"))
-}
-
-pub fn relaunch_app(_app_id: &str) -> Result<()> {
-    anyhow::bail!("This action needs a desktop-specific relaunch command")
 }

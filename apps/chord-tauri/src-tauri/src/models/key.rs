@@ -14,6 +14,57 @@ pub(crate) const SPECIAL_KEY_SEQUENCES: [(&str, KeyMappingCode); 5] = [
     (r"\n", Enter),
 ];
 
+/// The characters each key types on a US layout, without and with Shift.
+const KEY_CHARACTERS: [(KeyMappingCode, char, char); 47] = [
+    (KeyA, 'a', 'A'),
+    (KeyB, 'b', 'B'),
+    (KeyC, 'c', 'C'),
+    (KeyD, 'd', 'D'),
+    (KeyE, 'e', 'E'),
+    (KeyF, 'f', 'F'),
+    (KeyG, 'g', 'G'),
+    (KeyH, 'h', 'H'),
+    (KeyI, 'i', 'I'),
+    (KeyJ, 'j', 'J'),
+    (KeyK, 'k', 'K'),
+    (KeyL, 'l', 'L'),
+    (KeyM, 'm', 'M'),
+    (KeyN, 'n', 'N'),
+    (KeyO, 'o', 'O'),
+    (KeyP, 'p', 'P'),
+    (KeyQ, 'q', 'Q'),
+    (KeyR, 'r', 'R'),
+    (KeyS, 's', 'S'),
+    (KeyT, 't', 'T'),
+    (KeyU, 'u', 'U'),
+    (KeyV, 'v', 'V'),
+    (KeyW, 'w', 'W'),
+    (KeyX, 'x', 'X'),
+    (KeyY, 'y', 'Y'),
+    (KeyZ, 'z', 'Z'),
+    (Backquote, '`', '~'),
+    (Digit1, '1', '!'),
+    (Digit2, '2', '@'),
+    (Digit3, '3', '#'),
+    (Digit4, '4', '$'),
+    (Digit5, '5', '%'),
+    (Digit6, '6', '^'),
+    (Digit7, '7', '&'),
+    (Digit8, '8', '*'),
+    (Digit9, '9', '('),
+    (Digit0, '0', ')'),
+    (Minus, '-', '_'),
+    (Equal, '=', '+'),
+    (BracketLeft, '[', '{'),
+    (BracketRight, ']', '}'),
+    (Backslash, '\\', '|'),
+    (Semicolon, ';', ':'),
+    (Quote, '\'', '"'),
+    (Comma, ',', '<'),
+    (Period, '.', '>'),
+    (Slash, '/', '?'),
+];
+
 #[derive(Debug, PartialEq)]
 pub enum KeyEvent {
     Press(Key),
@@ -135,7 +186,6 @@ impl Key {
         label
     }
 
-    /// The modifier keys, for code that must not allocate (see `modifiers`).
     pub const MODIFIERS: [Self; 9] = [
         Key(ShiftLeft),
         Key(ShiftRight),
@@ -148,26 +198,6 @@ impl Key {
         Key(Fn),
     ];
 
-    pub fn modifiers() -> Vec<Self> {
-        Self::MODIFIERS.to_vec()
-    }
-
-    pub fn non_shift_modifiers() -> Vec<Self> {
-        vec![
-            ControlLeft,
-            ControlRight,
-            MetaLeft,
-            MetaRight,
-            AltLeft,
-            AltRight,
-            Fn,
-        ]
-        .into_iter()
-        .map(Key)
-        .collect()
-    }
-
-    // We do manual mapping for best performance
     pub fn is_digit(&self) -> bool {
         matches!(
             self.0,
@@ -176,371 +206,14 @@ impl Key {
     }
 
     pub fn is_letter(&self) -> bool {
-        matches!(
-            self.0,
-            KeyA | KeyB
-                | KeyC
-                | KeyD
-                | KeyE
-                | KeyF
-                | KeyG
-                | KeyH
-                | KeyI
-                | KeyJ
-                | KeyK
-                | KeyL
-                | KeyM
-                | KeyN
-                | KeyO
-                | KeyP
-                | KeyQ
-                | KeyR
-                | KeyS
-                | KeyT
-                | KeyU
-                | KeyV
-                | KeyW
-                | KeyX
-                | KeyY
-                | KeyZ
-        )
+        self.to_char(false).is_some_and(|c| c.is_ascii_lowercase())
     }
 
     pub fn to_char(&self, shift: bool) -> Option<char> {
-        let char = match self.0 {
-            KeyA => {
-                if shift {
-                    'A'
-                } else {
-                    'a'
-                }
-            }
-            KeyB => {
-                if shift {
-                    'B'
-                } else {
-                    'b'
-                }
-            }
-            KeyC => {
-                if shift {
-                    'C'
-                } else {
-                    'c'
-                }
-            }
-            KeyD => {
-                if shift {
-                    'D'
-                } else {
-                    'd'
-                }
-            }
-            KeyE => {
-                if shift {
-                    'E'
-                } else {
-                    'e'
-                }
-            }
-            KeyF => {
-                if shift {
-                    'F'
-                } else {
-                    'f'
-                }
-            }
-            KeyG => {
-                if shift {
-                    'G'
-                } else {
-                    'g'
-                }
-            }
-            KeyH => {
-                if shift {
-                    'H'
-                } else {
-                    'h'
-                }
-            }
-            KeyI => {
-                if shift {
-                    'I'
-                } else {
-                    'i'
-                }
-            }
-            KeyJ => {
-                if shift {
-                    'J'
-                } else {
-                    'j'
-                }
-            }
-            KeyK => {
-                if shift {
-                    'K'
-                } else {
-                    'k'
-                }
-            }
-            KeyL => {
-                if shift {
-                    'L'
-                } else {
-                    'l'
-                }
-            }
-            KeyM => {
-                if shift {
-                    'M'
-                } else {
-                    'm'
-                }
-            }
-            KeyN => {
-                if shift {
-                    'N'
-                } else {
-                    'n'
-                }
-            }
-            KeyO => {
-                if shift {
-                    'O'
-                } else {
-                    'o'
-                }
-            }
-            KeyP => {
-                if shift {
-                    'P'
-                } else {
-                    'p'
-                }
-            }
-            KeyQ => {
-                if shift {
-                    'Q'
-                } else {
-                    'q'
-                }
-            }
-            KeyR => {
-                if shift {
-                    'R'
-                } else {
-                    'r'
-                }
-            }
-            KeyS => {
-                if shift {
-                    'S'
-                } else {
-                    's'
-                }
-            }
-            KeyT => {
-                if shift {
-                    'T'
-                } else {
-                    't'
-                }
-            }
-            KeyU => {
-                if shift {
-                    'U'
-                } else {
-                    'u'
-                }
-            }
-            KeyV => {
-                if shift {
-                    'V'
-                } else {
-                    'v'
-                }
-            }
-            KeyW => {
-                if shift {
-                    'W'
-                } else {
-                    'w'
-                }
-            }
-            KeyX => {
-                if shift {
-                    'X'
-                } else {
-                    'x'
-                }
-            }
-            KeyY => {
-                if shift {
-                    'Y'
-                } else {
-                    'y'
-                }
-            }
-            KeyZ => {
-                if shift {
-                    'Z'
-                } else {
-                    'z'
-                }
-            }
-            Backquote => {
-                if shift {
-                    '~'
-                } else {
-                    '`'
-                }
-            }
-            Digit1 => {
-                if shift {
-                    '!'
-                } else {
-                    '1'
-                }
-            }
-            Digit2 => {
-                if shift {
-                    '@'
-                } else {
-                    '2'
-                }
-            }
-            Digit3 => {
-                if shift {
-                    '#'
-                } else {
-                    '3'
-                }
-            }
-            Digit4 => {
-                if shift {
-                    '$'
-                } else {
-                    '4'
-                }
-            }
-            Digit5 => {
-                if shift {
-                    '%'
-                } else {
-                    '5'
-                }
-            }
-            Digit6 => {
-                if shift {
-                    '^'
-                } else {
-                    '6'
-                }
-            }
-            Digit7 => {
-                if shift {
-                    '&'
-                } else {
-                    '7'
-                }
-            }
-            Digit8 => {
-                if shift {
-                    '*'
-                } else {
-                    '8'
-                }
-            }
-            Digit9 => {
-                if shift {
-                    '('
-                } else {
-                    '9'
-                }
-            }
-            Digit0 => {
-                if shift {
-                    ')'
-                } else {
-                    '0'
-                }
-            }
-            Minus => {
-                if shift {
-                    '_'
-                } else {
-                    '-'
-                }
-            }
-            Equal => {
-                if shift {
-                    '+'
-                } else {
-                    '='
-                }
-            }
-            BracketLeft => {
-                if shift {
-                    '{'
-                } else {
-                    '['
-                }
-            }
-            BracketRight => {
-                if shift {
-                    '}'
-                } else {
-                    ']'
-                }
-            }
-            Backslash => {
-                if shift {
-                    '|'
-                } else {
-                    '\\'
-                }
-            }
-            Semicolon => {
-                if shift {
-                    ':'
-                } else {
-                    ';'
-                }
-            }
-            Quote => {
-                if shift {
-                    '"'
-                } else {
-                    '\''
-                }
-            }
-            Comma => {
-                if shift {
-                    '<'
-                } else {
-                    ','
-                }
-            }
-            Period => {
-                if shift {
-                    '>'
-                } else {
-                    '.'
-                }
-            }
-            Slash => {
-                if shift {
-                    '?'
-                } else {
-                    '/'
-                }
-            }
-            _ => return None,
-        };
-
-        Some(char)
+        KEY_CHARACTERS
+            .iter()
+            .find(|(code, ..)| *code == self.0)
+            .map(|&(_, plain, shifted)| if shift { shifted } else { plain })
     }
 
     /// The character this key types on a US layout, including whitespace keys.
@@ -555,119 +228,20 @@ impl Key {
 
     /// The key and Shift state that type `character` on a US layout.
     pub fn for_text_char(character: char) -> Option<(Self, bool)> {
-        const TEXT_KEYS: [KeyMappingCode; 50] = [
-            KeyA,
-            KeyB,
-            KeyC,
-            KeyD,
-            KeyE,
-            KeyF,
-            KeyG,
-            KeyH,
-            KeyI,
-            KeyJ,
-            KeyK,
-            KeyL,
-            KeyM,
-            KeyN,
-            KeyO,
-            KeyP,
-            KeyQ,
-            KeyR,
-            KeyS,
-            KeyT,
-            KeyU,
-            KeyV,
-            KeyW,
-            KeyX,
-            KeyY,
-            KeyZ,
-            Digit1,
-            Digit2,
-            Digit3,
-            Digit4,
-            Digit5,
-            Digit6,
-            Digit7,
-            Digit8,
-            Digit9,
-            Digit0,
-            Minus,
-            Equal,
-            BracketLeft,
-            BracketRight,
-            Backslash,
-            Semicolon,
-            Quote,
-            Comma,
-            Period,
-            Slash,
-            Backquote,
-            Space,
-            Enter,
-            Tab,
-        ];
-        TEXT_KEYS.into_iter().map(Key).find_map(|key| {
-            [false, true]
-                .into_iter()
-                .find(|&shift| key.text_char(shift) == Some(character))
-                .map(|shift| (key, shift))
-        })
+        let (code, shift) = match character {
+            ' ' => (Space, false),
+            '\n' => (Enter, false),
+            '\t' => (Tab, false),
+            _ => KEY_CHARACTERS
+                .iter()
+                .find(|(_, plain, shifted)| [*plain, *shifted].contains(&character))
+                .map(|&(code, plain, _)| (code, character != plain))?,
+        };
+        Some((Self(code), shift))
     }
 
     pub fn to_sequence_char(&self) -> Option<char> {
-        let char = match self.0 {
-            KeyA => 'a',
-            KeyB => 'b',
-            KeyC => 'c',
-            KeyD => 'd',
-            KeyE => 'e',
-            KeyF => 'f',
-            KeyG => 'g',
-            KeyH => 'h',
-            KeyI => 'i',
-            KeyJ => 'j',
-            KeyK => 'k',
-            KeyL => 'l',
-            KeyM => 'm',
-            KeyN => 'n',
-            KeyO => 'o',
-            KeyP => 'p',
-            KeyQ => 'q',
-            KeyR => 'r',
-            KeyS => 's',
-            KeyT => 't',
-            KeyU => 'u',
-            KeyV => 'v',
-            KeyW => 'w',
-            KeyX => 'x',
-            KeyY => 'y',
-            KeyZ => 'z',
-            Digit1 => '1',
-            Digit2 => '2',
-            Digit3 => '3',
-            Digit4 => '4',
-            Digit5 => '5',
-            Digit6 => '6',
-            Digit7 => '7',
-            Digit8 => '8',
-            Digit9 => '9',
-            Digit0 => '0',
-            Minus => '-',
-            Equal => '=',
-            BracketLeft => '[',
-            BracketRight => ']',
-            Backslash => '\\',
-            Semicolon => ';',
-            Quote => '\'',
-            Comma => ',',
-            Period => '.',
-            Slash => '/',
-            Backquote => '`',
-            _ => return None,
-        };
-
-        Some(char)
+        self.to_char(false)
     }
 
     pub fn serialize_sequence(sequence: &[Key]) -> Option<String> {
@@ -938,42 +512,6 @@ impl FromStr for Key {
                 "volumedown" => AudioVolumeDown,
                 "volumemute" => AudioVolumeMute,
                 "volumeup" => AudioVolumeUp,
-                "a" | "A" => KeyA,
-                "b" | "B" => KeyB,
-                "c" | "C" => KeyC,
-                "d" | "D" => KeyD,
-                "e" | "E" => KeyE,
-                "f" | "F" => KeyF,
-                "g" | "G" => KeyG,
-                "h" | "H" => KeyH,
-                "i" | "I" => KeyI,
-                "j" | "J" => KeyJ,
-                "k" | "K" => KeyK,
-                "l" | "L" => KeyL,
-                "m" | "M" => KeyM,
-                "n" | "N" => KeyN,
-                "o" | "O" => KeyO,
-                "p" | "P" => KeyP,
-                "q" | "Q" => KeyQ,
-                "r" | "R" => KeyR,
-                "s" | "S" => KeyS,
-                "t" | "T" => KeyT,
-                "u" | "U" => KeyU,
-                "v" | "V" => KeyV,
-                "w" | "W" => KeyW,
-                "x" | "X" => KeyX,
-                "y" | "Y" => KeyY,
-                "z" | "Z" => KeyZ,
-                "1" => Digit1,
-                "2" => Digit2,
-                "3" => Digit3,
-                "4" => Digit4,
-                "5" => Digit5,
-                "6" => Digit6,
-                "7" => Digit7,
-                "8" => Digit8,
-                "9" => Digit9,
-                "0" => Digit0,
                 "-" | "minus" => Minus,
                 "=" | "equal" | "equals" => Equal,
                 "[" => BracketLeft,
@@ -985,7 +523,12 @@ impl FromStr for Key {
                 "." | "period" => Period,
                 "/" | "slash" => Slash,
                 "`" | "backtick" => Backquote,
-                _ => return Err(anyhow::anyhow!("Unknown key: {}", value)),
+                _ => match Key::for_text_char(first_char) {
+                    Some((key, _)) if value.len() == 1 && first_char.is_ascii_alphanumeric() => {
+                        key.0
+                    }
+                    _ => return Err(anyhow::anyhow!("Unknown key: {}", value)),
+                },
             };
 
             Ok(Key(code))
@@ -1283,374 +826,3 @@ impl TryFrom<Key> for rdev::Key {
         })
     }
 }
-
-#[cfg(target_os = "macos")]
-impl TryFrom<rdev::Key> for Key {
-    type Error = anyhow::Error;
-
-    fn try_from(key: rdev::Key) -> Result<Self, Self::Error> {
-        use rdev::Key as K;
-        let code = match key {
-            K::Alt => AltLeft,
-            K::AltGr => AltRight,
-            K::Backspace => Backspace,
-            K::CapsLock => CapsLock,
-            K::ControlLeft => ControlLeft,
-            K::ControlRight => ControlRight,
-            K::Delete => Delete,
-            K::DownArrow => ArrowDown,
-            K::End => End,
-            K::Escape => Escape,
-            K::F1 => F1,
-            K::F2 => F2,
-            K::F3 => F3,
-            K::F4 => F4,
-            K::F5 => F5,
-            K::F6 => F6,
-            K::F7 => F7,
-            K::F8 => F8,
-            K::F9 => F9,
-            K::F10 => F10,
-            K::F11 => F11,
-            K::F12 => F12,
-            K::F13 => F13,
-            K::F14 => F14,
-            K::F15 => F15,
-            K::F16 => F16,
-            K::F17 => F17,
-            K::F18 => F18,
-            K::F19 => F19,
-            K::F20 => F20,
-            K::F21 => F21,
-            K::F22 => F22,
-            K::F23 => F23,
-            K::F24 => F24,
-            K::Home => Home,
-            K::LeftArrow => ArrowLeft,
-            K::MetaLeft => MetaLeft,
-            K::MetaRight => MetaRight,
-            K::PageDown => PageDown,
-            K::PageUp => PageUp,
-            K::Return => Enter,
-            K::RightArrow => ArrowRight,
-            K::ShiftLeft => ShiftLeft,
-            K::ShiftRight => ShiftRight,
-            K::Space => Space,
-            K::Tab => Tab,
-            K::UpArrow => ArrowUp,
-            K::PrintScreen => PrintScreen,
-            K::ScrollLock => ScrollLock,
-            K::Pause => Pause,
-            K::NumLock => NumLock,
-            K::BackQuote => Backquote,
-            K::Num1 => Digit1,
-            K::Num2 => Digit2,
-            K::Num3 => Digit3,
-            K::Num4 => Digit4,
-            K::Num5 => Digit5,
-            K::Num6 => Digit6,
-            K::Num7 => Digit7,
-            K::Num8 => Digit8,
-            K::Num9 => Digit9,
-            K::Num0 => Digit0,
-            K::Minus => Minus,
-            K::Equal => Equal,
-            K::KeyQ => KeyQ,
-            K::KeyW => KeyW,
-            K::KeyE => KeyE,
-            K::KeyR => KeyR,
-            K::KeyT => KeyT,
-            K::KeyY => KeyY,
-            K::KeyU => KeyU,
-            K::KeyI => KeyI,
-            K::KeyO => KeyO,
-            K::KeyP => KeyP,
-            K::LeftBracket => BracketLeft,
-            K::RightBracket => BracketRight,
-            K::KeyA => KeyA,
-            K::KeyS => KeyS,
-            K::KeyD => KeyD,
-            K::KeyF => KeyF,
-            K::KeyG => KeyG,
-            K::KeyH => KeyH,
-            K::KeyJ => KeyJ,
-            K::KeyK => KeyK,
-            K::KeyL => KeyL,
-            K::SemiColon => Semicolon,
-            K::Quote => Quote,
-            K::BackSlash => Backslash,
-            K::IntlBackslash => IntlBackslash,
-            K::KeyZ => KeyZ,
-            K::KeyX => KeyX,
-            K::KeyC => KeyC,
-            K::KeyV => KeyV,
-            K::KeyB => KeyB,
-            K::KeyN => KeyN,
-            K::KeyM => KeyM,
-            K::Comma => Comma,
-            K::Dot => Period,
-            K::Slash => Slash,
-            K::Insert => Insert,
-            K::KpReturn => NumpadEnter,
-            K::KpMinus => NumpadSubtract,
-            K::KpPlus => NumpadAdd,
-            K::KpMultiply => NumpadMultiply,
-            K::KpDivide => NumpadDivide,
-            K::Kp0 => Numpad0,
-            K::Kp1 => Numpad1,
-            K::Kp2 => Numpad2,
-            K::Kp3 => Numpad3,
-            K::Kp4 => Numpad4,
-            K::Kp5 => Numpad5,
-            K::Kp6 => Numpad6,
-            K::Kp7 => Numpad7,
-            K::Kp8 => Numpad8,
-            K::Kp9 => Numpad9,
-            K::KpDelete => NumpadBackspace,
-            K::Function => Fn,
-            K::VolumeUp => AudioVolumeUp,
-            K::VolumeDown => AudioVolumeDown,
-            K::VolumeMute => AudioVolumeMute,
-            K::BrightnessUp => BrightnessUp,
-            K::BrightnessDown => BrightnessDown,
-            K::PreviousTrack => MediaTrackPrevious,
-            K::PlayPause => MediaPlayPause,
-            K::PlayCd => MediaPlay,
-            K::NextTrack => MediaTrackNext,
-            _ => return Err(anyhow::anyhow!("Unknown key: {:?}", key)),
-        };
-
-        Ok(Key(code))
-    }
-}
-
-#[cfg(target_os = "macos")]
-impl From<device_query::Keycode> for Key {
-    fn from(key: device_query::Keycode) -> Self {
-        use device_query::Keycode as K;
-
-        match key {
-            K::Key0 => Key(Digit0),
-            K::Key1 => Key(Digit1),
-            K::Key2 => Key(Digit2),
-            K::Key3 => Key(Digit3),
-            K::Key4 => Key(Digit4),
-            K::Key5 => Key(Digit5),
-            K::Key6 => Key(Digit6),
-            K::Key7 => Key(Digit7),
-            K::Key8 => Key(Digit8),
-            K::Key9 => Key(Digit9),
-            K::A => Key(KeyA),
-            K::B => Key(KeyB),
-            K::C => Key(KeyC),
-            K::D => Key(KeyD),
-            K::E => Key(KeyE),
-            K::F => Key(KeyF),
-            K::G => Key(KeyG),
-            K::H => Key(KeyH),
-            K::I => Key(KeyI),
-            K::J => Key(KeyJ),
-            K::K => Key(KeyK),
-            K::L => Key(KeyL),
-            K::M => Key(KeyM),
-            K::N => Key(KeyN),
-            K::O => Key(KeyO),
-            K::P => Key(KeyP),
-            K::Q => Key(KeyQ),
-            K::R => Key(KeyR),
-            K::S => Key(KeyS),
-            K::T => Key(KeyT),
-            K::U => Key(KeyU),
-            K::V => Key(KeyV),
-            K::W => Key(KeyW),
-            K::X => Key(KeyX),
-            K::Y => Key(KeyY),
-            K::Z => Key(KeyZ),
-            K::F1 => Key(F1),
-            K::F2 => Key(F2),
-            K::F3 => Key(F3),
-            K::F4 => Key(F4),
-            K::F5 => Key(F5),
-            K::F6 => Key(F6),
-            K::F7 => Key(F7),
-            K::F8 => Key(F8),
-            K::F9 => Key(F9),
-            K::F10 => Key(F10),
-            K::F11 => Key(F11),
-            K::F12 => Key(F12),
-            K::F13 => Key(F13),
-            K::F14 => Key(F14),
-            K::F15 => Key(F15),
-            K::F16 => Key(F16),
-            K::F17 => Key(F17),
-            K::F18 => Key(F18),
-            K::F19 => Key(F19),
-            K::F20 => Key(F20),
-            K::Escape => Key(Escape),
-            K::Space => Key(Space),
-            K::LControl => Key(ControlLeft),
-            K::RControl => Key(ControlRight),
-            K::LShift => Key(ShiftLeft),
-            K::RShift => Key(ShiftRight),
-            K::LAlt | K::LOption => Key(AltLeft),
-            K::RAlt | K::ROption => Key(AltRight),
-            K::Command | K::LMeta => Key(MetaLeft),
-            K::RCommand | K::RMeta => Key(MetaRight),
-            K::Enter => Key(Enter),
-            K::Up => Key(ArrowUp),
-            K::Down => Key(ArrowDown),
-            K::Left => Key(ArrowLeft),
-            K::Right => Key(ArrowRight),
-            K::Backspace => Key(Backspace),
-            K::CapsLock => Key(CapsLock),
-            K::Tab => Key(Tab),
-            K::Home => Key(Home),
-            K::End => Key(End),
-            K::PageUp => Key(PageUp),
-            K::PageDown => Key(PageDown),
-            K::Insert => Key(Insert),
-            K::Delete => Key(Delete),
-            K::Numpad0 => Key(Numpad0),
-            K::Numpad1 => Key(Numpad1),
-            K::Numpad2 => Key(Numpad2),
-            K::Numpad3 => Key(Numpad3),
-            K::Numpad4 => Key(Numpad4),
-            K::Numpad5 => Key(Numpad5),
-            K::Numpad6 => Key(Numpad6),
-            K::Numpad7 => Key(Numpad7),
-            K::Numpad8 => Key(Numpad8),
-            K::Numpad9 => Key(Numpad9),
-            K::NumpadSubtract => Key(NumpadSubtract),
-            K::NumpadAdd => Key(NumpadAdd),
-            K::NumpadDivide => Key(NumpadDivide),
-            K::NumpadMultiply => Key(NumpadMultiply),
-            K::NumpadEquals => Key(NumpadEqual),
-            K::NumpadEnter => Key(NumpadEnter),
-            K::NumpadDecimal => Key(NumpadDecimal),
-            K::Grave => Key(Backquote),
-            K::Minus => Key(Minus),
-            K::Equal => Key(Equal),
-            K::LeftBracket => Key(BracketLeft),
-            K::RightBracket => Key(BracketRight),
-            K::BackSlash => Key(Backslash),
-            K::Semicolon => Key(Semicolon),
-            K::Apostrophe => Key(Quote),
-            K::Comma => Key(Comma),
-            K::Dot => Key(Period),
-            K::Slash => Key(Slash),
-        }
-    }
-}
-
-// impl TryFrom<Key> for enigo::Key {
-//     type Error = anyhow::Error;
-//
-//     fn try_from(key: Key) -> Result<Self, Self::Error> {
-//         use enigo::Key as K;
-//         let enigo_key = match key.0 {
-//             AltLeft => K::Option,
-//             AltRight => K::ROption,
-//             Backspace => K::Backspace,
-//             CapsLock => K::CapsLock,
-//             ControlLeft => K::LControl,
-//             ControlRight => K::RControl,
-//             Delete => K::Delete,
-//             ArrowDown => K::DownArrow,
-//             End => K::End,
-//             Escape => K::Escape,
-//             F1 => K::F1,
-//             F10 => K::F10,
-//             F11 => K::F11,
-//             F12 => K::F12,
-//             F13 => K::F13,
-//             F14 => K::F14,
-//             F15 => K::F15,
-//             F16 => K::F16,
-//             F17 => K::F17,
-//             F18 => K::F18,
-//             F19 => K::F19,
-//             F20 => K::F20,
-//             F2 => K::F2,
-//             F3 => K::F3,
-//             F4 => K::F4,
-//             F5 => K::F5,
-//             F6 => K::F6,
-//             F7 => K::F7,
-//             F8 => K::F8,
-//             F9 => K::F9,
-//             Home => K::Home,
-//             ArrowLeft => K::LeftArrow,
-//             MetaLeft => K::Meta,
-//             MetaRight => K::RCommand,
-//             PageDown => K::PageDown,
-//             PageUp => K::PageUp,
-//             Enter => K::Return,
-//             ArrowRight => K::RightArrow,
-//             ShiftLeft => K::LShift,
-//             ShiftRight => K::RShift,
-//             Space => K::Space,
-//             Tab => K::Tab,
-//             ArrowUp => K::UpArrow,
-//             Digit1 => K::Unicode('1'),
-//             Digit2 => K::Unicode('2'),
-//             Digit3 => K::Unicode('3'),
-//             Digit4 => K::Unicode('4'),
-//             Digit5 => K::Unicode('5'),
-//             Digit6 => K::Unicode('6'),
-//             Digit7 => K::Unicode('7'),
-//             Digit8 => K::Unicode('8'),
-//             Digit9 => K::Unicode('9'),
-//             Digit0 => K::Unicode('0'),
-//             Minus => K::Subtract,
-//             Equal => K::Unicode('='),
-//             KeyQ => K::Unicode('q'),
-//             KeyW => K::Unicode('w'),
-//             KeyE => K::Unicode('e'),
-//             KeyR => K::Unicode('r'),
-//             KeyT => K::Unicode('t'),
-//             KeyY => K::Unicode('y'),
-//             KeyU => K::Unicode('u'),
-//             KeyI => K::Unicode('i'),
-//             KeyO => K::Unicode('o'),
-//             KeyP => K::Unicode('p'),
-//             BracketLeft => K::Unicode('['),
-//             BracketRight => K::Unicode(']'),
-//             KeyA => K::Unicode('a'),
-//             KeyS => K::Unicode('s'),
-//             KeyD => K::Unicode('d'),
-//             KeyF => K::Unicode('f'),
-//             KeyG => K::Unicode('g'),
-//             KeyH => K::Unicode('h'),
-//             KeyJ => K::Unicode('j'),
-//             KeyK => K::Unicode('k'),
-//             KeyL => K::Unicode('l'),
-//             Semicolon => K::Unicode(';'),
-//             Quote => K::Unicode('"'),
-//             Backslash => K::Unicode('\\'),
-//             KeyZ => K::Unicode('z'),
-//             KeyX => K::Unicode('x'),
-//             KeyC => K::Unicode('c'),
-//             KeyV => K::Unicode('v'),
-//             KeyB => K::Unicode('b'),
-//             KeyN => K::Unicode('n'),
-//             KeyM => K::Unicode('m'),
-//             Comma => K::Unicode(','),
-//             Period => K::Unicode('.'),
-//             Slash => K::Unicode('/'),
-//             Numpad0 => K::Numpad0,
-//             Numpad1 => K::Numpad1,
-//             Numpad2 => K::Numpad2,
-//             Numpad3 => K::Numpad3,
-//             Numpad4 => K::Numpad4,
-//             Numpad5 => K::Numpad5,
-//             Numpad6 => K::Numpad6,
-//             Numpad7 => K::Numpad7,
-//             Numpad8 => K::Numpad8,
-//             Numpad9 => K::Numpad9,
-//             Fn => K::Function,
-//             _ => return Err(anyhow::anyhow!("Unknown key: {}", key.0)),
-//         };
-//
-//         Ok(enigo_key)
-//     }
-// }

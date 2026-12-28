@@ -77,7 +77,7 @@ pub(super) fn handle_instant_key_event(
             if !session.buffering
                 && !event.repeat
                 && !session.modifier.others_held(held)
-                && !Key::modifiers().contains(key) =>
+                && !Key::MODIFIERS.contains(key) =>
         {
             // These remain Chord's completion, cancellation and editing controls.
             if matches!(key.0, Escape | Backspace | Tab) {
