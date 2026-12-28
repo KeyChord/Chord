@@ -59,7 +59,6 @@ export function defaultStates(): BackendStates {
 					headShortSha: '24da767',
 				}];
 			})),
-			updateCheck: { checking: false, checkedAt: Date.UTC(2026, 11, 15, 9), failed: [] },
 		},
 		'frontmost': { frontmostAppBundleId: 'com.apple.Safari', filePickerActive: false },
 		'chord-package-manager': {

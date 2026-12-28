@@ -9,13 +9,6 @@ use typeshare::typeshare;
 #[serde(rename_all = "camelCase")]
 pub struct GitReposState {
     pub repos: HashMap<String, GitRepo>,
-    pub update_check: PackageUpdateCheck,
-}
-
-impl GitReposState {
-    pub fn with_repos(self, repos: HashMap<String, GitRepo>) -> Self {
-        Self { repos, ..self }
-    }
 }
 
 /// The full commit ID a repository's checkout is at. Checkouts live in directories named after it.
@@ -44,17 +37,6 @@ pub struct GitRepo {
     /// its `production` branch.
     #[serde(default)]
     pub pre_release: bool,
-}
-
-#[typeshare]
-#[derive(Debug, Serialize, Clone, Default, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct PackageUpdateCheck {
-    pub checking: bool,
-    /// When the last check finished, in milliseconds since the Unix epoch.
-    pub checked_at: Option<f64>,
-    /// Packages whose repository the last check couldn't reach.
-    pub failed: Vec<String>,
 }
 
 define_observable! {

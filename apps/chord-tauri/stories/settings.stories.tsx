@@ -63,15 +63,6 @@ export const ThirdPartyApproval: Story = {
 	}),
 };
 
-export const PackageUpdateCheckFailed: Story = {
-	args: { path: '/settings/chords' },
-	parameters: backend({
-		states: {
-			'git-repos': { updateCheck: { checking: false, checkedAt: Date.UTC(2026, 11, 15, 9), failed: [safari.name] } },
-		},
-	}),
-};
-
 export const NoMacros: Story = {
 	args: { path: '/settings/macros' },
 	parameters: backend({ states: { 'chord-macros': { entries: [] } } }),

@@ -1,26 +1,20 @@
 use super::super::PackageStore;
-use super::{MovedRepo, RELEASE_BRANCHES, UpdateCandidate};
+use super::{RELEASE_BRANCHES, UpdateCandidate};
 use crate::app::AppHandleExt;
-use crate::app::state::AppSingleton;
 use crate::json_store::{JsonStore, JsonStoreExt, JsonValues};
 use crate::git::{
     GitHubRepoRef, materialize_repo_at_revision, materialize_repo_head, repo_head_sha,
 };
-use crate::state::{
-    GitRepo, GitReposObservable, GitReposState, Observable, PackageUpdateCheck, installed_revision,
-};
+use crate::state::{GitRepo, GitReposObservable, GitReposState, Observable, installed_revision};
 use anyhow::{Context, Result};
 use nject::injectable;
 use std::collections::HashMap;
-use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
-/// TODO: This should not be a generic "git repos store", but instead should be tailored to the
-/// specific use cases of the Git package registry
 #[injectable]
 pub struct GitReposStore {
     observable: GitReposObservable,
@@ -76,7 +70,7 @@ impl GitReposStore {
         let mut repos = self.observable.get_state()?.repos;
         let result = change(&mut repos)?;
         self.store()?.update(|values| write_repos(values, &repos))?;
-        self.observable.set_state(|prev| prev.with_repos(repos))?;
+        self.observable.set_state(|_| GitReposState { repos })?;
         Ok(result)
     }
 
@@ -89,10 +83,6 @@ impl GitReposStore {
         self.repos()?
             .remove(slug)
             .with_context(|| format!("Repository {slug} has not been added yet"))
-    }
-
-    pub fn app_cache_dir(&self) -> Result<PathBuf> {
-        Ok(self.handle.path().app_cache_dir()?)
     }
 
     fn store(&self) -> Result<Arc<JsonStore>> {
@@ -308,9 +298,9 @@ impl GitReposStore {
     }
 
     /// Moves every installed package whose repository has a newer release (see
-    /// `release_revision`) to it, and returns the ones it moved. Returns at once, moving
-    /// nothing, if another check is running.
-    pub async fn check_updates(&self) -> Result<Vec<MovedRepo>> {
+    /// `release_revision`) to it, and returns the slugs of those it moved. Returns at once,
+    /// moving nothing, if another check is running.
+    pub async fn check_updates(&self) -> Result<Vec<String>> {
         if self
             .checking
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -320,26 +310,10 @@ impl GitReposStore {
         }
         let result = self.run_update_check().await;
         self.checking.store(false, Ordering::SeqCst);
-        if result.is_err() {
-            self.observable.set_state(|prev| GitReposState {
-                update_check: PackageUpdateCheck {
-                    checking: false,
-                    ..prev.update_check.clone()
-                },
-                ..prev
-            })?;
-        }
         result
     }
 
-    async fn run_update_check(&self) -> Result<Vec<MovedRepo>> {
-        self.observable.set_state(|prev| GitReposState {
-            update_check: PackageUpdateCheck {
-                checking: true,
-                ..prev.update_check.clone()
-            },
-            ..prev
-        })?;
+    async fn run_update_check(&self) -> Result<Vec<String>> {
         let candidates = super::plan_update_check(&self.observable.get_state()?.repos);
         let lookups = candidates
             .into_iter()
@@ -353,7 +327,6 @@ impl GitReposStore {
             })
             .collect::<Vec<_>>();
         let mut releases = Vec::<(UpdateCandidate, String)>::new();
-        let mut failed = Vec::new();
         for (candidate, lookup) in lookups {
             let branches = match tokio::time::timeout(REMOTE_HEAD_TIMEOUT, lookup).await {
                 Ok(Ok(branches)) => branches,
@@ -368,7 +341,6 @@ impl GitReposStore {
                 }
                 Err(error) => {
                     log::warn!("Couldn't check {} for updates: {error:#}", candidate.slug);
-                    failed.push(candidate.slug);
                 }
             }
         }
@@ -390,31 +362,14 @@ impl GitReposStore {
             match install.await {
                 Ok(Some(repo)) if repo.local_abspath != candidate.checkout => {
                     log::info!("Updated {} to {rev}", candidate.slug);
-                    moved.push(MovedRepo {
-                        slug: candidate.slug,
-                        from: candidate.checkout,
-                        to: repo.local_abspath,
-                    });
+                    moved.push(candidate.slug);
                 }
                 Ok(_) => {}
                 Err(error) => {
                     log::warn!("Couldn't update {} to {rev}: {error:#}", candidate.slug);
-                    failed.push(candidate.slug);
                 }
             }
         }
-        failed.sort();
-        let checked_at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_millis() as f64;
-        self.observable.set_state(|prev| GitReposState {
-            update_check: PackageUpdateCheck {
-                checking: false,
-                checked_at: Some(checked_at),
-                failed: failed.clone(),
-            },
-            ..prev
-        })?;
         Ok(moved)
     }
 

@@ -428,17 +428,8 @@ export interface GitRepo {
 	preRelease?: boolean;
 }
 
-export interface PackageUpdateCheck {
-	checking: boolean;
-	/** When the last check finished, in milliseconds since the Unix epoch. */
-	checkedAt?: number;
-	/** Packages whose repository the last check couldn't reach. */
-	failed: string[];
-}
-
 export interface GitReposState {
 	repos: Record<string, GitRepo>;
-	updateCheck: PackageUpdateCheck;
 }
 
 export interface HandlerChordAction {

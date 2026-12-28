@@ -59,14 +59,6 @@ pub fn plan_update_check(repos: &HashMap<String, GitRepo>) -> Vec<UpdateCandidat
         .collect()
 }
 
-/// A repository an update moved to another checkout.
-#[derive(Debug, Clone)]
-pub struct MovedRepo {
-    pub slug: String,
-    pub from: PathBuf,
-    pub to: PathBuf,
-}
-
 /// Why this Chord can't load the chords files in `checkout`, if one has a `[meta] chord`
 /// requirement it doesn't meet. An update to such a release waits for Chord to be updated
 /// instead of dropping the chords the installed commit has.

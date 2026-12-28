@@ -1,9 +1,9 @@
 use crate::app::chord_package_manager::ChordJsPackage;
 use crate::app::chord_runner::ChordActionTask;
 use crate::models::{
-    Chord, ChordAction, ChordEventTrigger, ChordInput, ChordInputEvent, ChordKeyboardEvent,
-    ChordTaskAction, ChordTrigger, CompiledChordsFile, FilePathslug, HandlerChordAction, Key,
-    TypedKeys, is_core_chords_file,
+    Chord, ChordAction, ChordEventTrigger, ChordInputEvent, ChordKeyboardEvent, ChordTaskAction,
+    ChordTrigger, CompiledChordsFile, FilePathslug, HandlerChordAction, Key, TypedKeys,
+    is_core_chords_file,
 };
 use anyhow::{Context, Result};
 use serde::Serialize;
