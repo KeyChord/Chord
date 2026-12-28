@@ -347,7 +347,7 @@ test("the frontmost app's chords show when paths have Windows separators", () =>
     frontmostData={{ frontmostAppBundleId: "dev.fixture", filePickerActive: false }}
     hintPanelData={{ packages: [{ name: "@fixture/windows", globalChords: [], chordsFiles: { "chords\\dev\\fixture\\windows.toml": {
       chords: [{ rawTrigger: "gh", trigger: { keys: ["KeyG", "KeyH"] }, name: "App navigation", index: 0, actions: [], fallback: false }],
-      chordHints: [],
+      chordHints: [{ rawPattern: "gh", pattern: { keys: ["KeyG", "KeyH"] }, description: "App navigation" }],
     } } }] }}
     chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
     chordMacrosData={{ entries: [] }}
