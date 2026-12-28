@@ -88,7 +88,12 @@ fn keyboard_event(raw: &KBDLLHOOKSTRUCT) -> Option<KeyEvent> {
         // Remappers may use SendInput with only a virtual key.
         key_from_virtual(raw.vkCode, extended)?
     } else {
-        let scan = if extended { scan | 0xe000 } else { scan };
+        // Windows flags Right Shift (0x36) as extended, but its scan code has no 0xe0 prefix.
+        let scan = if extended && scan != 0x36 {
+            scan | 0xe000
+        } else {
+            scan
+        };
         KeyMap::from_key_mapping(KeyMapping::Win(scan)).ok()?.code?
     });
     Some(if raw.flags & LLKHF_UP != 0 {
@@ -126,6 +131,24 @@ mod keyboard_tests {
         }
         for vk in [VK_SHIFT, VK_CONTROL, VK_MENU, VK_DELETE, VK_PACKET] {
             assert_eq!(key_from_virtual(u32::from(vk), false), None);
+        }
+    }
+
+    #[test]
+    fn extended_scan_codes_identify_physical_keys() {
+        for (vk, scan, expected) in [
+            (VK_RSHIFT, 0x36, ShiftRight),
+            (VK_RCONTROL, 0x1d, ControlRight),
+        ] {
+            let mut raw = KBDLLHOOKSTRUCT {
+                vkCode: u32::from(vk),
+                scanCode: scan,
+                flags: LLKHF_EXTENDED,
+                ..Default::default()
+            };
+            assert_eq!(keyboard_event(&raw), Some(KeyEvent::Press(Key(expected))));
+            raw.flags |= LLKHF_UP;
+            assert_eq!(keyboard_event(&raw), Some(KeyEvent::Release(Key(expected))));
         }
     }
 
