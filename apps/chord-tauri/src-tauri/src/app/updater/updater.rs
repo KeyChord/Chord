@@ -176,13 +176,8 @@ impl AppUpdater {
         );
         match (stable, beta) {
             (Ok(stable), Ok(beta)) => Ok(newest(stable, beta)),
-            (Ok(stable), Err(error)) => {
-                log::warn!("Couldn't check for a beta update: {error:#}");
-                Ok(stable)
-            }
-            (Err(error), Ok(beta)) => {
-                log::warn!("Couldn't check for a stable update: {error:#}");
-                Ok(beta)
+            (Ok(offer), Err(error)) | (Err(error), Ok(offer)) => {
+                offer_from_one_channel(offer, error)
             }
             (Err(error), Err(_)) => Err(error),
         }
@@ -365,6 +360,16 @@ impl AppUpdater {
     }
 }
 
+/// The result of a check that read only one of the two channels. The other may hold an update, so
+/// this can offer what it found but can't say that there's nothing newer.
+fn offer_from_one_channel<T>(offer: Option<T>, error: anyhow::Error) -> Result<Option<T>> {
+    if offer.is_none() {
+        return Err(error);
+    }
+    log::warn!("Couldn't check both update channels: {error:#}");
+    Ok(offer)
+}
+
 /// The higher version of two offers. Stable wins a tie: a version on both channels was promoted
 /// from beta to stable, so it's the same commit either way.
 fn newest(stable: Option<Update>, beta: Option<Update>) -> Option<Update> {
@@ -413,7 +418,7 @@ impl DownloadProgress {
 
 #[cfg(test)]
 mod tests {
-    use super::{DownloadProgress, is_newer};
+    use super::{DownloadProgress, is_newer, offer_from_one_channel};
 
     #[test]
     fn a_beta_is_offered_only_when_it_is_ahead_of_stable() {
@@ -421,6 +426,16 @@ mod tests {
         assert!(!is_newer("0.4.5", "0.4.5"));
         assert!(!is_newer("0.4.4", "0.4.5"));
         assert!(!is_newer("not a version", "0.4.5"));
+    }
+
+    #[test]
+    fn finding_nothing_on_one_channel_is_no_answer_when_the_other_failed() {
+        let failed = || anyhow::anyhow!("timed out");
+        assert!(offer_from_one_channel(None::<&str>, failed()).is_err());
+        assert_eq!(
+            offer_from_one_channel(Some("0.4.6"), failed()).unwrap(),
+            Some("0.4.6")
+        );
     }
 
     #[test]
