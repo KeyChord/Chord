@@ -25,7 +25,8 @@ type Release = { isDraft: boolean; targetCommitish: string; assets: Record<strin
 type State = {
   published: string;
   status: number;
-  failUpload: boolean;
+  /** The release whose uploads fail. */
+  failUpload: string | null;
   releases: Record<string, Release>;
   calls: { tool: string; args: string[] }[];
 };
@@ -56,9 +57,14 @@ if (tool === "curl") {
     if (release) process.exit(1);
     state.releases[tag] = {isDraft: args.includes("--draft"), targetCommitish: option("--target"), assets: {}};
   } else if (action === "upload") {
-    if (state.failUpload || !release || (!release.isDraft && tag !== "beta")) process.exit(1);
+    if (state.failUpload === tag || !release || (!release.isDraft && tag !== "beta")) process.exit(1);
     for (const asset of args.slice(3).filter(arg => !arg.startsWith("--"))) {
       release.assets[basename(asset)] = await Bun.file(asset).text();
+    }
+  } else if (action === "download") {
+    if (!release) process.exit(1);
+    for (const [name, contents] of Object.entries(release.assets)) {
+      await Bun.write(option("--dir") + "/" + name, contents);
     }
   } else if (action === "edit") {
     if (!release?.isDraft) process.exit(1);
@@ -94,7 +100,7 @@ async function fixture(branch = "production", overrides: Partial<State> = {}) {
     JSON.stringify({
       published: "0.2.9",
       status: 200,
-      failUpload: false,
+      failUpload: null,
       releases: { prod: oldRelease, beta: oldRelease },
       calls: [],
       ...overrides,
@@ -242,7 +248,7 @@ test("published tags and drafts from other commits cannot be overwritten", async
 });
 
 test("an upload failure leaves the release unpublished", async () => {
-  const f = await fixture("production", { failUpload: true });
+  const f = await fixture("production", { failUpload: "v0.2.10" });
   expect((await f.run()).code).not.toBe(0);
   expect((await f.state()).releases["v0.2.10"]!.isDraft).toBe(true);
 });
@@ -255,6 +261,30 @@ test("a draft from the same commit can be resumed", async () => {
   const state = await f.state();
   expect(state.releases["v0.2.10"]!.isDraft).toBe(false);
   expect(state.calls.some((call) => call.args[1] === "create")).toBe(false);
+});
+
+test("a published beta missing from the rolling release is finished from its own files", async () => {
+  const f = await fixture("staging", { failUpload: "beta" });
+  expect((await f.run()).code).not.toBe(0);
+  const interrupted = await f.state();
+  const release = interrupted.releases["v0.2.10-beta"]!;
+  expect(release.isDraft).toBe(false);
+  await Bun.write(
+    join(f.dir, "state.json"),
+    JSON.stringify({ ...interrupted, failUpload: null }),
+  );
+  await f.stage("0.2.10");
+  await Bun.write(join(f.dir, "assets/Chord-aarch64.app.tar.gz"), "rebuilt archive");
+  await Bun.write(join(f.dir, "assets/Chord-aarch64.dmg"), "rebuilt disk");
+  expect(await f.run()).toMatchObject({ code: 0 });
+  const { releases } = await f.state();
+  expect(releases["v0.2.10-beta"]).toEqual(release);
+  expect(releases.beta!.assets).toEqual({
+    "Chord-aarch64.app.tar.gz": "old signed bytes",
+    ...Object.fromEntries(
+      Object.entries(release.assets).filter(([name]) => !name.endsWith(".app.tar.gz")),
+    ),
+  });
 });
 
 for (const [intel, expected] of [

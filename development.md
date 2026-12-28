@@ -827,7 +827,8 @@ signature verification failed".) So raise `version` in
 `apps/chord-tauri/src-tauri/tauri.conf.json` and `Cargo.toml`
 for every release on a channel: the publish job refuses one that isn't higher than what's out on
 that channel or would reuse an existing release tag. An interrupted draft can be retried from its
-original commit. Promoting the same version from beta to production is allowed. To try
+original commit, and so can a beta that was published before the rolling `beta` release was
+updated. Promoting the same version from beta to production is allowed. To try
 an update without releasing, start a release build with `CHORD_UPDATE_ENDPOINT` set to another
 `latest.json`; what it lists must still carry this repository's updater signature.
 

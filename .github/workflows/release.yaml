@@ -503,9 +503,33 @@ jobs:
             echo "::error::version $version isn't above the published $published; raise it in apps/chord-tauri/src-tauri/tauri.conf.json and Cargo.toml"
             exit 1
           fi
+          update_rolling_beta() {
+            # Chord reads beta updates from this endpoint. Its manifest points to the
+            # versioned release; leave all its older archives alone.
+            if ! gh release view beta >/dev/null 2>&1; then
+              gh release create beta --target "$GITHUB_SHA" \
+                --title "Chord Beta downloads" --notes "Downloads and updater endpoint for the latest versioned beta release." \
+                --prerelease --latest=false
+            fi
+            gh release upload beta assets/* --clobber
+            gh release upload beta manifest/latest.json --clobber
+          }
           # Only an unfinished draft from this exact commit can be resumed. Published releases
           # never get their dates, tags, or assets changed by a later run.
           existing="$(gh release view "$tag" --json isDraft,targetCommitish 2>/dev/null || true)"
+          # The endpoint above is still behind, so if this commit's beta is already published, an
+          # earlier run stopped before the rolling release. Finish that from the published files:
+          # a rebuild's archives wouldn't be the ones the versioned release has.
+          if [ "$GITHUB_REF" = refs/heads/staging ] && jq -e --arg sha "$GITHUB_SHA" \
+            '(.isDraft | not) and .targetCommitish == $sha' <<<"$existing" >/dev/null; then
+            rm -rf assets
+            mkdir -p manifest
+            gh release download "$tag" --dir assets
+            mv assets/latest.json manifest/latest.json
+            rm assets/*.app.tar.gz
+            update_rolling_beta
+            exit 0
+          fi
           if [ -n "$existing" ] && ! jq -e --arg sha "$GITHUB_SHA" \
             '.isDraft and .targetCommitish == $sha' <<<"$existing" >/dev/null; then
             echo "::error::$tag already exists; raise the app version for a new release"
@@ -570,20 +594,12 @@ jobs:
           fi
           # Replacement is safe only while the release is still an unpublished draft.
           gh release upload "$tag" archives/* assets/* manifest/latest.json --clobber
+          gh release view "$tag" --json assets --jq '.assets[].name'
           gh release edit "$tag" --draft=false --title "$title" --notes "$notes" "${flags[@]}"
 
           if [ "$GITHUB_REF" = refs/heads/staging ]; then
-            # Chord reads beta updates from this endpoint. Its manifest points to the
-            # versioned release; leave all its older archives alone.
-            if ! gh release view beta >/dev/null 2>&1; then
-              gh release create beta --target "$GITHUB_SHA" \
-                --title "Chord Beta downloads" --notes "Downloads and updater endpoint for the latest versioned beta release." \
-                --prerelease --latest=false
-            fi
-            gh release upload beta assets/* --clobber
-            gh release upload beta manifest/latest.json --clobber
+            update_rolling_beta
           fi
-          gh release view "$tag" --json assets --jq '.assets[].name'
 
   deploy-website:
     if: ${{ github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/production' }}
