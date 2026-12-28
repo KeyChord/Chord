@@ -8,7 +8,7 @@ bindings. From the repository root, compile them and check AppKit's
 nonlocalized Open/Save identifiers:
 
 ```sh
-bun apps/chord-tauri/src-tauri/tests/file-picker/verify.ts
+cargo run --manifest-path apps/chord-tauri/src-tauri/Cargo.toml --example file-picker
 ```
 
 Add `--ui` to exercise real native panels in a controlled AppKit fixture. The
@@ -19,9 +19,8 @@ executable needs Accessibility access and an active desktop session. It returns
 cargo run --manifest-path apps/chord-tauri/src-tauri/Cargo.toml --example file-picker -- --ui
 ```
 
-The Bun entry point accepts `--ui` too. The fixture is an opt-in Cargo example,
-so ordinary test runs do not initialize AppKit or display windows. No
-C/Objective-C compiler step is needed.
+The fixture is an opt-in Cargo example, so ordinary test runs do not initialize
+AppKit or display windows. No C/Objective-C compiler step is needed.
 
 The fixture verifies an unrelated alert remains inactive, a native Open sheet
 activates the listener, switching to another document clears it, returning to the

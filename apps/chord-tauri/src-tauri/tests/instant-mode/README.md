@@ -72,12 +72,11 @@ configured development machine:
 cargo test --manifest-path apps/chord-tauri/src-tauri/Cargo.toml --lib
 ```
 
-## Native desktop verification still pending
+## Native desktop checklist
 
 Run only in an existing authorized Chord development environment. Do not change
 Accessibility, Input Monitoring, Secure Input, signing identities or other system
-permissions for this checklist. If the authorized app/runtime is unavailable,
-leave these checks pending. Follow the repository's existing development setup
+permissions for this checklist. Follow the repository's existing development setup
 for the matching sibling rbun checkout and use the normal launcher:
 
 ```sh
@@ -97,8 +96,7 @@ fixture log before each scenario, and inspect it with:
 tail -f /tmp/chord-leon562-native.log
 ```
 
-The Instant Mode key is Right Command. Perform the physical key presses manually;
-this task has not done so.
+The Instant Mode key is Right Command. Perform the physical key presses manually.
 
 1. **Caps + Command:** hold Caps Lock, press and hold Right Command, release Caps
    Lock. Type `-`: the log stays empty. Press and hold `a`: one `-a` marker must
