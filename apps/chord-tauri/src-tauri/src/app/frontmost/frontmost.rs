@@ -1,6 +1,5 @@
 use crate::app::AppHandleExt;
 use crate::app::desktop_app::AppIdentity;
-use crate::app::state::AppSingleton;
 use crate::state::{FrontmostObservable, FrontmostState, Observable};
 use anyhow::Result;
 #[cfg(target_os = "macos")]
