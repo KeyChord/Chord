@@ -76,6 +76,7 @@ impl LoadedPackage {
                     self.handle.clone(),
                     ACTION_TIMEOUT,
                     supervisor::IDLE_EXIT,
+                    supervisor::REGISTERED_EXIT,
                 )
                 .await
                 .map_err(|error| format!("{error:#}"))
