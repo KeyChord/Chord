@@ -352,8 +352,8 @@ fn hint_panel_packages(
 }
 
 /// The app of a chords file's folder, whatever the file is called, as the Hint Panel's
-/// page reads it and handlers get it: `chords/com/apple/Safari/macos.toml` is `com.apple.Safari`, and a root
-/// file is the empty string.
+/// page reads it and handlers get it: `chords/com/apple/Safari/macos.toml` is
+/// `com.apple.Safari`, and a root file is the empty string.
 fn chords_folder_app_id(pathslug: &Path) -> Option<String> {
     let folder = pathslug.parent()?.strip_prefix("chords").ok()?;
     let parts = folder
@@ -1237,7 +1237,8 @@ impl ChordPackageManager {
         let mut chord_hints = chords_file.chord_hints.clone();
         let mut handlers = Vec::new();
         let mut failed_events = HashSet::new();
-        for (event, handler) in chords_file.handlers.iter().filter(|_| register_handlers) {
+        let to_register = register_handlers.then_some(&chords_file.handlers);
+        for (event, handler) in to_register.into_iter().flatten() {
             let build_args = resolve_handler_args(&handler.args, chords_file, r#override.as_ref())?;
 
             let file = handler.file.clone();
