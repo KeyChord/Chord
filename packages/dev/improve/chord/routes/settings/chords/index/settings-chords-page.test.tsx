@@ -589,6 +589,14 @@ test("placeholders are configured inside their package, not in a separate sectio
   expect(html).not.toContain("Edit Order");
 });
 
+test("a personal package's placeholders are configured in Local Chords", () => {
+  const work = pkg("@me/work");
+  work.compiledChordsFiles["chords/macos.toml"]!.placeholders = [{ name: "<mode>" }];
+  const html = render([work]);
+  expect(html).toContain("Placeholders in work");
+  expect(html).toContain("No default: its chords are off until you choose keys");
+});
+
 test("Other sources keeps local folders, without separate repository or monorepo lists", () => {
   const html = render([pkg("@keychord/finder")]);
   expect(html).toContain("Other sources");

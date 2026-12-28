@@ -50,10 +50,12 @@ export function placeholderNeedsKeys({ placeholder }: PlaceholderEntry): boolean
 export function PackagePlaceholders({
   entries,
   apps,
+  title = "Placeholders",
   inline = false,
 }: {
   entries: PlaceholderEntry[];
   apps: Record<string, DesktopAppMetadata>;
+  title?: string;
   /** Render only the rows, for a package's disclosed contents. */
   inline?: boolean;
 }) {
@@ -78,7 +80,7 @@ export function PackagePlaceholders({
     <section aria-labelledby={headingId} className="mac-section">
       <div className="mac-section-header">
         <h3 id={headingId} className="mac-section-title">
-          Placeholders
+          {title}
         </h3>
       </div>
       <div className="mac-list">{rows}</div>

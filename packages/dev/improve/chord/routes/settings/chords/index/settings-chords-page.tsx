@@ -16,6 +16,10 @@ import {
   useSettingsState,
 } from "@chord/dev.improve.chord.lib.state";
 import { LocalFoldersCard } from "@chord/dev.improve.chord.routes.settings._components.local-folders-card";
+import {
+  listPlaceholders,
+  PackagePlaceholders,
+} from "@chord/dev.improve.chord.routes.settings._components.package-placeholders";
 import { PersonalChords } from "@chord/dev.improve.chord.routes.settings._components.personal-chords";
 import { ChevronRight, FolderDown, Search, X } from "lucide-react";
 import {
@@ -190,6 +194,15 @@ export function SettingsChordsPageContent({
       </div>
       <div {...panel("personal")}>
         <PersonalChords search={localSearch} />
+        {!localSearch.trim() &&
+          personalPackages.map(({ dirname, name }) => (
+            <PackagePlaceholders
+              key={dirname}
+              title={`Placeholders in ${dirname}`}
+              entries={listPlaceholders(packages.filter((pkg) => pkg.name === name))}
+              apps={apps}
+            />
+          ))}
       </div>
     </div>
   );
