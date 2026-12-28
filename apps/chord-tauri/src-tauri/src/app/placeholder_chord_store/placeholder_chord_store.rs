@@ -39,27 +39,17 @@ impl PlaceholderChordStore {
         self.handle.json_store(PLACEHOLDER_CHORDS_STORE_PATH)
     }
 
-    pub fn entries(
-        &self,
-    ) -> anyhow::Result<HashMap<PlaceholderChordStoreKey, PlaceholderChordStoreEntry>> {
-        Ok(self
-            .store()?
-            .values()
-            .into_iter()
-            .filter_map(|(key, value)| {
-                let parsed_key = serde_json::from_str::<PlaceholderChordStoreKey>(&key).ok()?;
-                let parsed_value =
-                    serde_json::from_value::<PlaceholderChordStoreEntry>(value).ok()?;
-                Some((parsed_key, parsed_value))
-            })
-            .collect())
-    }
-
     pub fn assigned_by_package(
         &self,
     ) -> anyhow::Result<HashMap<String, FilePlaceholderAssignments>> {
         let mut packages = HashMap::<String, FilePlaceholderAssignments>::new();
-        for (key, entry) in self.entries()? {
+        for (key, value) in self.store()?.values() {
+            let (Ok(key), Ok(entry)) = (
+                serde_json::from_str::<PlaceholderChordStoreKey>(&key),
+                serde_json::from_value::<PlaceholderChordStoreEntry>(value),
+            ) else {
+                continue;
+            };
             packages
                 .entry(key.package)
                 .or_default()
