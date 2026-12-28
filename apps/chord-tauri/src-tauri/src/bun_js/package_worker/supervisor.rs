@@ -16,6 +16,10 @@ const HEALTHY_WINDOW: Duration = Duration::from_secs(60);
 /// Chord Mode hides by starting it while the chord is typed.
 pub(super) const IDLE_EXIT: Duration = Duration::from_secs(120);
 
+/// The same for a worker that has only registered its handlers. Loading starts one for every
+/// package with JS, and most of those go unused, so they don't stay as long as one in use.
+pub(super) const REGISTERED_EXIT: Duration = Duration::from_secs(5);
+
 struct Registration {
     /// The request as it was sent. It includes the handler's whole chords file, which
     /// takes about ten times the memory once parsed.
@@ -84,6 +88,11 @@ pub(super) struct PackageSupervisor {
     /// Told by a worker that failed or was stopped, and when the package is unloaded.
     worker_ended: Arc<Notify>,
     idle_exit: Duration,
+    registered_exit: Duration,
+    /// Nothing but registering handlers has used the package yet, so `registered_exit` counts
+    /// instead of `idle_exit`. Also cleared by finding work of its own, which may be brief:
+    /// the package is then asked again after `idle_exit`.
+    only_registered: AtomicBool,
     last_used: Mutex<Instant>,
     /// Told when the package is used, so the idle exit counts from then, and on unload.
     used: Arc<Notify>,
@@ -97,6 +106,7 @@ impl PackageSupervisor {
         handle: Option<AppHandle>,
         action_timeout: Duration,
         idle_exit: Duration,
+        registered_exit: Duration,
     ) -> Result<Arc<Self>> {
         let worker_ended = Arc::new(Notify::new());
         let worker = PackageWorker::spawn(
@@ -133,6 +143,8 @@ impl PackageSupervisor {
             lifecycle,
             worker_ended: worker_ended.clone(),
             idle_exit,
+            registered_exit,
+            only_registered: AtomicBool::new(true),
             last_used: Mutex::new(Instant::now()),
             used: Arc::new(Notify::new()),
         });
@@ -188,7 +200,7 @@ impl PackageSupervisor {
                     if supervisor.stopped.load(Ordering::Acquire) {
                         return;
                     }
-                    *supervisor.last_used.lock() + supervisor.idle_exit
+                    *supervisor.last_used.lock() + supervisor.exits_after()
                 };
                 tokio::select! {
                     _ = tokio::time::sleep_until(due) => {}
@@ -207,14 +219,23 @@ impl PackageSupervisor {
         Ok(supervisor)
     }
 
+    /// How long the worker may go unused now.
+    fn exits_after(&self) -> Duration {
+        if self.only_registered.load(Ordering::Acquire) {
+            self.registered_exit
+        } else {
+            self.idle_exit
+        }
+    }
+
     /// Notes a use of the package, from which the idle exit counts again.
     fn touch(&self) {
         *self.last_used.lock() = Instant::now();
         self.used.notify_one();
     }
 
-    /// Stops the worker if the package has gone unused for `idle_exit` and has no work
-    /// of its own.
+    /// Stops the worker if the package has gone unused for `exits_after` and has no
+    /// work of its own.
     async fn retire_if_unused(&self) -> IdleCheck {
         // A request holds the state for as long as it runs, and touches when it ends.
         let Ok(mut state) = self.state.try_lock() else {
@@ -227,7 +248,8 @@ impl PackageSupervisor {
             // Gone already, or failed and left to the restarter, which touches.
             return IdleCheck::WaitForUse;
         }
-        if self.last_used.lock().elapsed() < self.idle_exit {
+        let exits_after = self.exits_after();
+        if self.last_used.lock().elapsed() < exits_after {
             return IdleCheck::Recheck;
         }
         if !self.sequences.lock().is_empty() {
@@ -238,12 +260,15 @@ impl PackageSupervisor {
         let own_work = state.worker.request(Request::HasOwnWork).await;
         if !matches!(own_work, Ok(serde_json::Value::Bool(false))) {
             // It has, or can't say. The next use moves the deadline and asks again.
+            if self.only_registered.swap(false, Ordering::AcqRel) {
+                return IdleCheck::Recheck;
+            }
             return IdleCheck::WaitForUse;
         }
         log::info!(
             "package {} worker exited after {} s unused; it starts again when needed",
             self.name,
-            self.idle_exit.as_secs()
+            exits_after.as_secs()
         );
         state.retired = true;
         state.worker.stop();
@@ -252,6 +277,7 @@ impl PackageSupervisor {
 
     /// Starts the worker again if it exited while unused, and counts this as a use.
     pub(super) async fn warm(&self) {
+        self.only_registered.store(false, Ordering::Release);
         {
             let mut state = self.state.lock().await;
             if state.retired
@@ -401,7 +427,11 @@ impl PackageSupervisor {
             // Only a package without lifecycle callbacks is let go while unused.
             return Ok(serde_json::Value::Null);
         }
-        let is_use = matches!(request, Request::Invoke { .. } | Request::Register { .. });
+        let is_invoke = matches!(request, Request::Invoke { .. });
+        if is_invoke {
+            self.only_registered.store(false, Ordering::Release);
+        }
+        let is_use = is_invoke || matches!(request, Request::Register { .. });
         let result = self.request_ready(&mut state, request).await;
         if is_use {
             self.touch();
@@ -534,12 +564,12 @@ mod tests {
         }
 
         async fn supervisor(&self) -> Arc<PackageSupervisor> {
-            self.spawn_supervisor(Duration::from_millis(500), IDLE_EXIT)
+            self.spawn_supervisor(Duration::from_millis(500), IDLE_EXIT, IDLE_EXIT)
                 .await
         }
 
         async fn supervisor_exiting_after(&self, idle_exit: Duration) -> Arc<PackageSupervisor> {
-            self.spawn_supervisor(Duration::from_secs(10), idle_exit)
+            self.spawn_supervisor(Duration::from_secs(10), idle_exit, idle_exit)
                 .await
         }
 
@@ -547,6 +577,7 @@ mod tests {
             &self,
             action_timeout: Duration,
             idle_exit: Duration,
+            registered_exit: Duration,
         ) -> Arc<PackageSupervisor> {
             let executable = PathBuf::from(
                 std::env::var_os("CHORD_PACKAGE_TEST_HOST")
@@ -562,6 +593,7 @@ mod tests {
                 None,
                 action_timeout,
                 idle_exit,
+                registered_exit,
             )
             .await
             .unwrap()
@@ -910,6 +942,81 @@ export default function(...args) {{
         // Each use moves the deadline, and the new worker exits again once unused.
         assert!(exited_within(&supervisor, Duration::from_secs(5)).await);
         supervisor.stop();
+    }
+
+    /// Loading starts a worker for every package with JS, to register its handlers.
+    #[tokio::test]
+    #[ignore = "requires a freshly built chord executable; see tests/package-isolation/README.md"]
+    async fn a_worker_that_only_registered_exits_sooner_than_one_in_use() {
+        let (idle, registered) = (Duration::from_secs(3), Duration::from_millis(300));
+        let fixture = Fixture::new();
+        let start = || fixture.spawn_supervisor(Duration::from_secs(10), idle, registered);
+
+        let supervisor = start().await;
+        let first = fixture.register(&supervisor, "first").await;
+        let second = fixture.register(&supervisor, "second").await;
+        assert!(
+            exited_within(&supervisor, idle / 2).await,
+            "a worker that only registered stayed as long as one in use"
+        );
+        {
+            let state = supervisor.state.lock().await;
+            assert!(state.retired);
+            assert_eq!(state.failures, 0);
+        }
+        // The load that started it may end later. Dropping a handler doesn't wake it.
+        supervisor
+            .request(Request::RetainHandlers(vec![first.clone()]))
+            .await
+            .unwrap();
+        assert!(has_exited(&supervisor));
+        // The first chord starts it again, and from then on it stays for the whole `idle_exit`.
+        supervisor.request(invoke(&first, "run")).await.unwrap();
+        let error = supervisor
+            .request(invoke(&second, "removed"))
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("no longer registered"),
+            "{error:#}"
+        );
+        assert!(!exited_within(&supervisor, idle / 2).await);
+        assert!(exited_within(&supervisor, idle * 2).await);
+        assert_eq!(fixture.actions(), ["first:run"]);
+        supervisor.stop();
+
+        // So does Chord Mode in an app that needs it.
+        let warmed = start().await;
+        fixture.register(&warmed, "first").await;
+        warmed.warm().await;
+        assert!(!exited_within(&warmed, idle / 2).await);
+        warmed.stop();
+
+        // A handler that runs for longer than `registered_exit` finishes.
+        let slow = start().await;
+        let id = fixture
+            .register_source(
+                &slow,
+                "slow",
+                "export default () => async () => { await Bun.sleep(900); };",
+            )
+            .await;
+        slow.request(invoke(&id, "run")).await.unwrap();
+        assert!(!has_exited(&slow));
+        slow.stop();
+
+        // Work that a package starts as it loads, and that ends, doesn't keep it for good.
+        let brief = start().await;
+        fixture
+            .register_source(
+                &brief,
+                "brief",
+                "export default () => { setTimeout(() => {}, 900); return () => {}; };",
+            )
+            .await;
+        assert!(!exited_within(&brief, idle / 2).await);
+        assert!(exited_within(&brief, idle * 2).await);
+        brief.stop();
     }
 
     #[tokio::test]
