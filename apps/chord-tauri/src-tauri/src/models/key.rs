@@ -792,6 +792,36 @@ mod sequence_tests {
             Some(r"\")
         );
     }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_shortcut_keys_that_rdev_cannot_name_are_sent_by_key_code() {
+        for (name, code) in [
+            ("home", 0x73),
+            ("end", 0x77),
+            ("pageup", 0x74),
+            ("pagedown", 0x79),
+            ("delete", 0x75),
+            ("insert", 0x72),
+            ("num0", 0x52),
+            ("numdec", 0x41),
+            ("NumpadEqual", 0x51),
+            ("NumpadEnter", 0x4C),
+            ("f17", 0x40),
+        ] {
+            let key = Key::from_str(name).unwrap();
+            assert_eq!(
+                rdev::Key::try_from(key).unwrap(),
+                rdev::Key::Unknown(code),
+                "{name}"
+            );
+        }
+        // An unnamed modifier would not reach the keys pressed after it.
+        assert_eq!(
+            rdev::Key::try_from(Key(MetaLeft)).unwrap(),
+            rdev::Key::MetaLeft
+        );
+    }
 }
 
 impl FromStr for Key {
@@ -1213,138 +1243,19 @@ impl TryFrom<Key> for rdev::Key {
 
     fn try_from(key: Key) -> Result<Self, Self::Error> {
         use rdev::Key as K;
-        let rdev_key = match key.0 {
-            Backspace => K::Backspace,
-            CapsLock => K::CapsLock,
-            ControlLeft => K::ControlLeft,
-            ControlRight => K::ControlRight,
-            Delete => K::Delete,
-            ArrowDown => K::DownArrow,
-            End => K::End,
-            Escape => K::Escape,
-            F1 => K::F1,
-            F2 => K::F2,
-            F3 => K::F3,
-            F4 => K::F4,
-            F5 => K::F5,
-            F6 => K::F6,
-            F7 => K::F7,
-            F8 => K::F8,
-            F9 => K::F9,
-            F10 => K::F10,
-            F11 => K::F11,
-            F12 => K::F12,
-            // For some reason, simulate(K::F17) doesn't work on macOS
-            F13 => K::Unknown(0x69),
-            F14 => K::Unknown(0x6B),
-            F15 => K::Unknown(0x71),
-            F16 => K::Unknown(0x6A),
-            F17 => K::Unknown(0x40),
-            F18 => K::Unknown(0x4F),
-            F19 => K::Unknown(0x50),
-            F20 => K::Unknown(0x5A),
-            F21 => K::F21,
-            F22 => K::F22,
-            F23 => K::F23,
-            F24 => K::F24,
-            Home => K::Home,
-            ArrowLeft => K::LeftArrow,
-            MetaLeft => K::MetaLeft,
-            MetaRight => K::MetaRight,
-            PageDown => K::PageDown,
-            PageUp => K::PageUp,
-            Enter => K::Return,
-            ArrowRight => K::RightArrow,
+        // rdev tracks modifiers by name. It has no macOS code for many other keys, such as
+        // Home, forward Delete and the keypad, so those go by key code.
+        Ok(match key.0 {
             ShiftLeft => K::ShiftLeft,
             ShiftRight => K::ShiftRight,
+            ControlLeft => K::ControlLeft,
+            ControlRight => K::ControlRight,
             AltLeft => K::Alt,
             AltRight => K::AltGr,
-            Space => K::Space,
-            Tab => K::Tab,
-            ArrowUp => K::UpArrow,
-            PrintScreen => K::PrintScreen,
-            ScrollLock => K::ScrollLock,
-            Pause => K::Pause,
-            NumLock => K::NumLock,
-            Backquote => K::BackQuote,
-            Digit1 => K::Num1,
-            Digit2 => K::Num2,
-            Digit3 => K::Num3,
-            Digit4 => K::Num4,
-            Digit5 => K::Num5,
-            Digit6 => K::Num6,
-            Digit7 => K::Num7,
-            Digit8 => K::Num8,
-            Digit9 => K::Num9,
-            Digit0 => K::Num0,
-            Minus => K::Minus,
-            Equal => K::Equal,
-            KeyQ => K::KeyQ,
-            KeyW => K::KeyW,
-            KeyE => K::KeyE,
-            KeyR => K::KeyR,
-            KeyT => K::KeyT,
-            KeyY => K::KeyY,
-            KeyU => K::KeyU,
-            KeyI => K::KeyI,
-            KeyO => K::KeyO,
-            KeyP => K::KeyP,
-            BracketLeft => K::LeftBracket,
-            BracketRight => K::RightBracket,
-            KeyA => K::KeyA,
-            KeyS => K::KeyS,
-            KeyD => K::KeyD,
-            KeyF => K::KeyF,
-            KeyG => K::KeyG,
-            KeyH => K::KeyH,
-            KeyJ => K::KeyJ,
-            KeyK => K::KeyK,
-            KeyL => K::KeyL,
-            Semicolon => K::SemiColon,
-            Quote => K::Quote,
-            Backslash => K::BackSlash,
-            IntlBackslash => K::IntlBackslash,
-            KeyZ => K::KeyZ,
-            KeyX => K::KeyX,
-            KeyC => K::KeyC,
-            KeyV => K::KeyV,
-            KeyB => K::KeyB,
-            KeyN => K::KeyN,
-            KeyM => K::KeyM,
-            Comma => K::Comma,
-            Period => K::Dot,
-            Slash => K::Slash,
-            Insert => K::Insert,
-            NumpadEnter => K::KpReturn,
-            NumpadSubtract => K::KpMinus,
-            NumpadAdd => K::KpPlus,
-            NumpadMultiply => K::KpMultiply,
-            NumpadDivide => K::KpDivide,
-            Numpad0 => K::Kp0,
-            Numpad1 => K::Kp1,
-            Numpad2 => K::Kp2,
-            Numpad3 => K::Kp3,
-            Numpad4 => K::Kp4,
-            Numpad5 => K::Kp5,
-            Numpad6 => K::Kp6,
-            Numpad7 => K::Kp7,
-            Numpad8 => K::Kp8,
-            Numpad9 => K::Kp9,
-            NumpadBackspace => K::KpDelete,
-            Fn => K::Function,
-            AudioVolumeUp => K::VolumeUp,
-            AudioVolumeDown => K::VolumeDown,
-            AudioVolumeMute => K::VolumeMute,
-            BrightnessUp => K::BrightnessUp,
-            BrightnessDown => K::BrightnessDown,
-            MediaTrackPrevious => K::PreviousTrack,
-            MediaPlayPause => K::PlayPause,
-            MediaPlay => K::PlayCd,
-            MediaTrackNext => K::NextTrack,
-            _ => return Err(anyhow::anyhow!("Unknown key: {:?}", key)),
-        };
-
-        Ok(rdev_key)
+            MetaLeft => K::MetaLeft,
+            MetaRight => K::MetaRight,
+            _ => K::Unknown(mac_keycode::Key::try_from(key)? as u32),
+        })
     }
 }
 
