@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@chord/com.npmjs.tanstack__rea
 import type {
   ChordPackage,
   ChordPackageManagerState,
+  DesktopAppManagerState,
   GitRepo,
   ThirdPartyPackage,
 } from "@chord/dev.improve.chord.lib.typeshare";
@@ -64,7 +65,15 @@ function render(
   packages: ChordPackage[],
   thirdPartyPackages: ThirdPartyPackage[] = [],
   configurePackage?: string,
-  { repos = [], errors = {} }: { repos?: GitRepo[]; errors?: Record<string, string[]> } = {},
+  {
+    repos = [],
+    errors = {},
+    desktopApps,
+  }: {
+    repos?: GitRepo[];
+    errors?: Record<string, string[]>;
+    desktopApps?: DesktopAppManagerState;
+  } = {},
 ) {
   const state: ChordPackageManagerState = {
     packages,
@@ -91,6 +100,7 @@ function render(
     <QueryClientProvider client={client}>
       <SettingsChordsPageContent
         chordPackageManagerData={state}
+        desktopAppManagerData={desktopApps}
         gitReposData={{
           repos: Object.fromEntries(repos.map((repo) => [repo.slug, repo])),
           updateCheck: { checking: false, failed: [] },
@@ -125,6 +135,20 @@ test("Packages lists installed packages while Local Chords keeps personal editin
   expect(html).toContain('aria-label="Edit chords/macos.toml"');
   expect(html).not.toContain('title="@me/work action"');
   expect(html).not.toContain('title="@keychord/finder action"');
+});
+
+test("an installed app that a package marked for a relaunch gets a button", () => {
+  const html = render([pkg("@keychord/chords-spotify")], [], undefined, {
+    desktopApps: {
+      appsNeedingRelaunch: ["com.spotify.client", "com.example.not-installed"],
+      appsMetadata: {
+        "com.spotify.client": { bundleId: "com.spotify.client", displayName: "Spotify" },
+      },
+    },
+  });
+  expect(html).toContain("Spotify needs a relaunch");
+  expect(html).toContain('aria-label="Relaunch Spotify"');
+  expect(html).not.toContain("com.example.not-installed");
 });
 
 test("Local Chords remains editable when no external packages are installed", () => {

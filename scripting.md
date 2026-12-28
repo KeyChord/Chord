@@ -266,7 +266,7 @@ Other `default` values are literal key sequences, such as `/` for launchers. A b
 
 To update an existing file, quote each declaration with its full token. For example, change `mode = ...` to `"<mode>" = ...`. To adopt the package prefix convention, change `p = ...` to `"<>" = ...` and use `<>` throughout the file's chord and hint keys.
 
-A value is a plain key sequence: no spaces, `?`, parentheses, quotes, angle brackets or `\` escapes. The expanded key follows every other rule: a global chord still needs a symbol or a digit from 1 to 9 first, and a value that starts a chord with `0`, Chord's reserved prefix, fails the whole file with an error in Settings. Settings saves each value by package, file and placeholder token, so it carries over when the package loads from another source. Chord expands only declared tokens. Since `<` isn't a key, Chord versions without placeholders skip these chords as invalid key sequences.
+A value is a plain key sequence: no spaces, `?`, parentheses, quotes, angle brackets or `\` escapes. The expanded key follows every other rule: a global chord still needs a symbol or a digit from 1 to 9 first, and no chord can start with `0`, Chord's reserved prefix. Settings rejects a value that would do that, while a `default` that does fails the whole file with an error in Settings. Settings saves each value by package, file and placeholder token, so it carries over when the package loads from another source. Chord expands only declared tokens. Since `<` isn't a key, Chord versions without placeholders skip these chords as invalid key sequences.
 
 ### Requiring a Chord version
 
@@ -426,7 +426,7 @@ interface ImportMeta {
 }
 ```
 
-`setAppNeedsRelaunch` marks or clears an app in the settings UI and gives the user a one-click relaunch button.
+`setAppNeedsRelaunch` marks or clears an app on the **Settings → Chords** page. On macOS the mark comes with a one-click relaunch button, shows only for an app that is installed, and clears when the button relaunches the app. On Linux and Windows the page asks the user to quit and open the app.
 
 `tap`, `press`, `release`, the global hotkey functions, `setAppNeedsRelaunch`, `onAppLaunch`, and `onAppTerminate` need the running app; under `chord bun` they throw. `registerGlobalHotkey` returns the existing assignment when there is one, and `undefined` when the pool is used up.
 

@@ -11,7 +11,7 @@ pub struct DesktopAppMetadata {
 }
 
 #[cfg(target_os = "macos")]
-pub use macos::find_apps_metadata;
+pub use macos::{app_path, find_apps_metadata};
 
 /// The names and icons of the apps with these IDs, leaving out those this computer doesn't have.
 #[cfg(not(target_os = "macos"))]
@@ -60,7 +60,7 @@ mod macos {
     }
 
     /// Where the app with this bundle ID is installed.
-    fn app_path(bundle_id: &str) -> Option<PathBuf> {
+    pub fn app_path(bundle_id: &str) -> Option<PathBuf> {
         let url = NSWorkspace::sharedWorkspace()
             .URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle_id))?;
         Some(PathBuf::from(url.path()?.to_string()))

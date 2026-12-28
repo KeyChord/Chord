@@ -6,6 +6,7 @@ import {
 } from "#chord-library";
 import { useMutation } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
+import { AppsNeedingRelaunch } from "#apps-needing-relaunch";
 import { PendingApprovals } from "#package-approvals";
 import {
   StateQueries,
@@ -160,6 +161,11 @@ export function SettingsChordsPageContent({
           </label>
         }
       </div>
+
+      <AppsNeedingRelaunch
+        bundleIds={desktopAppManagerData?.appsNeedingRelaunch ?? []}
+        apps={apps}
+      />
 
       <div {...panel("packages")}>
         <PendingApprovals packages={pending} />

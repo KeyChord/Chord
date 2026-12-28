@@ -4,6 +4,7 @@
   "type": "module",
   "imports": {
     "#settings-chords-page": "./settings-chords-page.tsx",
+    "#apps-needing-relaunch": "./apps-needing-relaunch.tsx",
     "#chord-library": "./chord-library.tsx",
     "#package-actions": "./package-actions.tsx",
     "#package-approvals": "./package-approvals.tsx"

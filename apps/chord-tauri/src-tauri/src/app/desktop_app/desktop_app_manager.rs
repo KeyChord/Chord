@@ -1,5 +1,7 @@
 use crate::app::AppHandleExt;
 use crate::app::chord_package_manager::chords_file_app_id;
+#[cfg(target_os = "macos")]
+use crate::app::desktop_app::app_path;
 use crate::app::desktop_app::find_apps_metadata;
 use crate::state::{
     ChordPackageManagerObservable, ChordPackageManagerState, DesktopAppManagerObservable,
@@ -90,8 +92,12 @@ impl DesktopAppManager {
 
     #[cfg(target_os = "macos")]
     pub fn relaunch_app(&self, bundle_id: &str) -> Result<()> {
-        anyhow::ensure!(!bundle_id.trim().is_empty(), "bundle id cannot be empty");
+        anyhow::ensure!(
+            app_path(bundle_id).is_some(),
+            "Chord can't find {bundle_id} to open it again"
+        );
 
+        let app_id = bundle_id;
         let bundle_id = NSString::from_str(bundle_id);
         let running_apps =
             NSRunningApplication::runningApplicationsWithBundleIdentifier(&bundle_id);
@@ -103,14 +109,23 @@ impl DesktopAppManager {
         // NSRunningApplication::terminate is async, so give the app a brief window to exit
         // before asking LaunchServices to start it again.
         let deadline = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < deadline {
+        let quit = loop {
             let still_running =
                 NSRunningApplication::runningApplicationsWithBundleIdentifier(&bundle_id);
             if still_running.is_empty() {
-                break;
+                break true;
+            }
+            if Instant::now() >= deadline {
+                break false;
             }
 
             std::thread::sleep(Duration::from_millis(50));
+        };
+        // An app that is still running, say to ask about unsaved changes, keeps its mark and only
+        // comes to the front. Cleared before launching, as the package may mark the app again when
+        // it launches.
+        if quit {
+            self.set_app_needs_relaunch(app_id, false)?;
         }
 
         let workspace = NSWorkspace::sharedWorkspace();
@@ -136,6 +151,9 @@ impl DesktopAppManager {
     }
 
     pub fn set_app_needs_relaunch(&self, bundle_id: &str, needs_relaunch: bool) -> Result<()> {
+        if needs_relaunch {
+            self.load_apps_metadata(BTreeSet::from([bundle_id.to_string()]));
+        }
         self.observable.set_state(|prev| {
             let bundle_id = bundle_id.to_string();
             let mut apps_needing_relaunch = prev.apps_needing_relaunch.clone();
