@@ -33,7 +33,7 @@ function store(appearance: Appearance) {
 	}
 }
 
-function applyClasses(isDark: boolean) {
+export function applyClasses(isDark: boolean) {
 	const root = document.documentElement;
 	root.classList.toggle('dark', isDark);
 	root.dataset.theme = isDark ? 'dark' : 'light';

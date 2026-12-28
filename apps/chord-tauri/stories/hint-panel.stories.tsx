@@ -2,9 +2,9 @@ import { QueryClient, QueryClientProvider } from '@chord/com.npmjs.tanstack__rea
 import { panelFontStyles } from '@chord/dev.improve.chord.lib.state/panel-preferences';
 import { ChordLayout } from '@chord/dev.improve.chord.lib.typeshare';
 import { ChordsPage } from '@chord/dev.improve.chord.routes.chords.index';
+import { practiceKeyCodes } from '@chord/dev.improve.chord.routes.settings.onboarding.index';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
-import { keysOf } from './backend/chords.ts';
 import { backend } from './backend/parameters.ts';
 
 /** The Hint Panel over a desktop, as its own page draws it, with its own query client. */
@@ -29,7 +29,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const typing = (keys: string) => ({ input: keysOf(keys), quotes: [], inserting: false, blocks: [], openBlock: false });
+const typing = (keys: string) => ({ input: practiceKeyCodes(keys), quotes: [], inserting: false, blocks: [], openBlock: false });
 
 export const Sidebar: Story = {};
 
@@ -41,8 +41,7 @@ export const Failed: Story = {
 	parameters: backend({
 		states: {
 			'chord-input': {
-				...typing(''),
-				selectedInputEvent: { input: keysOf('tx'), quotes: [] },
+				selectedInputEvent: { input: practiceKeyCodes('tx'), quotes: [] },
 				error: 'no chord matches tx',
 			},
 		},

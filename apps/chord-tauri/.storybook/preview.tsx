@@ -1,3 +1,4 @@
+import { applyClasses } from '@chord/dev.improve.chord.lib.state/appearance';
 import { queryClient } from '@chord/dev.improve.chord.routes';
 import type { Decorator, Preview } from '@storybook/react-vite';
 import { type BackendParameters, loadBackend } from '../stories/backend/backend.ts';
@@ -9,11 +10,7 @@ loadBackend();
 
 /** Light or Dark, applied the way Settings applies the appearance. */
 const withAppearance: Decorator = (Story, { globals }) => {
-	const isDark = globals.appearance === 'dark';
-	const root = document.documentElement;
-	root.classList.toggle('dark', isDark);
-	root.dataset.theme = isDark ? 'dark' : 'light';
-	root.style.colorScheme = isDark ? 'dark' : 'light';
+	applyClasses(globals.appearance === 'dark');
 	return <Story />;
 };
 

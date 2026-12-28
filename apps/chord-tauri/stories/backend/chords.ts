@@ -7,32 +7,7 @@ import type {
 	CompiledChordsFile,
 	HintPanelPackage,
 } from '@chord/dev.improve.chord.lib.typeshare';
-
-const KEY_CODES: Record<string, string> = {
-	'[': 'BracketLeft',
-	']': 'BracketRight',
-	'\\': 'Backslash',
-	'/': 'Slash',
-	';': 'Semicolon',
-	'\'': 'Quote',
-	',': 'Comma',
-	'.': 'Period',
-	'-': 'Minus',
-	'=': 'Equal',
-	'`': 'Backquote',
-	' ': 'Space',
-};
-
-/** The physical keys typed for a trigger such as `t]`. */
-export function keysOf(trigger: string): string[] {
-	return [...trigger].map((character) => {
-		if (/^[a-z]$/i.test(character)) return `Key${character.toUpperCase()}`;
-		if (/^\d$/.test(character)) return `Digit${character}`;
-		const code = KEY_CODES[character];
-		if (!code) throw new Error(`No key code for ${JSON.stringify(character)}`);
-		return code;
-	});
-}
+import { practiceKeyCodes } from '@chord/dev.improve.chord.routes.settings.onboarding.index';
 
 /**
  * One chords file. Keys starting with `?` are hints, which name a group of chords, as in
@@ -51,12 +26,12 @@ function compile(file: ChordsFileFixture): CompiledChordsFile {
 	for (const [rawTrigger, name] of Object.entries(file.chords)) {
 		if (rawTrigger.startsWith('?')) {
 			const rawPattern = rawTrigger.slice(1);
-			chordHints.push({ rawPattern, pattern: { keys: keysOf(rawPattern) }, description: name });
+			chordHints.push({ rawPattern, pattern: { keys: practiceKeyCodes(rawPattern) }, description: name });
 		}
 		else {
 			chords.push({
 				rawTrigger,
-				trigger: { keys: keysOf(rawTrigger) },
+				trigger: { keys: practiceKeyCodes(rawTrigger) },
 				name,
 				index: chords.length,
 				actions: [],

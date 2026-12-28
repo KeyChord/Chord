@@ -1,5 +1,6 @@
 export {
 	type Appearance,
+	applyClasses,
 	followAppearance,
 	getAppearance,
 	refreshAppearance,
