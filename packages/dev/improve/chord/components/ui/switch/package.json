@@ -10,6 +10,7 @@
 	},
 	"dependencies": {
 		"@chord/com.npmjs.utils-cn": "workspace:*",
+		"@chord/dev.improve.chord.components.ui.label": "workspace:*",
 		"@heroui/react": "^3.2.7",
 		"react": "^19.3.1"
 	},

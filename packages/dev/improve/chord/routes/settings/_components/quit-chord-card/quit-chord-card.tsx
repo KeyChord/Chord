@@ -4,7 +4,6 @@ import { Button } from "@chord/dev.improve.chord.components.ui.button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@chord/dev.improve.chord.components.ui.card";
@@ -18,10 +17,6 @@ export function QuitChordCard() {
     <Card size="sm">
       <CardHeader>
         <CardTitle>App Control</CardTitle>
-        <CardDescription>
-          Exit Chord immediately. You can still relaunch it later from Applications or your login
-          items.
-        </CardDescription>
       </CardHeader>
       <CardContent className="preference-group">
         <div className="preference-row">

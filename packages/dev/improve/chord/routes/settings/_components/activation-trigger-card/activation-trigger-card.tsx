@@ -4,13 +4,12 @@ import { Button } from "@chord/dev.improve.chord.components.ui.button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@chord/dev.improve.chord.components.ui.card";
 import { Label } from "@chord/dev.improve.chord.components.ui.label";
 import { Select } from "@chord/dev.improve.chord.components.ui.select";
-import { Switch } from "@chord/dev.improve.chord.components.ui.switch";
+import { SettingSwitchRow } from "@chord/dev.improve.chord.components.ui.switch";
 import { desktopPlatform, useSettingsState } from "@chord/dev.improve.chord.lib.state";
 import {
   INSTANT_MODE_MODIFIERS,
@@ -49,7 +48,6 @@ export function ActivationTriggerCard() {
     <Card size="sm">
       <CardHeader>
         <CardTitle>Keyboard Shortcuts</CardTitle>
-        <CardDescription>Start a chord from anywhere on your computer.</CardDescription>
       </CardHeader>
       <CardContent className="preference-group">
         <div className="preference-row">
@@ -292,29 +290,20 @@ function ControlSpaceRow() {
   if (!settings || desktopPlatform !== "macos") return null;
   const enabled = settings.controlSpaceEnabled;
   return (
-    <div className="preference-row">
-      <div className="min-w-0">
-        <Label htmlFor="control-space" className="preference-label">
-          Control + Space activation
-        </Label>
-        <p id="control-space-description" className="preference-description">
-          Also start a chord with Control + Space.
+    <SettingSwitchRow
+      id="control-space"
+      label="Control + Space activation"
+      description="Also start a chord with Control + Space."
+      checked={save.isPending ? (save.variables ?? enabled) : enabled}
+      disabled={save.isPending}
+      onCheckedChange={(checked) => save.mutate(checked)}
+    >
+      {save.isError && (
+        <p role="alert" className="text-xs text-destructive">
+          Couldn’t save the Control + Space setting.
         </p>
-        {save.isError && (
-          <p role="alert" className="text-xs text-destructive">
-            Couldn’t save the Control + Space setting.
-          </p>
-        )}
-      </div>
-      <Switch
-        id="control-space"
-        aria-label="Control + Space activation"
-        aria-describedby="control-space-description"
-        checked={save.isPending ? (save.variables ?? enabled) : enabled}
-        disabled={save.isPending}
-        onCheckedChange={(checked) => save.mutate(checked)}
-      />
-    </div>
+      )}
+    </SettingSwitchRow>
   );
 }
 
@@ -328,29 +317,20 @@ function TypingSoundsRow() {
   const enabled = settings.typingSoundsEnabled;
 
   return (
-    <div className="preference-row">
-      <div className="min-w-0 flex-1">
-        <Label htmlFor="typing-sounds" className="preference-label">
-          Typing sounds
-        </Label>
-        <p id="typing-sounds-description" className="preference-description">
-          Play a quiet keyboard click as you type a chord.
+    <SettingSwitchRow
+      id="typing-sounds"
+      label="Typing sounds"
+      description="Play a quiet keyboard click as you type a chord."
+      checked={save.isPending ? (save.variables ?? enabled) : enabled}
+      disabled={save.isPending}
+      onCheckedChange={(checked) => save.mutate(checked)}
+    >
+      {save.isError && (
+        <p role="alert" className="preference-description">
+          Couldn’t save the typing sounds setting.
         </p>
-        {save.isError && (
-          <p role="alert" className="preference-description">
-            Couldn’t save the typing sounds setting.
-          </p>
-        )}
-      </div>
-      <Switch
-        id="typing-sounds"
-        aria-label="Typing sounds"
-        aria-describedby="typing-sounds-description"
-        checked={save.isPending ? (save.variables ?? enabled) : enabled}
-        disabled={save.isPending}
-        onCheckedChange={(checked) => save.mutate(checked)}
-      />
-    </div>
+      )}
+    </SettingSwitchRow>
   );
 }
 

@@ -3,11 +3,10 @@ import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@chord/dev.improve.chord.components.ui.card";
-import { Switch } from "@chord/dev.improve.chord.components.ui.switch";
+import { SettingSwitchRow } from "@chord/dev.improve.chord.components.ui.switch";
 import { Label } from "@chord/dev.improve.chord.components.ui.label";
 import { Select } from "@chord/dev.improve.chord.components.ui.select";
 import {
@@ -43,26 +42,6 @@ import { SegmentedControl } from "@chord/dev.improve.chord.routes.settings._comp
 import { useState } from "react";
 
 export function LaunchOnLoginCard() {
-  return (
-    <StateQueries queries={[usePermissionsState(), useSettingsState()]}>
-      {(permissionsData, settingsData) => (
-        <LaunchOnLoginCardContent permissionsData={permissionsData} settingsData={settingsData} />
-      )}
-    </StateQueries>
-  );
-}
-
-function LaunchOnLoginCardContent({
-  permissionsData,
-  settingsData,
-}: {
-  permissionsData: NonNullable<ReturnType<typeof usePermissionsState>["data"]>;
-  settingsData: NonNullable<ReturnType<typeof useSettingsState>["data"]>;
-}) {
-  const permissions = permissionsData;
-  const settings = settingsData;
-  const tabStartsChord =
-    settings.activationKeys?.leader === "Tab" || settings.activationKeys?.push === "Tab";
   const toggleAutostartMutation = useMutation({
     mutationFn: taurpc.toggleAutostart,
   });
@@ -78,96 +57,100 @@ function LaunchOnLoginCardContent({
   });
 
   return (
-    <>
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>Application</CardTitle>
-          <CardDescription>How Chord looks and starts, and where its icon appears.</CardDescription>
-        </CardHeader>
-        <CardContent className="pt-0">
-          <div className="preference-group">
-            <AppearanceRow />
-            <SettingSwitchRow
-              id="launch-on-login"
-              label="Launch on login"
-              description="Start Chord automatically when you sign in."
-              checked={permissions.isAutostartEnabled === true}
-              disabled={toggleAutostartMutation.isPending}
-              onCheckedChange={() => {
-                toggleAutostartMutation.mutate();
-              }}
-            />
-            <SettingSwitchRow
-              id="menu-bar-show-icon"
-              label={desktopPlatform === "macos" ? "Show menu bar icon" : "Show tray icon"}
-              description="Access settings and reload chords from the Chord icon."
-              checked={settings.showMenuBarIcon}
-              disabled={toggleMenuBarIconMutation.isPending}
-              onCheckedChange={() => {
-                toggleMenuBarIconMutation.mutate();
-              }}
-            />
-            {desktopPlatform === "macos" && (
-              <SettingSwitchRow
-                id="show-dock-icon"
-                label="Show Dock icon"
-                description="Keep Chord visible in the Dock while it is running."
-                checked={settings.showDockIcon}
-                disabled={toggleDockIconMutation.isPending}
-                onCheckedChange={() => {
-                  toggleDockIconMutation.mutate();
-                }}
-              />
-            )}
-          </div>
-        </CardContent>
-      </Card>
+    <StateQueries queries={[usePermissionsState(), useSettingsState()]}>
+      {(permissions, settings) => {
+        const tabStartsChord =
+          settings.activationKeys?.leader === "Tab" || settings.activationKeys?.push === "Tab";
+        return (
+          <>
+            <Card size="sm">
+              <CardHeader>
+                <CardTitle>Application</CardTitle>
+              </CardHeader>
+              <CardContent className="pt-0">
+                <div className="preference-group">
+                  <AppearanceRow />
+                  <SettingSwitchRow
+                    id="launch-on-login"
+                    label="Launch on login"
+                    description="Start Chord automatically when you sign in."
+                    checked={permissions.isAutostartEnabled === true}
+                    disabled={toggleAutostartMutation.isPending}
+                    onCheckedChange={() => {
+                      toggleAutostartMutation.mutate();
+                    }}
+                  />
+                  <SettingSwitchRow
+                    id="menu-bar-show-icon"
+                    label={desktopPlatform === "macos" ? "Show menu bar icon" : "Show tray icon"}
+                    description="Access settings and reload chords from the Chord icon."
+                    checked={settings.showMenuBarIcon}
+                    disabled={toggleMenuBarIconMutation.isPending}
+                    onCheckedChange={() => {
+                      toggleMenuBarIconMutation.mutate();
+                    }}
+                  />
+                  {desktopPlatform === "macos" && (
+                    <SettingSwitchRow
+                      id="show-dock-icon"
+                      label="Show Dock icon"
+                      description="Keep Chord visible in the Dock while it is running."
+                      checked={settings.showDockIcon}
+                      disabled={toggleDockIconMutation.isPending}
+                      onCheckedChange={() => {
+                        toggleDockIconMutation.mutate();
+                      }}
+                    />
+                  )}
+                </div>
+              </CardContent>
+            </Card>
 
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>Hint Panel</CardTitle>
-          <CardDescription>
-            The keys you can press next, shown while you type a chord.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="pt-0">
-          <div className="preference-group">
-            {/* Says what the panel is, since its name alone doesn't. */}
-            <p className="preference-intro">
-              While you type a chord, the Hint Panel lists the keys you can press next and what each
-              one does.
-            </p>
-            <HintPanelStyleRow />
-            <HintPanelDensityRow />
-            <SettingSwitchRow
-              id="hide-hint-panel-by-default"
-              label={tabStartsChord ? "Hide when a chord starts" : "Hide until I press Tab"}
-              description={
-                tabStartsChord
-                  ? "Tab is an activation key. Turn this setting off to show the panel when a chord starts."
-                  : "Start chord mode without the panel. Press Tab to show it when you need a reminder."
-              }
-              checked={settings.isChordPanelHiddenByDefault}
-              disabled={toggleHideHintPanelByDefaultMutation.isPending}
-              onCheckedChange={() => {
-                toggleHideHintPanelByDefaultMutation.mutate();
-              }}
-            />
-            <SettingSwitchRow
-              id="collapse-earlier-keys"
-              label="Fold earlier keys of long chords"
-              description="When a chord gets long, show the keys you've already typed as a short trail beside the panel."
-              checked={collapseEarlierKeys}
-              onCheckedChange={() => {
-                setCollapseEarlierKeys(!collapseEarlierKeys);
-                setCollapseEarlierKeysState(!collapseEarlierKeys);
-              }}
-            />
-            <HintPanelFontRows />
-          </div>
-        </CardContent>
-      </Card>
-    </>
+            <Card size="sm">
+              <CardHeader>
+                <CardTitle>Hint Panel</CardTitle>
+              </CardHeader>
+              <CardContent className="pt-0">
+                <div className="preference-group">
+                  {/* Says what the panel is, since its name alone doesn't. */}
+                  <p className="preference-intro">
+                    While you type a chord, the Hint Panel lists the keys you can press next and
+                    what each one does.
+                  </p>
+                  <HintPanelStyleRow />
+                  <HintPanelDensityRow />
+                  <SettingSwitchRow
+                    id="hide-hint-panel-by-default"
+                    label={tabStartsChord ? "Hide when a chord starts" : "Hide until I press Tab"}
+                    description={
+                      tabStartsChord
+                        ? "Tab is an activation key. Turn this setting off to show the panel when a chord starts."
+                        : "Start chord mode without the panel. Press Tab to show it when you need a reminder."
+                    }
+                    checked={settings.isChordPanelHiddenByDefault}
+                    disabled={toggleHideHintPanelByDefaultMutation.isPending}
+                    onCheckedChange={() => {
+                      toggleHideHintPanelByDefaultMutation.mutate();
+                    }}
+                  />
+                  <SettingSwitchRow
+                    id="collapse-earlier-keys"
+                    label="Fold earlier keys of long chords"
+                    description="When a chord gets long, show the keys you've already typed as a short trail beside the panel."
+                    checked={collapseEarlierKeys}
+                    onCheckedChange={() => {
+                      setCollapseEarlierKeys(!collapseEarlierKeys);
+                      setCollapseEarlierKeysState(!collapseEarlierKeys);
+                    }}
+                  />
+                  <HintPanelFontRows />
+                </div>
+              </CardContent>
+            </Card>
+          </>
+        );
+      }}
+    </StateQueries>
   );
 }
 
@@ -308,44 +291,6 @@ function AppearanceRow() {
           setSelected(value);
           void setAppearance(value);
         }}
-      />
-    </div>
-  );
-}
-
-function SettingSwitchRow({
-  id,
-  label,
-  description,
-  checked,
-  disabled,
-  onCheckedChange,
-}: {
-  id: string;
-  label: string;
-  description: string;
-  checked: boolean;
-  disabled?: boolean;
-  onCheckedChange: () => void;
-}) {
-  return (
-    <div className="preference-row">
-      {/* Like System Settings, the explanation sits under the label instead of behind a button. */}
-      <div className="min-w-0 flex-1">
-        <Label htmlFor={id} className="preference-label">
-          {label}
-        </Label>
-        <p id={`${id}-description`} className="preference-description">
-          {description}
-        </p>
-      </div>
-      <Switch
-        id={id}
-        aria-label={label}
-        aria-describedby={`${id}-description`}
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={onCheckedChange}
       />
     </div>
   );
