@@ -439,6 +439,9 @@ async function down() {
   const names = values.vm ? [values.vm] : (await recordedVms()).map((vm) => vm.name);
   const [name] = names;
   if (!name) throw new Error("no VM to stop; pass --vm <name>");
+  if (names.length > 1) {
+    throw new Error(`several VMs to stop (${names.join(", ")}); pass one with --vm`);
+  }
   await stopUiServer(name);
   await deleteVm(name);
   forgetRunning(name);
