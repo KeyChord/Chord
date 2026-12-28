@@ -4,6 +4,7 @@
   "type": "module",
   "imports": {
     "#macro-sequence-text": "./macro-sequence-text.ts",
+    "#save-shortcut": "./save-shortcut.ts",
     "#settings-macros-page": "./settings-macros-page.tsx"
   },
   "exports": {

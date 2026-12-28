@@ -9,7 +9,11 @@ import {
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
 import { GroupCard } from "@chord/dev.improve.chord.components.ui.group-card";
 import { KeyLabel } from "@chord/dev.improve.chord.components.ui.kbd";
-import { StateQueries, useChordMacrosState } from "@chord/dev.improve.chord.lib.state";
+import {
+  desktopPlatform,
+  StateQueries,
+  useChordMacrosState,
+} from "@chord/dev.improve.chord.lib.state";
 import {
   SegmentedControl,
   segmentPanelProps,
@@ -20,6 +24,7 @@ import { errorMessage } from "@chord/dev.improve.chord.lib.state/query-client";
 import { Braces, Hash, Pencil, Trash2 } from "lucide-react";
 import { Fragment, useId, useMemo, useState, type ComponentProps } from "react";
 import { sequenceLines, sequenceToText, textToSequence } from "#macro-sequence-text";
+import { isSaveShortcut } from "#save-shortcut";
 
 export function SettingsMacrosPage() {
   return (
@@ -411,8 +416,14 @@ function EnterHint() {
     <>
       Each new line is an Enter key press;{" "}
       <kbd>
-        <KeyLabel label="⌘" />
-        <KeyLabel label="↩" />
+        {desktopPlatform === "macos" ? (
+          <>
+            <KeyLabel label="⌘" />
+            <KeyLabel label="↩" />
+          </>
+        ) : (
+          "Ctrl+Enter"
+        )}
       </kbd>{" "}
       saves.
     </>
@@ -420,8 +431,8 @@ function EnterHint() {
 }
 
 /**
- * Enter inserts a line break, which is saved as an Enter key press; ⌘Enter
- * submits the form, since Enter no longer does.
+ * Enter inserts a line break, which is saved as an Enter key press; the save
+ * shortcut submits the form, since Enter no longer does.
  */
 function SequenceTextarea({
   value,
@@ -438,7 +449,7 @@ function SequenceTextarea({
       value={value}
       onChange={(event) => onValueChange(event.target.value)}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && event.metaKey) {
+        if (isSaveShortcut(event)) {
           event.preventDefault();
           event.currentTarget.form?.requestSubmit();
         }
