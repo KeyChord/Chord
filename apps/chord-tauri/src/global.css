@@ -557,11 +557,14 @@ section + .mac-section {
   letter-spacing: var(--settings-description-tracking);
   color: var(--settings-description);
 }
-.mac-section-footer {
-  margin: 8px 16px 0;
-  font: var(--settings-description-font);
-  letter-spacing: var(--settings-description-tracking);
-  color: var(--settings-description);
+/* These rules sit in a layer where utilities on the same element, such as font-mono, override them. */
+@layer components {
+  .mac-section-footer {
+    margin: 8px 16px 0;
+    font: var(--settings-description-font);
+    letter-spacing: var(--settings-description-tracking);
+    color: var(--settings-description);
+  }
 }
 .mac-list {
   overflow: hidden;
@@ -572,19 +575,21 @@ section + .mac-section {
     inset 0 0 0 1px var(--settings-group-edge),
     0 1px 0 rgb(0 0 0 / 4%);
 }
-.mac-row {
-  position: relative;
-  display: flex;
-  width: 100%;
-  min-height: 52px;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
-  text-align: left;
-  font: var(--settings-label-font);
-  letter-spacing: var(--settings-label-tracking);
-  color: var(--settings-label);
-  outline: none;
+@layer components {
+  .mac-row {
+    position: relative;
+    display: flex;
+    width: 100%;
+    min-height: 52px;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    text-align: left;
+    font: var(--settings-label-font);
+    letter-spacing: var(--settings-label-tracking);
+    color: var(--settings-label);
+    outline: none;
+  }
 }
 .mac-row[data-compact] {
   min-height: 38px;
@@ -604,18 +609,20 @@ a.mac-row {
   flex-direction: column;
   gap: 1px;
 }
-.mac-row-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mac-row-subtitle {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: var(--settings-description-font);
-  letter-spacing: var(--settings-description-tracking);
-  color: var(--settings-description);
+@layer components {
+  .mac-row-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mac-row-subtitle {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: var(--settings-description-font);
+    letter-spacing: var(--settings-description-tracking);
+    color: var(--settings-description);
+  }
 }
 .mac-row-detail {
   flex-shrink: 0;
@@ -735,18 +742,20 @@ a.mac-row {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 45%, transparent);
 }
 
-.mac-field {
-  height: 22px;
-  border: 0;
-  border-radius: 5px;
-  padding: 0 7px;
-  background: var(--mac-list);
-  box-shadow:
-    inset 0 0 0 0.5px rgb(0 0 0 / 22%),
-    inset 0 0.5px 1px rgb(0 0 0 / 8%);
-  font: 13px var(--mac-font);
-  color: var(--mac-label);
-  outline: none;
+@layer components {
+  .mac-field {
+    height: 22px;
+    border: 0;
+    border-radius: 5px;
+    padding: 0 7px;
+    background: var(--mac-list);
+    box-shadow:
+      inset 0 0 0 0.5px rgb(0 0 0 / 22%),
+      inset 0 0.5px 1px rgb(0 0 0 / 8%);
+    font: 13px var(--mac-font);
+    color: var(--mac-label);
+    outline: none;
+  }
 }
 .dark .mac-field {
   background: rgb(255 255 255 / 6%);
@@ -1013,15 +1022,17 @@ a.mac-row {
 }
 
 /* Type: bright 13px titles over 11px secondary lines. */
-.mac-page .mac-row-title {
-  font: 400 13px/17px var(--mac-font);
-  letter-spacing: -0.003em;
-  color: var(--mac-label);
-}
-.mac-page .mac-row-subtitle {
-  font: 400 11px/14px var(--mac-font);
-  letter-spacing: 0.005em;
-  color: var(--mac-secondary);
+@layer components {
+  .mac-page .mac-row-title {
+    font: 400 13px/17px var(--mac-font);
+    letter-spacing: -0.003em;
+    color: var(--mac-label);
+  }
+  .mac-page .mac-row-subtitle {
+    font: 400 11px/14px var(--mac-font);
+    letter-spacing: 0.005em;
+    color: var(--mac-secondary);
+  }
 }
 .mac-page .mac-row-detail {
   font: 400 12.5px/16px var(--mac-font);
@@ -1138,9 +1149,11 @@ a.mac-row {
   align-items: center;
   gap: 8px;
 }
-.mac-page .mac-field {
-  min-height: 26px;
-  font: 12.5px/16px var(--mac-font);
+@layer components {
+  .mac-page .mac-field {
+    min-height: 26px;
+    font: 12.5px/16px var(--mac-font);
+  }
 }
 .mac-textarea {
   display: block;
