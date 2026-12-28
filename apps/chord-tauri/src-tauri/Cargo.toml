@@ -45,6 +45,7 @@ tauri = { version = "2", features = [
 ] }
 taurpc-macros = { path = "./crates/taurpc_macros" }
 tauri-plugin-opener = "2"
+tauri-plugin-autostart = "2.7.0"
 tauri-plugin-dialog = "2.8"
 tauri-plugin-fs = "2.7.0"
 serde = { version = "1", features = [ "derive", "rc" ] }
@@ -62,7 +63,6 @@ anyhow = "1.0"
 regex = "1.13.1"
 semver = "1.0.28"
 libc = "0.2"
-bitflags = "2.13"
 parking_lot = { version = "0.12", features = [ "deadlock_detection" ] }
 clap = { version = "4.6", features = [ "derive" ] }
 keycode = "1"
@@ -76,9 +76,6 @@ thiserror = "2.0.21"
 arc-swap = "1.9"
 ordermap = "1.2"
 uuid = { version = "1", features = ["v4", "fast-rng"] }
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
-tracing-log = "0.2" # This is the bridge
 atomic_enum = "0.3"
 derive_more = { version = "2", features = ["display"] }
 nject = "0.5.1"
@@ -110,9 +107,6 @@ tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", branch = "v2.
 raw-window-handle = "0.6"
 window-vibrancy = "0.8"
 osakit = "0.3.1"
-
-[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
-tauri-plugin-autostart = "2.7.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 evdev = "0.13"
