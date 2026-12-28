@@ -39,50 +39,53 @@ async function perform(
     if (args.length === 2 && Number.isFinite(x) && Number.isFinite(y)) return { x: x!, y: y! };
     return center(await screen.waitForText(args.join(" "), { timeoutMs }));
   };
-  switch (action) {
-    case "shot":
-      break;
-    case "click": {
-      const { x, y } = await target();
-      await vnc.click(x, y);
-      break;
-    }
-    case "dclick": {
-      const { x, y } = await target();
-      await vnc.click(x, y, { count: 2 });
-      break;
-    }
-    case "drag": {
-      const [x1, y1, x2, y2] = numbers();
-      await vnc.drag({ x: x1!, y: y1! }, { x: x2!, y: y2! });
-      break;
-    }
-    case "type":
-      await vnc.type(args.join(" "));
-      break;
-    case "key":
-      await vnc.combo(args.join("+").split("+").map(keysymNamed));
-      break;
-    case "chord":
-      await screen.chord(args.join(" "), caps ? { complete: "caps" } : {});
-      break;
-    case "wait":
-      await screen.waitForText(args.join(" "), { timeoutMs });
-      break;
-    case "allow-known-developers": {
-      const guest = await Guest.connect(state.host);
-      try {
-        await allowKnownDevelopers(guest, screen);
-      } finally {
-        await guest.close();
+  try {
+    switch (action) {
+      case "shot":
+        break;
+      case "click": {
+        const { x, y } = await target();
+        await vnc.click(x, y);
+        break;
       }
-      return "Gatekeeper allows the App Store and known developers";
+      case "dclick": {
+        const { x, y } = await target();
+        await vnc.click(x, y, { count: 2 });
+        break;
+      }
+      case "drag": {
+        const [x1, y1, x2, y2] = numbers();
+        await vnc.drag({ x: x1!, y: y1! }, { x: x2!, y: y2! });
+        break;
+      }
+      case "type":
+        await vnc.type(args.join(" "));
+        break;
+      case "key":
+        await vnc.combo(args.join("+").split("+").map(keysymNamed));
+        break;
+      case "chord":
+        await screen.chord(args.join(" "), caps ? { complete: "caps" } : {});
+        break;
+      case "wait":
+        await screen.waitForText(args.join(" "), { timeoutMs });
+        break;
+      case "allow-known-developers": {
+        const guest = await Guest.connect(state.host);
+        try {
+          await allowKnownDevelopers(guest, screen);
+        } finally {
+          await guest.close();
+        }
+        return "Gatekeeper allows the App Store and known developers";
+      }
+      default:
+        throw new Error(`unknown ui action ${action}`);
     }
-    default:
-      throw new Error(`unknown ui action ${action}`);
-  }
-  for (const key of [Keysym.Space, Keysym.CapsLock, Keysym.Shift, Keysym.Command]) {
-    vnc.key(key, false);
+  } finally {
+    for (const key of [Keysym.Space, Keysym.CapsLock, Keysym.Shift, Keysym.Command]) {
+      vnc.key(key, false);
+    }
   }
   // Let the screen react before looking at it.
   if (action !== "shot") await Bun.sleep(800);
