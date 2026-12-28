@@ -56,6 +56,16 @@ impl ChordJsPackage {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn fake(name: String, files: HashSet<FilePathslug>, root: PathBuf) -> Self {
+        Self {
+            name,
+            files,
+            root,
+            reads_window: true,
+        }
+    }
+
     /// The package directory on disk.
     pub fn root(&self) -> &Path {
         &self.root

@@ -31,6 +31,11 @@ pub struct ChordPackage {
     pub chords_files: Vec<FilePathslug>,
     pub compiled_chords_files: HashMap<FilePathslug, CompiledChordsFile>,
     pub global_chords: Vec<ChordReference>,
+    /// Still registering its JS handlers, so they are missing from `compiled_chords_files`.
+    /// Its chords already take their place in matching, but those that need JS don't run yet.
+    #[serde(skip)]
+    #[typeshare(skip)]
+    pub loading: bool,
 }
 
 #[typeshare]

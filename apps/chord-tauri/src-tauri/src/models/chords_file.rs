@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::str::FromStr;
+use std::sync::LazyLock;
 use toml::{Table, Value};
 use typeshare::typeshare;
 
@@ -375,10 +376,13 @@ impl ParsedChordsFile {
 
         let raw_pattern = &key[1..];
         // A terminal character range is a compact display hint, not a handler regex.
-        let range = Regex::new(
-            r#"^(?P<prefix>[^()"]*)(?:"(?P<quoted>[a-z0-9]-[a-z0-9])"|\((?P<parenthesized>[a-z0-9]-[a-z0-9])\))$"#,
-        )?;
-        let pattern = if let Some(captures) = range.captures(raw_pattern) {
+        static RANGE: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(
+                r#"^(?P<prefix>[^()"]*)(?:"(?P<quoted>[a-z0-9]-[a-z0-9])"|\((?P<parenthesized>[a-z0-9]-[a-z0-9])\))$"#,
+            )
+            .expect("the hint range pattern is valid")
+        });
+        let pattern = if let Some(captures) = RANGE.captures(raw_pattern) {
             let bounds = captures
                 .name("quoted")
                 .or_else(|| captures.name("parenthesized"))
