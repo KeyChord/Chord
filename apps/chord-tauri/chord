@@ -93,15 +93,6 @@ case "$command_name" in
     print_help
     exit 0
     ;;
-  bun|js|run)
-    run_chord_executable "$@"
-    ;;
-  exec)
-    run_chord_executable "$@"
-    ;;
-  chord)
-    run_chord_executable "$@"
-    ;;
   ui|settings|open-settings|show-settings|reload-config|reload-configs)
     open_chord_url "chord:${command_name}"
     exit 0
