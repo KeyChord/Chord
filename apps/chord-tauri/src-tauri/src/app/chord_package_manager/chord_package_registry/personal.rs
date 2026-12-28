@@ -24,14 +24,23 @@ const GLOBAL_CHORDS_FILE: &str = "chords/windows.toml";
 /// The file every new personal package starts with.
 const STARTER_PATHSLUG: &str = GLOBAL_CHORDS_FILE;
 
+#[cfg(target_os = "macos")]
+const STARTER_EXAMPLES: &str = r#"#   "/n" = { name = "Notes", shell = "open -a Notes" }
+#   "/t" = { name = "Terminal", shell = "open -a Terminal" }"#;
+#[cfg(target_os = "linux")]
+const STARTER_EXAMPLES: &str = r#"#   "/h" = { name = "Home folder", shell = "xdg-open ~" }
+#   "/d" = { name = "Downloads", shell = "xdg-open ~/Downloads" }"#;
+#[cfg(windows)]
+const STARTER_EXAMPLES: &str = r#"#   "/n" = { name = "Notepad", shell = "start notepad" }
+#   "/t" = { name = "Command Prompt", shell = "start cmd" }"#;
+
 fn starter_contents(dirname: &str) -> String {
     format!(
         r#"# Your personal chords. When a chord here uses the same keys as a chord from
 # another package, this one runs.
 #
 # Chords that start with a symbol or a digit from 1 to 9 work in every app, for example:
-#   "/n" = {{ name = "Notes", shell = "open -a Notes" }}
-#   "/t" = {{ name = "Terminal", shell = "open -a Terminal" }}
+{STARTER_EXAMPLES}
 #
 # Chords for a single app go in chords/<application ID, with / for .>/<platform>.toml,
 # using the same filename as this file.
