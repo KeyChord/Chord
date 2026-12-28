@@ -202,45 +202,57 @@ fn parse_steps(
     }
 }
 
+/// Where the `''` pair of each insert-mode quote starts in typed `input`. Only a pair that
+/// starts a step is a quote; elsewhere `'` is an ordinary key.
+fn typed_quote_positions(input: &[Key]) -> Vec<usize> {
+    let mut positions = Vec::new();
+    if is_meta_input(input) {
+        return positions;
+    }
+    let prefix_length = repeat_prefix_length(input);
+    let Some((config, mut body)) = split_config(&input[prefix_length..]) else {
+        return positions;
+    };
+    let separated = prefix_length > 0 || config.is_some();
+    loop {
+        if body.first() == Some(&Key(KeyMappingCode::Quote)) {
+            let Some(length) = body[1..]
+                .iter()
+                .position(|key| key.0 == KeyMappingCode::Quote)
+            else {
+                return positions;
+            };
+            if length == 0 {
+                positions.push(input.len() - body.len());
+            }
+            body = &body[length + 2..];
+        }
+        let next = body
+            .iter()
+            .position(|key| separated && key.0 == KeyMappingCode::Enter);
+        let Some(end) = next else {
+            return positions;
+        };
+        body = &body[end + 1..];
+    }
+}
+
 /// Text notation for typed input: each insert-mode quote's `''` pair shows its text.
 pub fn serialize_with_quotes(input: &[Key], quotes: &[String]) -> Option<String> {
-    let mut quotes = quotes.iter();
     let mut output = String::new();
-    let mut keys = input.iter().peekable();
-    while let Some(key) = keys.next() {
-        if key.0 == KeyMappingCode::Quote
-            && keys
-                .peek()
-                .is_some_and(|next| next.0 == KeyMappingCode::Quote)
-        {
-            if let Some(text) = quotes.next() {
-                keys.next();
-                output.push('\'');
-                output.push_str(text);
-                output.push('\'');
-                continue;
-            }
-        }
-        output.push_str(&Key::serialize_sequence(std::slice::from_ref(key))?);
+    let mut start = 0;
+    for (position, text) in typed_quote_positions(input).into_iter().zip(quotes) {
+        output.push_str(&Key::serialize_sequence(&input[start..position])?);
+        output.push_str(&format!("'{text}'"));
+        start = position + 2;
     }
+    output.push_str(&Key::serialize_sequence(&input[start..])?);
     Some(output)
 }
 
-/// The number of insert-mode quotes in typed `input`, counted like
-/// `serialize_with_quotes`: one per adjacent `''` pair.
+/// The number of insert-mode quotes in typed `input`.
 pub fn typed_quote_count(input: &[Key]) -> usize {
-    let mut count = 0;
-    let mut keys = input.iter().peekable();
-    while let Some(key) = keys.next() {
-        if key.0 == KeyMappingCode::Quote
-            && keys
-                .next_if(|next| next.0 == KeyMappingCode::Quote)
-                .is_some()
-        {
-            count += 1;
-        }
-    }
-    count
+    typed_quote_positions(input).len()
 }
 
 /// The keys of a leading repeat count: `0` and then a count from 1 (`02` runs twice,
@@ -708,5 +720,23 @@ mod tests {
             parse_typed(r"ab\n'", &[]),
             run(&[r"ab\n'"], ChordRepeat::Times(1), &[])
         );
+    }
+
+    #[test]
+    fn insert_mode_text_belongs_to_quotes_that_start_a_step() {
+        for (input, quotes, expected) in [
+            (r"02ab''\n''", &["X"][..], r"02ab''\n'X'"),
+            (r"02''`i5`\n'a\nb'\n''", &["X", "Y"], r"02'X'`i5`\n'a\nb'\n'Y'"),
+            // Without a count or config block, the whole input is one chord.
+            (r"ab\n''", &[], r"ab\n''"),
+        ] {
+            let keys = Key::parse_sequence(input).unwrap();
+            let texts: Vec<String> = quotes.iter().map(|quote| (*quote).into()).collect();
+            assert_eq!(
+                serialize_with_quotes(&keys, &texts).as_deref(),
+                Some(expected)
+            );
+            assert_eq!(typed_quote_count(&keys), quotes.len(), "{input}");
+        }
     }
 }

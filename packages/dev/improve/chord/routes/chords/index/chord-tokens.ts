@@ -13,19 +13,13 @@ export function normalizeChordTokens(keys: string[]) {
 
 const ENTER = normalizeToken('Enter');
 
-/** Insert-mode text starts at an adjacent `''` pair or at the final, open `'`. */
+/** Insert-mode text starts at a step's `''` pair or final, open `'`; elsewhere `'` is an ordinary key. */
 export function quoteTextPositions(tokens: readonly (string | readonly string[])[], quoteCount: number, inserting: boolean) {
-	const positions: number[] = [];
-	for (let index = 0; index < tokens.length && positions.length < quoteCount; index++) {
-		if (tokens[index] !== "'") continue;
-		if (tokens[index + 1] === "'") {
-			positions.push(index);
-			index++;
-		} else if (inserting && index === tokens.length - 1) {
-			positions.push(index);
-		}
-	}
-	return positions;
+	// Keys grouped into one keycap are free text, so they start no step.
+	const keys = tokens.map(token => typeof token === 'string' ? token : '');
+	return getCommandPrefix(keys).stepStarts
+		.filter(start => keys[start] === "'" && (keys[start + 1] === "'" || (inserting && start === keys.length - 1)))
+		.slice(0, quoteCount);
 }
 
 export function withQuoteTexts<T extends string | readonly string[]>(tokens: T[], quotes: string[], inserting: boolean) {
@@ -60,6 +54,8 @@ export interface CommandPrefix {
 	config: string[] | null;
 	/** Everything before the chord being typed: count, config and earlier chords. */
 	tokens: string[];
+	/** Where each Enter-separated step starts, empty when none has. */
+	stepStarts: number[];
 	/** Zero-based position of the step being typed in an Enter-separated sequence. */
 	chordIndex: number;
 }
@@ -68,17 +64,17 @@ export interface CommandPrefix {
 export function getCommandPrefix(tokens: string[]): CommandPrefix {
 	// `0` starts a repeat count when a digit from 1 to 9 follows, else a Chord command.
 	const countLength = getCountLength(tokens);
-	if (tokens[0] === '0' && countLength === 0) return { count: [], config: null, tokens: [], chordIndex: 0 };
+	if (tokens[0] === '0' && countLength === 0) return { count: [], config: null, tokens: [], stepStarts: [], chordIndex: 0 };
 	const count = tokens.slice(1, countLength);
 	let start = countLength;
 	let config: string[] | null = null;
 	if (tokens[start] === '`') {
 		const end = tokens.indexOf('`', start + 1);
-		if (end === -1) return { count, config, tokens: tokens.slice(0, countLength), chordIndex: 0 };
+		if (end === -1) return { count, config, tokens: tokens.slice(0, countLength), stepStarts: [], chordIndex: 0 };
 		config = tokens.slice(start + 1, end);
 		start = end + 1;
 	}
-	let chordIndex = 0;
+	const stepStarts = [start];
 	while (count.length > 0 || config) {
 		let end = start;
 		if (tokens[end] === "'") {
@@ -97,9 +93,9 @@ export function getCommandPrefix(tokens: string[]): CommandPrefix {
 			if (end === -1) break;
 		}
 		start = end + 1;
-		chordIndex++;
+		stepStarts.push(start);
 	}
-	return { count, config, tokens: tokens.slice(0, start), chordIndex };
+	return { count, config, tokens: tokens.slice(0, start), stepStarts, chordIndex: stepStarts.length - 1 };
 }
 
 /** Keys of a leading `0<count>`, or 0 when the input has no repeat count. */

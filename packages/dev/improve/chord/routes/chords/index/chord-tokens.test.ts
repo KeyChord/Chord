@@ -60,12 +60,13 @@ test('repeat-count ranges only continue an unfinished count', () => {
 });
 
 test('typed quotes show their insert-mode text, including the open one', () => {
-	expect(withQuoteTexts(tokens("3''"), ['Hi there'], false)).toEqual(['3', "'", 'Hi there', "'"]);
-	expect(withQuoteTexts(tokens("2''⏎/w]⏎'"), ['A', 'B'], true)).toEqual(['2', "'", 'A', "'", '↩', '/', 'W', ']', '↩', "'", 'B']);
-	expect(withQuoteTexts(tokens("3'"), [''], true)).toEqual(['3', "'", '']);
+	expect(withQuoteTexts(tokens("03''"), ['Hi there'], false)).toEqual(['0', '3', "'", 'Hi there', "'"]);
+	expect(withQuoteTexts(tokens("02''⏎/w]⏎'"), ['A', 'B'], true)).toEqual(['0', '2', "'", 'A', "'", '↩', '/', 'W', ']', '↩', "'", 'B']);
+	expect(withQuoteTexts(tokens("03'"), [''], true)).toEqual(['0', '3', "'", '']);
 	// Text notation keeps its keys, and a `'` inside a chord is an ordinary key.
 	expect(withQuoteTexts(tokens("'hi'"), [], false)).toEqual(["'", 'H', 'I', "'"]);
 	expect(withQuoteTexts(tokens("ab'"), [], false)).toEqual(['A', 'B', "'"]);
+	expect(withQuoteTexts(tokens("02ab''⏎''"), ['X'], false)).toEqual(['0', '2', 'A', 'B', "'", "'", '↩', "'", 'X', "'"]);
 });
 
 test('block ends follow the quote texts shown before them', () => {
