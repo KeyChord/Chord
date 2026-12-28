@@ -14,7 +14,6 @@ use crate::app::placeholder_chord_store::{PlaceholderChordStore, PlaceholderChor
 use crate::app::settings::{AppSettings, AppSettingsProvider};
 use crate::app::updater::{AppUpdater, AppUpdaterProvider};
 use crate::app::{AppHandleExt, AppSingleton};
-use crate::lock_file::AppLockFile;
 use crate::state::{
     AppModeObservable, AppPermissionsObservable, AppSettingsObservable, AppUpdateObservable,
     ChordExecutionObservable, ChordInputObservable, ChordMacrosObservable,
@@ -28,11 +27,6 @@ use tauri::AppHandle;
 
 pub fn setup(app: &mut tauri::App) -> Result<()> {
     let handle = app.handle().clone();
-    let app_lock_file = AppLockFile::acquire(app.handle())?;
-    {
-        use tauri::Manager;
-        app.handle().manage(app_lock_file);
-    }
 
     let app_mode_observable = AppModeObservable::new(app)?;
     let app_permissions_observable = AppPermissionsObservable::new(app)?;

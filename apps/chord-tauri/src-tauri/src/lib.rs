@@ -1,11 +1,10 @@
 use crate::api::{Api, ApiImpl};
 use crate::app::AppHandleExt;
 use crate::setup::setup;
-use crate::tauri_app::lock_file::AppLockFile;
 use parking_lot::deadlock;
 use std::thread;
 use std::time::Duration;
-use tauri::{Manager, RunEvent};
+use tauri::RunEvent;
 #[cfg(target_os = "macos")]
 use tauri_nspanel::tauri_panel;
 use tauri_plugin_dialog::DialogExt;
@@ -335,9 +334,6 @@ fn run_app_with_cli_command(startup_command: Option<tauri_app::scripting::CliApp
             #[cfg(target_os = "macos")]
             if let Err(error) = dev_runtime::publish_exit(exit_code) {
                 log::error!("Failed to publish development app exit status: {error:#}");
-            }
-            if let Err(error) = handle.state::<AppLockFile>().cleanup() {
-                log::error!("Failed to remove app lock file on exit: {error}");
             }
         }
 
