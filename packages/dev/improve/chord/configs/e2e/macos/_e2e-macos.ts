@@ -337,7 +337,10 @@ async function fresh() {
   const id = stamp();
   const name = `chord-fresh-${id}`;
   const artifacts = join(E2E_DIR, "runs", id);
-  const vm = await bootFresh(name, join(artifacts, "tart.log"));
+  const vm = await bootFresh(name, join(artifacts, "tart.log")).catch(async (error) => {
+    await deleteVm(name);
+    throw error;
+  });
   const state: SessionState = { vm: name, ...vm, artifacts };
   await saveRunning(state);
   try {
