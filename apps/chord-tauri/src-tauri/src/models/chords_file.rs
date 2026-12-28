@@ -80,11 +80,27 @@ pub struct ChordsFilePlaceholder {
     /// The user's value from Settings, which replaces the default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assigned: Option<String>,
+    /// Whether a chord or hint in the file starts with this placeholder.
+    #[serde(skip)]
+    #[typeshare(skip)]
+    starts_key: bool,
 }
 
 impl ChordsFilePlaceholder {
     pub fn value(&self) -> Option<&str> {
         self.assigned.as_deref().or(self.default.as_deref())
+    }
+
+    /// Checks a value the user chose. One that moves a chord into the reserved 0 namespace would
+    /// fail the whole file, which also hides the placeholder in Settings.
+    pub fn validate_assigned(&self, value: &str) -> Result<()> {
+        validate_placeholder_value(value)?;
+        anyhow::ensure!(
+            !(self.starts_key && value.starts_with('0')),
+            "{} starts a chord, so its value can't start with 0, which is reserved for built-in Chord commands",
+            self.name
+        );
+        Ok(())
     }
 }
 
@@ -566,6 +582,7 @@ impl ParsedChordsFile {
             return Ok(Vec::new());
         };
         let declared = value.as_table().context("`placeholders` must be a table")?;
+        let chords = table.get("chords").and_then(Value::as_table);
         let mut placeholders = Vec::new();
         for (name, value) in declared {
             anyhow::ensure!(
@@ -606,25 +623,32 @@ impl ParsedChordsFile {
                 validate_placeholder_value(default)
                     .with_context(|| format!("invalid default for placeholder {name}"))?;
             }
-            let assigned = assigned
+            let mut placeholder = ChordsFilePlaceholder {
+                name: name.clone(),
+                label,
+                default,
+                assigned: None,
+                starts_key: chords.is_some_and(|chords| {
+                    chords
+                        .keys()
+                        .any(|key| key.trim_start_matches('?').starts_with(name.as_str()))
+                }),
+            };
+            placeholder.assigned = assigned
                 .get(name)
                 .or_else(|| {
                     assigned.get(legacy_placeholder_name(name, declared.contains_key("<p>"))?)
                 })
                 .and_then(|value| {
-                    validate_placeholder_value(value)
+                    placeholder
+                        .validate_assigned(value)
                         .inspect_err(|error| {
                             log::warn!("ignoring the saved value for placeholder {name}: {error:#}")
                         })
                         .ok()
                         .map(|()| value.clone())
                 });
-            placeholders.push(ChordsFilePlaceholder {
-                name: name.clone(),
-                label,
-                default,
-                assigned,
-            });
+            placeholders.push(placeholder);
         }
         Ok(placeholders)
     }
@@ -1357,6 +1381,7 @@ name = "Rift"
                 label: Some("Window management prefix".into()),
                 default: Some(";".into()),
                 assigned: None,
+                starts_key: true,
             }]
         );
     }
@@ -1522,17 +1547,46 @@ name = "t"
 
     #[test]
     fn expanded_keys_still_respect_the_reserved_zero_prefix() {
-        let assigned = HashMap::from([("<>".to_string(), "0".to_string())]);
-        let error = ParsedChordsFile::parse_with_placeholders(
-            PREFIXED,
-            &assigned,
-            DEFAULT_GLOBAL_PLACEHOLDER_PREFIX,
-        )
-        .unwrap_err();
+        let error = PREFIXED
+            .replace("default = \";\"", "default = \"0\"")
+            .parse::<ParsedChordsFile>()
+            .unwrap_err();
         assert!(
             format!("{error:#}").contains("0 prefix is reserved"),
             "{error:#}"
         );
+    }
+
+    #[test]
+    fn a_saved_value_cannot_move_chords_into_the_zero_namespace() {
+        let source = r#"
+name = "t"
+[placeholders]
+"<>" = ";"
+"<n>" = "1"
+[chords]
+"<>q<n>" = { shell = "true" }
+"#;
+        for value in ["0", "0x"] {
+            let assigned = HashMap::from([
+                ("<>".to_string(), value.to_string()),
+                ("<n>".to_string(), value.to_string()),
+            ]);
+            let file = ParsedChordsFile::parse_with_placeholders(
+                source,
+                &assigned,
+                DEFAULT_GLOBAL_PLACEHOLDER_PREFIX,
+            )
+            .unwrap();
+            // Only the placeholder that starts the chord falls back to its default.
+            assert_eq!(triggers(&file), [format!(";q{value}")]);
+            for placeholder in &file.placeholders {
+                assert_eq!(
+                    placeholder.validate_assigned(value).is_err(),
+                    placeholder.name == "<>"
+                );
+            }
+        }
     }
 
     #[test]
