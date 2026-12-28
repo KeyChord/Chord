@@ -851,15 +851,6 @@ fn desktop_entries_in(data_dirs: impl Iterator<Item = PathBuf>) -> BTreeMap<Stri
             }) else {
                 continue;
             };
-            if section
-                .iter()
-                .any(|line| matches!(*line, "NoDisplay=true" | "Hidden=true" | "Type=Link"))
-            {
-                continue;
-            }
-            let Some(name) = section.iter().find_map(|line| line.strip_prefix("Name=")) else {
-                continue;
-            };
             let Ok(relative) = path.strip_prefix(&directory) else {
                 continue;
             };
@@ -874,11 +865,23 @@ fn desktop_entries_in(data_dirs: impl Iterator<Item = PathBuf>) -> BTreeMap<Stri
             {
                 continue;
             }
-            apps.entry(format!("desktop.{desktop}"))
-                .or_insert_with(|| name.to_owned());
+            // The first directory's file wins, so a hidden one masks later files with its ID.
+            let name = if section
+                .iter()
+                .any(|line| matches!(*line, "NoDisplay=true" | "Hidden=true" | "Type=Link"))
+            {
+                None
+            } else if let Some(name) = section.iter().find_map(|line| line.strip_prefix("Name=")) {
+                Some(name.to_owned())
+            } else {
+                continue;
+            };
+            apps.entry(format!("desktop.{desktop}")).or_insert(name);
         }
     }
-    apps
+    apps.into_iter()
+        .filter_map(|(id, name)| Some((id, name?)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -924,6 +927,22 @@ mod desktop_entry_tests {
             dirs.entries(),
             BTreeMap::from([("desktop.org.example.App".to_owned(), "Example".to_owned())])
         );
+    }
+
+    #[test]
+    fn hidden_user_entry_masks_the_system_entry() {
+        for hidden in ["NoDisplay=true", "Hidden=true"] {
+            let dirs = DataDirs::new();
+            dirs.write(
+                "user/applications/foo.desktop",
+                &format!("[Desktop Entry]\nName=Foo\n{hidden}\n"),
+            );
+            dirs.write(
+                "system/applications/foo.desktop",
+                "[Desktop Entry]\nName=Foo\n",
+            );
+            assert_eq!(dirs.entries(), BTreeMap::new());
+        }
     }
 }
 
