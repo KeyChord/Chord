@@ -1,0 +1,25 @@
+{
+  "name": "@chord/dev.improve.chord.configs.agent-evals",
+  "version": "0.0.0",
+  "private": true,
+  "bin": {
+    "_agent-evals": "./_agent-evals.ts"
+  },
+  "type": "module",
+  "imports": {
+    "#cases": "./cases.ts",
+    "#clone-tree": "./clone-tree.ts",
+    "#folders": "./folders.ts",
+    "#run-evals": "./run-evals.ts",
+    "#setup": "./setup.ts",
+    "#transcript": "./transcript.ts",
+    "#trial": "./trial.ts",
+    "#world": "./world.ts"
+  },
+  "exports": {
+    ".": "./+.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.3"
+  }
+}
