@@ -17,7 +17,7 @@ const serverPort = 1422;
 
 if (!informational) {
   try {
-    await prepareDevSession({ force, mprocsBin, serverPort, servicePorts: [1420, 1421] });
+    await prepareDevSession({ force, mprocsBin, serverPort, servicePorts: [1420] });
   } catch (error) {
     console.error(`[dev] ${error instanceof Error ? error.message : error}`);
     process.exit(1);

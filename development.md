@@ -33,7 +33,7 @@ vpx _dev
 
 Use `vpx _dev --force` to restart an existing development
 session. The launcher quits mprocs through its loopback control server on port 1422
-and frees the Vite/HMR ports 1420 and 1421 before starting the stack. Without
+and frees the Vite port 1420 before starting the stack. Without
 `--force`, occupied ports are reported and the existing session is left running.
 
 ## Testing your changes while using Chord
