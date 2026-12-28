@@ -1,6 +1,6 @@
 //! Handler factories execute exclusively in the package child process.
+use rbun::Ctx;
 use rbun::prelude::{Args, Object, ResultExt, Value};
-use rbun::{Ctx, Module};
 
 pub async fn register<'js>(
     ctx: Ctx<'js>,
@@ -10,14 +10,7 @@ pub async fn register<'js>(
     bundle_id: Option<String>,
     build_args: Vec<toml::Value>,
 ) -> rbun::Result<String> {
-    let module_promise = Module::import(&ctx, module_specifier)?;
-    let module = module_promise.into_future::<Object>().await?;
-    let mut export: Value = module.get("default")?;
-
-    if let Some(promise) = export.as_promise().cloned() {
-        export = promise.into_future::<Value>().await?;
-    }
-
+    let export = super::import_export(&ctx, module_specifier, "default").await?;
     let build_handler_function = export.as_function().cloned().or_throw_msg(
         &ctx,
         &format!(

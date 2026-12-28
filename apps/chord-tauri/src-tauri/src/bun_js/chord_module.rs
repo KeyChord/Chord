@@ -1,17 +1,16 @@
 //! The `chord` built-in module exposed by the embedded Bun runtime.
 
-use crate::app::AppHandleExt;
 use crate::app::chord_package_manager::resolve_logical_package_path;
 use crate::bun_js::AppUserData;
 use crate::bun_js::lifecycle::{register_app_launch_handler, register_app_terminate_handler};
+use crate::bun_js::package_worker::HostClient;
 use crate::bun_js::protocol::HostRequest;
-use crate::models::{ShortcutChordAction, SimulatedShortcut, native_module_relpath};
-#[cfg(target_os = "macos")]
+use crate::models::native_module_relpath;
 use osakit::{Language as OsaLanguage, Script as OsaScript};
 use rbun::prelude::*;
 use rbun::{Array, Class, Ctx, Exception, Function, JsLifetime, Object, Value};
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub struct ChordModule;
 
@@ -23,11 +22,8 @@ enum ApplescriptLanguage {
 #[rbun::class]
 #[derive(rbun::derive::Trace)]
 struct Applescript {
-    #[cfg(target_os = "macos")]
     #[qjs(skip_trace)]
     script: OsaScript,
-    #[cfg(not(target_os = "macos"))]
-    source: String,
 }
 
 unsafe impl<'js> JsLifetime<'js> for Applescript {
@@ -76,50 +72,24 @@ impl Applescript {
     }
 
     fn compile<'js>(&mut self, ctx: Ctx<'js>) -> rbun::Result<()> {
-        #[cfg(target_os = "macos")]
-        {
-            self.script.compile().map_err(|error| {
-                Exception::throw_message(&ctx, &format!("failed to compile AppleScript: {error}"))
-            })?;
-            Ok(())
-        }
-
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = &self.source;
-            Err(Exception::throw_message(
-                &ctx,
-                "AppleScript is only supported on macOS",
-            ))
-        }
+        self.script.compile().map_err(|error| {
+            Exception::throw_message(&ctx, &format!("failed to compile AppleScript: {error}"))
+        })
     }
 
     fn execute<'js>(&self, ctx: Ctx<'js>) -> rbun::Result<Value<'js>> {
-        #[cfg(target_os = "macos")]
-        {
-            let value = self.script.execute().map_err(|error| {
-                Exception::throw_message(&ctx, &format!("failed to execute AppleScript: {error}"))
-            })?;
+        let value = self.script.execute().map_err(|error| {
+            Exception::throw_message(&ctx, &format!("failed to execute AppleScript: {error}"))
+        })?;
 
-            rbun::serde::to_value(ctx.clone(), value)
-                .or_throw_msg(&ctx, "failed to convert AppleScript result")
-        }
-
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = &self.source;
-            Err(Exception::throw_message(
-                &ctx,
-                "AppleScript is only supported on macOS",
-            ))
-        }
+        rbun::serde::to_value(ctx.clone(), value)
+            .or_throw_msg(&ctx, "failed to convert AppleScript result")
     }
 }
 
 impl Applescript {
     fn from_source(language: ApplescriptLanguage, source: String) -> Self {
         Self {
-            #[cfg(target_os = "macos")]
             script: OsaScript::new_from_source(
                 match language {
                     ApplescriptLanguage::AppleScript => OsaLanguage::AppleScript,
@@ -127,8 +97,6 @@ impl Applescript {
                 },
                 &source,
             ),
-            #[cfg(not(target_os = "macos"))]
-            source,
         }
     }
 }
@@ -167,28 +135,18 @@ fn serialize_jxa_args<'js>(ctx: &Ctx<'js>, args: Vec<Value<'js>>) -> rbun::Resul
         .ok_or_else(|| Exception::throw_message(ctx, "failed to serialize JXA arguments"))
 }
 
-fn require_app_context(ctx: &Ctx<'_>) -> rbun::Result<()> {
-    if ctx
-        .userdata::<AppUserData>()
-        .is_some_and(|data| data.package.is_some())
-    {
-        Ok(())
-    } else {
-        Err(Exception::throw_message(
-            ctx,
-            "Chord host APIs are unavailable in CLI mode",
-        ))
-    }
+fn package_host(ctx: &Ctx<'_>) -> Option<Arc<HostClient>> {
+    ctx.userdata::<AppUserData>()
+        .and_then(|data| data.package.as_ref().map(|package| package.host.clone()))
+}
+
+fn require_host(ctx: &Ctx<'_>) -> rbun::Result<Arc<HostClient>> {
+    package_host(ctx)
+        .ok_or_else(|| Exception::throw_message(ctx, "Chord host APIs are unavailable in CLI mode"))
 }
 
 fn host_call(ctx: &Ctx<'_>, request: HostRequest) -> rbun::Result<serde_json::Value> {
-    let remote = ctx
-        .userdata::<AppUserData>()
-        .and_then(|data| data.package.as_ref().map(|package| package.host.clone()))
-        .ok_or_else(|| {
-            Exception::throw_message(ctx, "Chord host APIs are unavailable in CLI mode")
-        })?;
-    remote
+    require_host(ctx)?
         .call(request)
         .or_throw_msg(ctx, "Chord host request failed")
 }
@@ -198,7 +156,7 @@ fn on_app_launch<'js>(
     bundle_id: String,
     callback: Function<'js>,
 ) -> rbun::Result<()> {
-    require_app_context(&ctx)?;
+    require_host(&ctx)?;
     register_app_launch_handler(ctx, bundle_id, callback)
 }
 
@@ -207,7 +165,7 @@ fn on_app_terminate<'js>(
     bundle_id: String,
     callback: Function<'js>,
 ) -> rbun::Result<Function<'js>> {
-    require_app_context(&ctx)?;
+    require_host(&ctx)?;
     register_app_terminate_handler(ctx, bundle_id, callback)
 }
 
@@ -274,10 +232,7 @@ fn set_app_needs_relaunch(ctx: Ctx, bundle_id: String, needs_relaunch: bool) -> 
 }
 
 fn get_app_windows<'js>(ctx: Ctx<'js>, bundle_id: String) -> rbun::Result<Value<'js>> {
-    let has_host = ctx
-        .userdata::<AppUserData>()
-        .is_some_and(|data| data.package.is_some());
-    let windows = if has_host && !bundle_id.trim().is_empty() {
+    let windows = if package_host(&ctx).is_some() && !bundle_id.trim().is_empty() {
         // Only Chord knows which bare executables chords files claim (see app_identity.rs).
         let pids = host_call(&ctx, HostRequest::AppProcessIds { app_id: bundle_id })?;
         let pids: Vec<i32> =
@@ -294,9 +249,7 @@ fn get_app_windows<'js>(ctx: Ctx<'js>, bundle_id: String) -> rbun::Result<Value<
 async fn click<'js>(ctx: Ctx<'js>, options: Value<'js>) -> rbun::Result<()> {
     let options: crate::native_input::ClickOptions =
         rbun::serde::from_value(options).or_throw_msg(&ctx, "invalid click options")?;
-    let remote = ctx
-        .userdata::<AppUserData>()
-        .and_then(|data| data.package.as_ref().map(|package| package.host.clone()));
+    let remote = package_host(&ctx);
     tauri::async_runtime::spawn_blocking(move || {
         if options.move_cursor {
             let options = crate::native_input::MouseOptions {
@@ -332,9 +285,7 @@ fn get_screen_bounds<'js>(ctx: Ctx<'js>) -> rbun::Result<Value<'js>> {
 async fn mouse<'js>(ctx: Ctx<'js>, options: Value<'js>) -> rbun::Result<()> {
     let options: crate::native_input::MouseOptions =
         rbun::serde::from_value(options).or_throw_msg(&ctx, "invalid mouse options")?;
-    let remote = ctx
-        .userdata::<AppUserData>()
-        .and_then(|data| data.package.as_ref().map(|package| package.host.clone()));
+    let remote = package_host(&ctx);
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(remote) = remote {
             remote.call(HostRequest::Mouse(options)).map(|_| ())
@@ -470,8 +421,7 @@ fn package_file_for<'js>(
 ///
 /// Every function closes over that path, which comes from Bun's own per-module
 /// `import.meta` hook rather than from an argument. A module therefore cannot resolve as if it
-/// were a different one, which the previous `chord` module exports (taking `import.meta` as a
-/// plain value) could not prevent.
+/// were a different one.
 fn build_import_meta_namespace<'js>(
     ctx: &Ctx<'js>,
     module_path: PathBuf,

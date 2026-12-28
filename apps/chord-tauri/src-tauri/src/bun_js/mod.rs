@@ -108,14 +108,7 @@ unsafe impl<'js> JsLifetime<'js> for AppUserData {
     type Changed<'to> = AppUserData;
 }
 
-#[derive(Debug, Default)]
-struct ModuleResolver {}
-
-impl ModuleResolver {
-    pub fn new() -> Self {
-        Self {}
-    }
-}
+struct ModuleResolver;
 
 impl Resolver for ModuleResolver {
     /// Only the built-in `chord` module is resolved here. Package modules are
@@ -140,30 +133,14 @@ impl Resolver for ModuleResolver {
     }
 }
 
-#[derive(Debug, Default)]
-struct ModuleLoader {}
-
-impl ModuleLoader {
-    pub fn new() -> Self {
-        Self {}
-    }
-
-    fn load_module<'js>(&self, ctx: &Ctx<'js>, name: &str) -> rbun::Result<Module<'js, Declared>> {
-        let module = match name {
-            "chord" => Module::declare_def::<ChordModule, _>(ctx.clone(), "chord")?,
-            _ => {
-                return Err(rbun::Error::new_loading_message("chord", "unable to load"));
-            }
-        };
-
-        Ok(module)
-    }
-}
+struct ModuleLoader;
 
 impl Loader for ModuleLoader {
     fn load<'js>(&mut self, ctx: &Ctx<'js>, name: &str) -> rbun::Result<Module<'js, Declared>> {
-        let module = self.load_module(ctx, name)?;
-        Ok(module)
+        match name {
+            "chord" => Module::declare_def::<ChordModule, _>(ctx.clone(), "chord"),
+            _ => Err(rbun::Error::new_loading_message("chord", "unable to load")),
+        }
     }
 }
 
@@ -195,19 +172,15 @@ async fn build_engine(
         arguments: arguments.into_iter().map(Into::into).collect(),
         ..RuntimeOptions::default()
     })?;
-    rt.set_loader((ModuleResolver::new(),), (ModuleLoader::new(),))
-        .await;
+    rt.set_loader((ModuleResolver,), (ModuleLoader,)).await;
     // Attach `import.meta.chord` to every module loaded from disk. Installed before any
     // handler is imported, since JSC materializes a module's `import.meta` once.
     chord_module::install_import_meta_hook(&rt).await;
 
     let context = AsyncContext::full(&rt).await?;
     async_with!(context => |ctx| {
-        async {
-            ctx.store_userdata(AppUserData { package })?;
-
-            Ok::<_, rbun::Error>(())
-        }.await.map_err(|e| anyhow::format_err!("async_with failed: {}", format_js_error(&ctx, e)))
+        ctx.store_userdata(AppUserData { package })
+            .map_err(|e| anyhow::format_err!("async_with failed: {}", format_js_error(&ctx, e)))
     })
     .await?;
 
@@ -262,20 +235,27 @@ async fn import_module<'js>(ctx: Ctx<'js>, module_path: String) -> rbun::Result<
     Ok(())
 }
 
+/// The value of a module's export, awaited if it is a promise.
+async fn import_export<'js>(
+    ctx: &Ctx<'js>,
+    module_path: String,
+    name: &str,
+) -> rbun::Result<Value<'js>> {
+    let module: Object = Module::import(ctx, module_path)?.into_future().await?;
+    let export: Value<'js> = module.get(name)?;
+    match export.as_promise().cloned() {
+        Some(promise) => promise.into_future().await,
+        None => Ok(export),
+    }
+}
+
 async fn call_module_export<'js>(
     ctx: Ctx<'js>,
     module_path: String,
     export_name: String,
     args: Vec<serde_json::Value>,
 ) -> rbun::Result<()> {
-    let module_promise = Module::import(&ctx, module_path)?;
-    let module = module_promise.into_future::<Object>().await?;
-
-    let mut export: Value<'js> = module.get(export_name.clone())?;
-    if let Some(promise) = export.as_promise().cloned() {
-        export = promise.into_future::<Value<'js>>().await?;
-    }
-
+    let export = import_export(&ctx, module_path, &export_name).await?;
     let function = export.as_function().cloned().or_throw_msg(
         &ctx,
         &format!(
@@ -291,12 +271,10 @@ async fn call_module_export<'js>(
         args_builder.push_arg(value)?;
     }
 
-    let mut result: Value<'js> = function.call_arg(args_builder)?;
-    if let Some(promise) = result.as_promise().cloned() {
-        result = promise.into_future::<Value<'js>>().await?;
+    let result: Value<'js> = function.call_arg(args_builder)?;
+    if let Some(promise) = result.into_promise() {
+        promise.into_future::<Value<'js>>().await?;
     }
-
-    let _ = result;
     Ok(())
 }
 
@@ -307,14 +285,6 @@ fn canonicalize_module_path(path: &Path) -> anyhow::Result<PathBuf> {
     }
 
     Ok(path)
-}
-
-fn run_on_worker<R, F>(f: F) -> impl Future<Output = anyhow::Result<R>>
-where
-    R: Send + 'static,
-    F: FnOnce(&Runtime) -> anyhow::Result<R> + Send + 'static,
-{
-    JsWorker::global().run(f)
 }
 
 /// Lets the timers and servers a script started finish, like `bun run`, and returns its exit
@@ -343,28 +313,28 @@ pub async fn run_standalone_module_with_args(
 ) -> anyhow::Result<i32> {
     let entrypoint = canonicalize_module_path(path)?;
     let module_path = entrypoint.display().to_string();
-    run_on_worker(move |runtime| {
-        runtime.block_on(async move {
-            let program = Program {
-                entrypoint,
-                arguments: args,
-            };
-            let engine = build_engine(None, Some(program)).await?;
-            engine
-                .ctx
-                .async_with(|ctx| {
-                    let module_path = module_path.clone();
-                    Box::pin(async move {
-                        import_module(ctx.clone(), module_path)
-                            .await
-                            .map_err(|error| anyhow::anyhow!(format_js_error(&ctx, error)))
+    JsWorker::global()
+        .run(move |runtime| {
+            runtime.block_on(async move {
+                let program = Program {
+                    entrypoint,
+                    arguments: args,
+                };
+                let engine = build_engine(None, Some(program)).await?;
+                engine
+                    .ctx
+                    .async_with(|ctx| {
+                        Box::pin(async move {
+                            import_module(ctx.clone(), module_path)
+                                .await
+                                .map_err(|error| anyhow::anyhow!(format_js_error(&ctx, error)))
+                        })
                     })
-                })
-                .await?;
-            finish_script(&engine).await
+                    .await?;
+                finish_script(&engine).await
+            })
         })
-    })
-    .await
+        .await
 }
 
 #[cfg(test)]
@@ -399,26 +369,24 @@ pub async fn run_standalone_export(
             .collect(),
     };
     let args: Vec<serde_json::Value> = args.into_iter().map(parse_cli_arg).collect();
-    run_on_worker(move |runtime| {
-        runtime.block_on(async move {
-            let engine = build_engine(None, Some(program)).await?;
-            engine
-                .ctx
-                .async_with(|ctx| {
-                    let module_path = module_path.clone();
-                    let export_name = export_name.clone();
-                    let args = args.clone();
-                    Box::pin(async move {
-                        call_module_export(ctx.clone(), module_path, export_name, args)
-                            .await
-                            .map_err(|error| anyhow::anyhow!(format_js_error(&ctx, error)))
+    JsWorker::global()
+        .run(move |runtime| {
+            runtime.block_on(async move {
+                let engine = build_engine(None, Some(program)).await?;
+                engine
+                    .ctx
+                    .async_with(|ctx| {
+                        Box::pin(async move {
+                            call_module_export(ctx.clone(), module_path, export_name, args)
+                                .await
+                                .map_err(|error| anyhow::anyhow!(format_js_error(&ctx, error)))
+                        })
                     })
-                })
-                .await?;
-            finish_script(&engine).await
+                    .await?;
+                finish_script(&engine).await
+            })
         })
-    })
-    .await
+        .await
 }
 
 pub fn format_js_error<'js>(ctx: &Ctx<'js>, error: rbun::Error) -> String {

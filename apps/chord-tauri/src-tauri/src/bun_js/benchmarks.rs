@@ -544,12 +544,4 @@ async fn package_worker_benchmarks() {
             worker.stop();
         }
     }
-    with_test_js(|_ctx| {
-        Box::pin(async {
-            crate::bun_js::lifecycle::clear_callbacks();
-            Ok(())
-        })
-    })
-    .await
-    .unwrap();
 }
