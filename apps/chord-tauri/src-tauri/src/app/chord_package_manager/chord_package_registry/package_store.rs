@@ -95,24 +95,10 @@ impl PackageStore {
         );
         super::local::read_package(root)
     }
-
-    /// Migrate old config packages without treating them as personal overrides.
-    pub fn migrate_config(&self, old_root: &Path) -> Result<PathBuf> {
-        let destination = self.root.join(".sources/config").join(source_id(old_root));
-        if old_root.is_dir() {
-            for entry in fs::read_dir(old_root)? {
-                let entry = entry?;
-                if entry.path().is_dir() {
-                    migrate_directory(&entry.path(), &destination.join(entry.file_name()))?;
-                }
-            }
-        }
-        Ok(destination)
-    }
 }
 
 fn source_id(source: &Path) -> String {
-    // A fixed algorithm keeps migrated config scopes discoverable across Rust upgrades.
+    // A fixed algorithm keeps links, and the approvals of their paths, valid across Rust upgrades.
     // DefaultHasher deliberately makes no such stability guarantee.
     let hash = source
         .as_os_str()
@@ -342,7 +328,7 @@ mod tests {
     fn migration_preserves_contents_permissions_and_symlinks() {
         let fixture = Fixture::new();
         let source = fixture.0.join("legacy");
-        let destination = fixture.store().root.join(".sources/config/legacy");
+        let destination = fixture.store().root.join(".sources/github.com/legacy");
         fs::create_dir(&source).unwrap();
         fs::write(source.join("handler.js"), "contents").unwrap();
         #[cfg(unix)]
@@ -379,41 +365,17 @@ mod tests {
     #[test]
     fn migrating_a_relative_root_symlink_preserves_its_target() {
         let fixture = Fixture::new();
-        let source = fixture.0.join("old-config/link");
+        let source = fixture.0.join("old-cache/link");
+        let destination = fixture.store().root.join(".sources/github.com/link");
         let checkout = fixture.0.join("checkout");
         fs::create_dir(&checkout).unwrap();
         fs::write(checkout.join("package.json"), r#"{"name":"test-linked"}"#).unwrap();
         ensure_link(Path::new("../checkout"), &source).unwrap();
-        let root = fixture
-            .store()
-            .migrate_config(&fixture.0.join("old-config"))
-            .unwrap();
-        let package = fixture.store().import_package(&root.join("link")).unwrap();
+        migrate_directory(&source, &destination).unwrap();
+        let package = fixture.store().import_package(&destination).unwrap();
         assert_eq!(package.package_name(), "test-linked");
         assert_eq!(fs::canonicalize(&package.root).unwrap(), checkout);
         assert!(!source.exists());
         assert!(checkout.exists());
-    }
-
-    #[test]
-    fn legacy_config_packages_are_scoped_by_their_original_app_directory() {
-        let fixture = Fixture::new();
-        let store = fixture.store();
-        let mut migrated = Vec::new();
-        for app in ["development", "production"] {
-            let old = fixture.0.join(app);
-            fs::create_dir_all(old.join("same-name/chords")).unwrap();
-            fs::write(old.join("same-name/chords/macos.toml"), app).unwrap();
-            let destination = store.migrate_config(&old).unwrap();
-            let package = store
-                .import_package(&destination.join("same-name"))
-                .unwrap();
-            assert_eq!(
-                package.chords_files_contents[Path::new("chords/macos.toml")],
-                app
-            );
-            migrated.push(package.root);
-        }
-        assert_ne!(migrated[0], migrated[1]);
     }
 }

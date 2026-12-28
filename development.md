@@ -500,15 +500,13 @@ resolution, start in `~/.chord/packages`. The layout is:
 - `.linked/<source-id>/<original-folder-name>` mounts local folders.
   The source ID uses the complete canonical checkout path, so equal folder names
   in different locations remain distinct. Editing the original checkout works as before.
-- `.sources/config/<source-id>` contains legacy config packages, scoped by their
-  original app config directory so development and production sources stay separate.
 - `.core` contains the protected core bindings, scoped by build contents and,
   for development, source checkout.
 
 The source stores still select active repositories; retained downloads and old
 revisions are not automatically activated. At startup, existing downloaded checkouts
-move from the app cache into this store, preserving pinned revisions. Legacy config packages also migrate on reload.
-Neither path has a fallback loader outside `~/.chord/packages`.
+move from the app cache into this store, preserving pinned revisions.
+There is no fallback loader outside `~/.chord/packages`.
 
 Approvals live in the app's `package-trust.json` store, outside package contents,
 and include both the logical package path and its canonical target. A manifest's

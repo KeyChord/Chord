@@ -1,4 +1,3 @@
-use super::ConfigPackageRegistry;
 use super::LocalPackageRegistry;
 use super::{PersonalPackageRegistry, PersonalPackageState};
 use super::git::GitChordPackageRegistry;
@@ -12,7 +11,6 @@ use tauri::AppHandle;
 
 #[injectable]
 pub struct ChordPackageRegistry {
-    pub config: ConfigPackageRegistry,
     pub git: GitChordPackageRegistry,
     pub local: LocalPackageRegistry,
     pub personal: PersonalPackageRegistry,
@@ -30,8 +28,8 @@ pub struct ImportedPackages {
 }
 
 impl ChordPackageRegistry {
-    /// Default config packages have the lowest priority, followed by GitHub, local folders, and
-    /// finally the folders in `~/.chord/packages`, including links to other folders there.
+    /// Packages from GitHub have the lowest priority, followed by local folders, and finally the
+    /// folders in `~/.chord/packages`, including links to other folders there.
     pub fn import_all_packages(&self) -> anyhow::Result<ImportedPackages> {
         let mut packages = HashMap::new();
         let store = self.local.package_store()?;
@@ -41,7 +39,6 @@ impl ChordPackageRegistry {
             third_party.extend(super::trust::filter_packages(&store, &mut source, &approvals));
             packages.extend(source);
         };
-        merge(self.config.import_all_packages()?);
         let (git_packages, mut repos) = self.git.import_packages()?;
         let git_roots = git_packages
             .iter()
