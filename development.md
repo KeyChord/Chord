@@ -836,7 +836,8 @@ updated. Promoting the same version from beta to production is allowed. To try
 an update without releasing, start a release build with `CHORD_UPDATE_ENDPOINT` set to another
 `latest.json`; what it lists must still carry this repository's updater signature.
 
-Chord installs the packages pinned in `apps/chord-tauri/data/default-packages.toml` on first launch.
+Chord installs the packages pinned in `apps/chord-tauri/data/default-packages.toml` on first launch,
+a few at a time, and loads each one's chords as it arrives.
 
 ### Package releases
 
