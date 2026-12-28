@@ -2,7 +2,7 @@
 // TauRPC procedure and Tauri plugin call arrives here through `mockIPC`. State changes are
 // published as `state:<id>` events, as the real backend does, so pages update in place.
 import type { Router } from '@chord/dev.improve.chord.api.taurpc';
-import type { CapsActivationMode, ChordLayout, InstantModeModifier } from '@chord/dev.improve.chord.lib.typeshare';
+import type { CapsActivationMode, ChordLayout, ChordMacroName, InstantModeModifier } from '@chord/dev.improve.chord.lib.typeshare';
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { action } from 'storybook/actions';
@@ -51,6 +51,8 @@ function updateSettings(changes: Partial<BackendStates['settings']>) {
 	setState('settings', { ...states.settings, ...changes });
 	return null;
 }
+
+const sameTarget = (a: ChordMacroName, b: ChordMacroName) => a.type === b.type && a.value === b.value;
 
 /** Answers that make the backend behave like the app for clicks in a story. */
 const defaults: ProcedureHandlers = {
@@ -103,17 +105,14 @@ const defaults: ProcedureHandlers = {
 		return null;
 	},
 	setChordMacro: (target, sequence, previousTarget) => {
-		const sameTarget = (other: typeof target) => other.type === target.type && other.value === target.value;
-		const replaced = previousTarget ?? target;
 		const entries = states['chord-macros'].entries.filter(entry =>
-			!(entry.target.type === replaced.type && entry.target.value === replaced.value) && !sameTarget(entry.target));
+			!sameTarget(entry.target, previousTarget ?? target) && !sameTarget(entry.target, target));
 		setState('chord-macros', { entries: [...entries, { target, sequence, persistent: true }] });
 		return null;
 	},
 	removeChordMacro: (target) => {
 		setState('chord-macros', {
-			entries: states['chord-macros'].entries.filter(entry =>
-				!(entry.target.type === target.type && entry.target.value === target.value)),
+			entries: states['chord-macros'].entries.filter(entry => !sameTarget(entry.target, target)),
 		});
 		return null;
 	},
