@@ -2,7 +2,8 @@
 // then arrives through hotkeys and the chord through Chord's own key window
 // (app/keyboard/caps_hotkey.rs and key_catcher.rs).
 import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
-import { join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { Keysym } from "#keysyms";
 import { Session } from "#session";
 import { E2E_DIR } from "#vm";
@@ -40,6 +41,7 @@ async function waitForSecureInput() {
 
 /** Starts an app in the VM that enables Secure Input and keeps it for good. */
 async function startHolder() {
+  mkdirSync(dirname(HOLDER_BINARY), { recursive: true });
   const compile = Bun.spawn(["xcrun", "swiftc", "-O", HOLDER_SOURCE, "-o", HOLDER_BINARY], {
     stdout: "inherit",
     stderr: "inherit",
