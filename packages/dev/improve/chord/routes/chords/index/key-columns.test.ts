@@ -17,7 +17,6 @@ const base = {
   defaultPlaceholderToken: undefined,
   quoteKeys: new Set<number>(),
   groupFreeTextFrom: undefined,
-  sortTokens: (tokens: string[]) => tokens.toSorted(),
 };
 const shown = (columns: ReturnType<typeof getKeyColumns>) =>
   columns.map((column) => column.rows.map((row) => `${row.token}:${row.description}`));

@@ -46,6 +46,16 @@ function tokensOf(chord: Chord): readonly string[] {
 	return tokens;
 }
 
+const isLetter = (token: string) => /^[A-Z]$/.test(token);
+
+/** Single letters from A to Z in every locale, then the other tokens. */
+function sortTokens(tokens: string[]) {
+	return [
+		...tokens.filter(isLetter).sort(),
+		...tokens.filter(token => !isLetter(token)).sort((left, right) => left.localeCompare(right)),
+	];
+}
+
 /** The keys to offer at each position of the typed sequence, one column per position. */
 export function getKeyColumns({
 	activeChords,
@@ -58,7 +68,6 @@ export function getKeyColumns({
 	defaultPlaceholderToken,
 	quoteKeys,
 	groupFreeTextFrom,
-	sortTokens,
 }: {
 	/** In priority order: the first chord with a sequence names it. */
 	activeChords: Chord[]
@@ -74,7 +83,6 @@ export function getKeyColumns({
 	quoteKeys: ReadonlySet<number>
 	/** Where unmatched keys start grouping into one keycap, or undefined to keep them apart. */
 	groupFreeTextFrom: number | undefined
-	sortTokens: (tokens: string[]) => string[]
 }): KeyColumn[] {
 	const prefixLength = commandPrefixTokens.length;
 	const tokenAt = (tokens: readonly string[], index: number) =>

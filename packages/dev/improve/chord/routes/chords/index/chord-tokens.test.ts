@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { blockDisplayEnds, getCommandLabel, getCommandPrefix, getRangeHint, isDeletionOf, normalizeChordTokens, withQuoteTexts } from '#chord-tokens';
+import { blockDisplayEnds, getCommandPrefix, getRangeHint, isDeletionOf, normalizeChordTokens, withQuoteTexts } from '#chord-tokens';
 
 const tokens = (input: string) => normalizeChordTokens([...input].map(c => (c === '⏎' ? 'Enter' : c)));
 const prefixTokens = (input: string) => getCommandPrefix(tokens(input)).tokens;
@@ -31,14 +31,6 @@ test('config blocks and Enter extend the prefix to the chord being typed', () =>
 	// Enter is an ordinary key without a count or config block, and a typed \n is not Enter.
 	expect(prefixTokens('ab⏎cd')).toEqual([]);
 	expect(prefixTokens('02ab\\ncd')).toEqual(['0', '2']);
-
-	const label = (input: string) => getCommandLabel(getCommandPrefix(tokens(input)));
-	expect(label('ab')).toBe('');
-	expect(label('012ab')).toBe('Repeat 12 times');
-	expect(label('01ab')).toBe('Loop');
-	expect(label('12ab')).toBe('');
-	expect(label('03`d2,i13`/w]⏎/w')).toBe('Repeat 3 times · `d2,i13` · Step 2');
-	expect(label('`d5`/w')).toBe('`d5`');
 });
 
 test('Enter inside a quote is typed rather than separating steps', () => {

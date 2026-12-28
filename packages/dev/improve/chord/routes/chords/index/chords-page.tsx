@@ -1,4 +1,4 @@
-import type { AppSettingsState, Chord, ChordExecutionState, ChordHint, ChordInputState, ChordMacrosState, ChordPanelState, ChordReference, FrontmostState, HintPanelState, InstantModeModifier } from '@chord/dev.improve.chord.lib.typeshare';
+import type { Chord, ChordExecutionState, ChordHint, ChordInputState, ChordMacrosState, ChordPanelState, ChordReference, FrontmostState, HintPanelState, InstantModeModifier } from '@chord/dev.improve.chord.lib.typeshare';
 import { cn } from '@chord/com.npmjs.utils-cn';
 import { ActivationKeyLabel, hasKeySymbol, Kbd, KeyLabel } from '@chord/dev.improve.chord.components.ui.kbd';
 import { activationKeyName, activationKeysLabel, availableInstantModeKey, DEFAULT_ACTIVATION_KEYS, type ActivationKeys } from '@chord/dev.improve.chord.lib.state/activation-keys';
@@ -9,10 +9,8 @@ import { emit, listen } from '@tauri-apps/api/event';
 import { blockDisplayEnds, getCommandPrefix, getRangeHint, isDeletionOf, normalizeChordTokens, normalizeToken, quoteTextPositions, withQuoteTexts } from '#chord-tokens';
 import { getEscapeSuggestions } from '#chord-suggestions';
 import { getKeyColumns } from '#key-columns';
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
-const LETTER_TOKENS = Array.from({ length: 26 }, (_, index) =>
-	String.fromCharCode('A'.charCodeAt(0) + index));
 const MAX_KEY_SIZE = 32;
 /** Compact rows keep one size: the sidebar's room comes from leaving out the space between them. */
 const COMPACT_KEY_SIZE = 22;
@@ -31,7 +29,6 @@ const SHOW_DEVELOPMENT_LABEL = import.meta.env.DEV;
 /** Columns the sidebar shows in full; earlier keys fold into a trail beside them. */
 const MAX_FULL_COLUMNS = 3;
 const MAX_TRAIL_KEYS = 3;
-const SINGLE_LETTER_TOKEN_REGEX = /^[A-Z]$/;
 const MAX_ESCAPE_SUGGESTIONS = 10;
 
 function ChordEscapeSuggestions({ result, canExpand }: {
@@ -69,16 +66,6 @@ function InsertText({ text }: { text: string }) {
 
 function clamp(value: number, min: number, max: number) {
 	return Math.min(Math.max(value, min), max);
-}
-
-function sortTokens(tokens: Iterable<string>) {
-	const tokenSet = new Set(tokens);
-	const letterTokens = LETTER_TOKENS.filter(token => tokenSet.has(token));
-	const otherTokens = [...tokenSet]
-		.filter(token => !SINGLE_LETTER_TOKEN_REGEX.test(token))
-		.sort((left, right) => left.localeCompare(right));
-
-	return [...letterTokens, ...otherTokens];
 }
 
 /** Retained keys: a locked global prefix, or a local block typed with Shift held. */
@@ -157,32 +144,12 @@ function ChordKeyRow({
 	);
 }
 
-export function ChordsPage() {
-	return (
-		<HintPanelStates>
-			{(chordInputData, chordPanelData, frontmostData, hintPanelData, chordExecutionData, chordMacrosData, settings) => (
-				<ChordsPageContent chordInputData={chordInputData} chordPanelData={chordPanelData} frontmostData={frontmostData} hintPanelData={hintPanelData} chordExecutionData={chordExecutionData} chordMacrosData={chordMacrosData} defaultGlobalPrefixForPlaceholders={settings.defaultGlobalPrefixForPlaceholders} instantModeModifier={settings.instantModeModifier} activationKeys={settings.activationKeys} />
-			)}
-		</HintPanelStates>
-	);
-}
-
 /**
  * Renders once every state the panel draws from has loaded. The panel takes no clicks, so
  * unlike `StateQueries` it offers no retry; leaving it out also keeps HeroUI's button, and
  * the libraries it brings, out of the panel's page.
  */
-function HintPanelStates({ children }: {
-	children: (
-		chordInput: ChordInputState,
-		chordPanel: ChordPanelState,
-		frontmost: FrontmostState,
-		hintPanel: HintPanelState,
-		chordExecution: ChordExecutionState,
-		chordMacros: ChordMacrosState,
-		settings: AppSettingsState,
-	) => ReactNode
-}) {
+export function ChordsPage() {
 	const queries = [
 		useHintPanelState('chord-input'),
 		useHintPanelState('chord-panel'),
@@ -199,12 +166,12 @@ function HintPanelStates({ children }: {
 	if (!chordInput.data || !chordPanel.data || !frontmost.data || !hintPanel.data || !chordExecution.data || !chordMacros.data || !settings.data) {
 		return null;
 	}
-	return children(chordInput.data, chordPanel.data, frontmost.data, hintPanel.data, chordExecution.data, chordMacros.data, settings.data);
+	return <ChordsPageContent chordInputData={chordInput.data} chordPanelData={chordPanel.data} frontmostData={frontmost.data} hintPanelData={hintPanel.data} chordExecutionData={chordExecution.data} chordMacrosData={chordMacros.data} defaultGlobalPrefixForPlaceholders={settings.data.defaultGlobalPrefixForPlaceholders} instantModeModifier={settings.data.instantModeModifier} activationKeys={settings.data.activationKeys} />;
 }
 
 export function ChordsPageContent({
-	chordInputData,
-	chordPanelData,
+	chordInputData: chordInputState,
+	chordPanelData: chordPanelState,
 	frontmostData,
 	hintPanelData,
 	chordExecutionData,
@@ -224,8 +191,6 @@ export function ChordsPageContent({
 	/** The key held for Instant Mode, as chosen in Settings. */
 	instantModeModifier?: InstantModeModifier
 }) {
-	const chordInputState = chordInputData;
-	const chordPanelState = chordPanelData;
 	const { overlayAppBundleId } = frontmostData;
 	const frontmostAppBundleId = overlayAppBundleId ?? frontmostData.frontmostAppBundleId;
 	const filePickerActive = !overlayAppBundleId && frontmostData.filePickerActive;
@@ -297,10 +262,6 @@ export function ChordsPageContent({
 		return () => {
 			void unlistenPromise.then(unlisten => unlisten?.());
 		};
-	}, []);
-
-	useEffect(() => {
-		void emit('chorder-window-ready');
 	}, []);
 
 	useLayoutEffect(() => {
@@ -496,7 +457,6 @@ export function ChordsPageContent({
 		defaultPlaceholderToken,
 		quoteKeys,
 		groupFreeTextFrom: groupFreeText ? typedChordStart : undefined,
-		sortTokens,
 	});
 
 	// In Instant Mode every key runs after the locked prefix, so its columns would only

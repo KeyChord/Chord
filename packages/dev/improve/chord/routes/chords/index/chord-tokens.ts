@@ -50,32 +50,28 @@ export function isDeletionOf(next: string[], previous: string[]) {
 export interface CommandPrefix {
 	/** Digits of a leading repeat count, after its `0` (`012ab` has `1`, `2`). */
 	count: string[];
-	/** Options inside a closed `config` block, or null when there is none. */
-	config: string[] | null;
 	/** Everything before the chord being typed: count, config and earlier chords. */
 	tokens: string[];
 	/** Where each Enter-separated step starts, empty when none has. */
 	stepStarts: number[];
-	/** Zero-based position of the step being typed in an Enter-separated sequence. */
-	chordIndex: number;
 }
 
 /** Mirrors the native command parser: Enter separates steps after a count or config block. */
 export function getCommandPrefix(tokens: string[]): CommandPrefix {
 	// `0` starts a repeat count when a digit from 1 to 9 follows, else a Chord command.
 	const countLength = getCountLength(tokens);
-	if (tokens[0] === '0' && countLength === 0) return { count: [], config: null, tokens: [], stepStarts: [], chordIndex: 0 };
+	if (tokens[0] === '0' && countLength === 0) return { count: [], tokens: [], stepStarts: [] };
 	const count = tokens.slice(1, countLength);
 	let start = countLength;
-	let config: string[] | null = null;
+	let hasConfig = false;
 	if (tokens[start] === '`') {
 		const end = tokens.indexOf('`', start + 1);
-		if (end === -1) return { count, config, tokens: tokens.slice(0, countLength), stepStarts: [], chordIndex: 0 };
-		config = tokens.slice(start + 1, end);
+		if (end === -1) return { count, tokens: tokens.slice(0, countLength), stepStarts: [] };
+		hasConfig = true;
 		start = end + 1;
 	}
 	const stepStarts = [start];
-	while (count.length > 0 || config) {
+	while (count.length > 0 || hasConfig) {
 		let end = start;
 		if (tokens[end] === "'") {
 			// A quote, which may contain Enter, then its optional config block.
@@ -95,7 +91,7 @@ export function getCommandPrefix(tokens: string[]): CommandPrefix {
 		start = end + 1;
 		stepStarts.push(start);
 	}
-	return { count, config, tokens: tokens.slice(0, start), stepStarts, chordIndex: stepStarts.length - 1 };
+	return { count, tokens: tokens.slice(0, start), stepStarts };
 }
 
 /** Keys of a leading `0<count>`, or 0 when the input has no repeat count. */
@@ -103,17 +99,6 @@ export function getCountLength(tokens: string[]) {
 	if (tokens[0] !== '0' || !/^[1-9]$/.test(tokens[1] ?? '')) return 0;
 	const end = tokens.findIndex((token, index) => index > 1 && !/^\d$/.test(token));
 	return end === -1 ? tokens.length : end;
-}
-
-export function getCommandLabel(prefix: CommandPrefix) {
-	const parts: string[] = [];
-	if (prefix.count.length > 0) {
-		const count = Number(prefix.count.join(''));
-		parts.push(count === 1 ? 'Loop' : `Repeat ${count} times`);
-	}
-	if (prefix.config) parts.push(`\`${prefix.config.join('').toLowerCase()}\``);
-	if (prefix.chordIndex > 0) parts.push(`Step ${prefix.chordIndex + 1}`);
-	return parts.join(' · ');
 }
 
 export function getRangeHint(hint: { prefix: string[], keys: string[], description: string, isRepeatCount: boolean }, commandPrefix: CommandPrefix) {

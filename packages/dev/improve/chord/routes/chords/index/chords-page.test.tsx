@@ -6,14 +6,28 @@ import { stubWindow } from "@chord/dev.improve.chord.lib.state/test-window";
 stubWindow();
 const { ChordsPageContent } = await import("#chords-page");
 
+type PanelProps = Parameters<typeof ChordsPageContent>[0];
+type RenderProps = Partial<PanelProps> & Pick<PanelProps, "chordInputData" | "chordPanelData">;
+
+function renderPanel(props: RenderProps) {
+  return renderToString(<ChordsPageContent
+    frontmostData={{ filePickerActive: false }}
+    hintPanelData={{ packages: [] }}
+    chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
+    chordMacrosData={{ entries: [] }}
+    {...props}
+  />);
+}
+
+function onePackage(path: string, file: HintPanelPackage["chordsFiles"][string], name = "@fixture/test") {
+  return { packages: [{ name, globalChords: [], chordsFiles: { [path]: file } }] };
+}
+
 for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
   test(`${layout} displays macros before arrow escapes when backslash is typed`, () => {
-    const props: Parameters<typeof ChordsPageContent>[0] = {
+    const props: RenderProps = {
       chordInputData: { input: ["Backslash"], quotes: [], inserting: false, blocks: [], openBlock: false },
       chordPanelData: { isVisible: true, layout },
-      frontmostData: { filePickerActive: false },
-      hintPanelData: { packages: [] },
-      chordExecutionData: { loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" },
       chordMacrosData: {
         entries: [
           {
@@ -25,10 +39,10 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
         ],
       },
     };
-    const html = renderToString(<ChordsPageContent {...props} />);
+    const html = renderPanel(props);
     expect(html).toContain("Escape suggestions");
     expect(html).toContain("Tab inserts");
-    const tabIsPush = renderToString(<ChordsPageContent {...props} activationKeys={{ leader: "CapsLock", push: "Tab" }} />);
+    const tabIsPush = renderPanel({ ...props, activationKeys: { leader: "CapsLock", push: "Tab" } });
     expect(tabIsPush).toContain("Escape suggestions");
     expect(tabIsPush).not.toContain("Tab inserts");
     expect(tabIsPush).not.toContain(">Tab</kbd>");
@@ -39,7 +53,7 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
   });
 
   test(`${layout} keeps failed input on screen in red with its error`, () => {
-    const props: Parameters<typeof ChordsPageContent>[0] = {
+    const props: RenderProps = {
       chordInputData: {
         input: [],
         quotes: [],
@@ -48,19 +62,15 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
         error: "repeat count must fit in an unsigned 32-bit integer",
       },
       chordPanelData: { isVisible: true, layout },
-      frontmostData: { filePickerActive: false },
-      hintPanelData: { packages: [] },
-      chordExecutionData: { loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" },
-      chordMacrosData: { entries: [] },
     };
-    const failed = renderToString(<ChordsPageContent {...props} />);
+    const failed = renderPanel(props);
     expect(failed).toContain('role="alert"');
     expect(failed).toContain("Repeat count must fit in an unsigned 32-bit integer");
     expect(failed).toContain("border-red-400/90");
     expect(failed).not.toContain("border-emerald-400/90");
     for (const token of ["X", "Q"]) expect(failed).toContain(`>${token}</kbd>`);
 
-    const executed = renderToString(<ChordsPageContent {...props} chordInputData={{ input: [], quotes: [], inserting: false, blocks: [], openBlock: false, selectedInputEvent: { input: ["KeyX", "KeyQ"], quotes: [] } }} />);
+    const executed = renderPanel({ ...props, chordInputData: { input: [], quotes: [], inserting: false, blocks: [], openBlock: false, selectedInputEvent: { input: ["KeyX", "KeyQ"], quotes: [] } } });
     expect(executed).not.toContain('role="alert"');
     expect(executed).not.toContain("border-red-400/90");
   });
@@ -80,38 +90,28 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
           },
         };
       }
-      const html = renderToString(<ChordsPageContent
-        chordInputData={{ input: ["KeyG", "KeyH"], quotes: [], inserting: false, blocks: [], openBlock: false }}
-        chordPanelData={{ isVisible: true, layout }}
-        frontmostData={{ frontmostAppBundleId: "dev.fixture", filePickerActive }}
-        hintPanelData={{ packages: [packageFor("dev.fixture", "Host navigation"), packageFor("com.apple.finder", "Finder navigation")] }}
-        chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
-        chordMacrosData={{ entries: [] }}
-      />);
+      const html = renderPanel({
+        chordInputData: { input: ["KeyG", "KeyH"], quotes: [], inserting: false, blocks: [], openBlock: false },
+        chordPanelData: { isVisible: true, layout },
+        frontmostData: { frontmostAppBundleId: "dev.fixture", filePickerActive },
+        hintPanelData: { packages: [packageFor("dev.fixture", "Host navigation"), packageFor("com.apple.finder", "Finder navigation")] },
+      });
       expect(html).toContain(filePickerActive ? "Finder navigation" : "Host navigation");
       expect(html).not.toContain(filePickerActive ? "Host navigation" : "Finder navigation");
     });
   }
   test(`${layout} completes the chord after Enter in a configured sequence`, () => {
     const path = "chords/dev/fixture/macos.toml";
-    const html = renderToString(<ChordsPageContent
+    const html = renderPanel({
       // 03`d2,i13`/w]⏎/w
-      chordInputData={{ input: ["Digit0", "Digit3", "Backquote", "KeyD", "Digit2", "Comma", "KeyI", "Digit1", "Digit3", "Backquote", "Slash", "KeyW", "BracketRight", "Enter", "Slash", "KeyW"], quotes: [], inserting: false, blocks: [], openBlock: false }}
-      chordPanelData={{ isVisible: true, layout }}
-      frontmostData={{ frontmostAppBundleId: "dev.fixture", filePickerActive: false }}
-      hintPanelData={{ packages: [{
-        name: "@fixture/test",
-        globalChords: [],
-        chordsFiles: {
-          [path]: {
-            chords: [{ rawTrigger: "/w]", trigger: { keys: ["Slash", "KeyW", "BracketRight"] }, name: "Close tab", index: 0, actions: [], fallback: false }],
-            chordHints: [],
-          },
-        },
-      }] }}
-      chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
-      chordMacrosData={{ entries: [] }}
-    />);
+      chordInputData: { input: ["Digit0", "Digit3", "Backquote", "KeyD", "Digit2", "Comma", "KeyI", "Digit1", "Digit3", "Backquote", "Slash", "KeyW", "BracketRight", "Enter", "Slash", "KeyW"], quotes: [], inserting: false, blocks: [], openBlock: false },
+      chordPanelData: { isVisible: true, layout },
+      frontmostData: { frontmostAppBundleId: "dev.fixture", filePickerActive: false },
+      hintPanelData: onePackage(path, {
+        chords: [{ rawTrigger: "/w]", trigger: { keys: ["Slash", "KeyW", "BracketRight"] }, name: "Close tab", index: 0, actions: [], fallback: false }],
+        chordHints: [],
+      }),
+    });
     expect(html).toContain('aria-label="Return"');
     if (layout === ChordLayout.SidebarLeft) {
       // The next column offers the rest of the chord being typed.
@@ -121,31 +121,23 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
 
   test(`${layout} displays unmatched keys while keeping launcher chords available`, () => {
     const path = "chords/dev/fixture/macos.toml";
-    const render = (input: string[], executed = false) => renderToString(<ChordsPageContent
-      chordInputData={{
+    const render = (input: string[], executed = false) => renderPanel({
+      chordInputData: {
         input: executed ? [] : input,
         quotes: [], inserting: false, blocks: [], openBlock: false,
         selectedInputEvent: executed ? { input, quotes: [] } : undefined,
-      }}
-      chordPanelData={{ isVisible: true, layout }}
-      frontmostData={{ frontmostAppBundleId: "dev.fixture", filePickerActive: false }}
-      hintPanelData={{ packages: [{
-        name: "@fixture/test",
-        globalChords: [],
-        chordsFiles: {
-          [path]: {
-            chords: [
-              { rawTrigger: "/f", trigger: { keys: ["Slash", "KeyF"] }, name: "Open Finder", index: 0, actions: [], fallback: false },
-              { rawTrigger: "/b", trigger: { keys: ["Slash", "KeyB"] }, name: "Open Browser", index: 1, actions: [], fallback: false },
-              { rawTrigger: "/4p", trigger: { keys: ["Slash", "Digit4", "KeyP"] }, name: "Open Project", index: 2, actions: [], fallback: false },
-            ],
-            chordHints: [{ rawPattern: "/", pattern: { keys: ["Slash"] }, description: "Launch" }],
-          },
-        },
-      }] }}
-      chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
-      chordMacrosData={{ entries: [] }}
-    />);
+      },
+      chordPanelData: { isVisible: true, layout },
+      frontmostData: { frontmostAppBundleId: "dev.fixture", filePickerActive: false },
+      hintPanelData: onePackage(path, {
+        chords: [
+          { rawTrigger: "/f", trigger: { keys: ["Slash", "KeyF"] }, name: "Open Finder", index: 0, actions: [], fallback: false },
+          { rawTrigger: "/b", trigger: { keys: ["Slash", "KeyB"] }, name: "Open Browser", index: 1, actions: [], fallback: false },
+          { rawTrigger: "/4p", trigger: { keys: ["Slash", "Digit4", "KeyP"] }, name: "Open Project", index: 2, actions: [], fallback: false },
+        ],
+        chordHints: [{ rawPattern: "/", pattern: { keys: ["Slash"] }, description: "Launch" }],
+      }),
+    });
 
     const notion = render(["Slash", "KeyN", "KeyO", "KeyT", "KeyI", "KeyO", "KeyN"]);
     expect(notion).toContain(">/</kbd>");
@@ -184,15 +176,11 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
   });
 
   test(`${layout} shows insert-mode text in place of the open quote`, () => {
-    const render = (activationKeys?: ActivationKeys) => renderToString(<ChordsPageContent
-      activationKeys={activationKeys}
-      chordInputData={{ input: ["Digit0", "Digit3", "Quote"], quotes: ["Hello, World"], inserting: true, blocks: [], openBlock: false, description: "Insert mode · Caps+Space closes the quote · Esc cancels" }}
-      chordPanelData={{ isVisible: true, layout }}
-      frontmostData={{ filePickerActive: false }}
-      hintPanelData={{ packages: [] }}
-      chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
-      chordMacrosData={{ entries: [] }}
-    />).replaceAll("<!-- -->", "");
+    const render = (activationKeys?: ActivationKeys) => renderPanel({
+      activationKeys,
+      chordInputData: { input: ["Digit0", "Digit3", "Quote"], quotes: ["Hello, World"], inserting: true, blocks: [], openBlock: false, description: "Insert mode · Caps+Space closes the quote · Esc cancels" },
+      chordPanelData: { isVisible: true, layout },
+    }).replaceAll("<!-- -->", "");
     const html = render();
     expect(html).toContain("Hello, World");
     expect(html).toContain('aria-label="Caps Lock + Space"');
@@ -205,27 +193,18 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
 
   test(`${layout} uses More for an unlabeled default placeholder prefix`, () => {
     const path = "chords/macos.toml";
-    const render = (prefix: string, key: string, label?: string) => renderToString(<ChordsPageContent
-      chordInputData={{ input: layout === ChordLayout.FloatingBottom ? [key] : [], quotes: [], inserting: false, blocks: [], openBlock: false }}
-      chordPanelData={{ isVisible: true, layout }}
-      frontmostData={{ filePickerActive: false }}
-      hintPanelData={{ packages: [{
-        name: "@fixture/test",
-        globalChords: [],
-        chordsFiles: {
-          [path]: {
-            chords: [],
-            chordHints: [
-              { rawPattern: `${prefix}m`, pattern: { keys: [key, "KeyM"] }, description: "Menu" },
-              ...(label ? [{ rawPattern: prefix, pattern: { keys: [key] }, description: label }] : []),
-            ],
-          },
-        },
-      }] }}
-      chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
-      chordMacrosData={{ entries: [] }}
-      defaultGlobalPrefixForPlaceholders={prefix}
-    />);
+    const render = (prefix: string, key: string, label?: string) => renderPanel({
+      chordInputData: { input: layout === ChordLayout.FloatingBottom ? [key] : [], quotes: [], inserting: false, blocks: [], openBlock: false },
+      chordPanelData: { isVisible: true, layout },
+      hintPanelData: onePackage(path, {
+        chords: [],
+        chordHints: [
+          { rawPattern: `${prefix}m`, pattern: { keys: [key, "KeyM"] }, description: "Menu" },
+          ...(label ? [{ rawPattern: prefix, pattern: { keys: [key] }, description: label }] : []),
+        ],
+      }),
+      defaultGlobalPrefixForPlaceholders: prefix,
+    });
 
     expect(render(";", "Semicolon")).toContain(">More</div>");
     expect(render("=", "Equal")).toContain(">More</div>");
@@ -236,75 +215,49 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
 
   test(`${layout} describes a key that also prefixes a range hint`, () => {
     const path = "chords/macos.toml";
-    const html = renderToString(<ChordsPageContent
-      chordInputData={{ input: ["Equal"], quotes: [], inserting: false, blocks: [], openBlock: false }}
-      chordPanelData={{ isVisible: true, layout }}
-      frontmostData={{ filePickerActive: false }}
-      hintPanelData={{ packages: [{
-        name: "@fixture/test",
-        globalChords: [],
-        chordsFiles: {
-          [path]: {
-            chords: [],
-            chordHints: [
-              { rawPattern: "=", pattern: { keys: ["Equal"] }, description: "Menu/Tray" },
-              { rawPattern: '="1-9"', pattern: { range: { prefix: ["Equal"], keys: ["Digit1", "Digit2"] } }, description: "Tray: Select Icon" },
-            ],
-          },
-        },
-      }] }}
-      chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
-      chordMacrosData={{ entries: [] }}
-    />);
+    const html = renderPanel({
+      chordInputData: { input: ["Equal"], quotes: [], inserting: false, blocks: [], openBlock: false },
+      chordPanelData: { isVisible: true, layout },
+      hintPanelData: onePackage(path, {
+        chords: [],
+        chordHints: [
+          { rawPattern: "=", pattern: { keys: ["Equal"] }, description: "Menu/Tray" },
+          { rawPattern: '="1-9"', pattern: { range: { prefix: ["Equal"], keys: ["Digit1", "Digit2"] } }, description: "Tray: Select Icon" },
+        ],
+      }),
+    });
     expect(html).toContain("Menu/Tray");
   });
 
   test(`${layout} shows one repeat-count row after 0`, () => {
     const path = "chords/com/leonsilicon/chord/macos.toml";
-    const html = renderToString(<ChordsPageContent
-      chordInputData={{ input: ["Digit0"], quotes: [], inserting: false, blocks: [], openBlock: false }}
-      chordPanelData={{ isVisible: true, layout }}
-      frontmostData={{ filePickerActive: false }}
-      hintPanelData={{ packages: [{
-        name: "@keychord/chords-chord",
-        globalChords: [],
-        chordsFiles: {
-          [path]: {
-            chords: [],
-            chordHints: [{ rawPattern: '0"1-9"', pattern: { range: { prefix: ["Digit0"], keys: ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9"] } }, description: "Repeat count" }],
-          },
-        },
-      }] }}
-      chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
-      chordMacrosData={{ entries: [] }}
-    />);
+    const html = renderPanel({
+      chordInputData: { input: ["Digit0"], quotes: [], inserting: false, blocks: [], openBlock: false },
+      chordPanelData: { isVisible: true, layout },
+      hintPanelData: onePackage(path, {
+        chords: [],
+        chordHints: [{ rawPattern: '0"1-9"', pattern: { range: { prefix: ["Digit0"], keys: ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9"] } }, description: "Repeat count" }],
+      }, "@keychord/chords-chord"),
+    });
     expect(html).not.toContain(">1</kbd>");
     if (layout === ChordLayout.SidebarLeft) expect(html).toContain(">1-9</kbd>");
   });
 
   test(`${layout} moves a hidden Hint Panel off screen until Tab shows it`, () => {
-    const render = (isVisible: boolean) => renderToString(<ChordsPageContent
-      chordInputData={{ input: [], quotes: [], inserting: false, blocks: [], openBlock: false }}
-      chordPanelData={{ isVisible, layout }}
-      frontmostData={{ filePickerActive: false }}
-      hintPanelData={{ packages: [] }}
-      chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
-      chordMacrosData={{ entries: [] }}
-    />);
+    const render = (isVisible: boolean) => renderPanel({
+      chordInputData: { input: [], quotes: [], inserting: false, blocks: [], openBlock: false },
+      chordPanelData: { isVisible, layout },
+    });
     const offScreen = layout === ChordLayout.FloatingBottom ? "translateY(calc(100% + 40px))" : "translateX(calc(-100% - 40px))";
     expect(render(false)).toContain(`transform:${offScreen};opacity:0`);
     expect(render(true)).not.toContain(offScreen);
     expect(render(true)).toContain("opacity:1");
   });
 
-  const renderInput = (chordInputData: Parameters<typeof ChordsPageContent>[0]["chordInputData"]) => renderToString(<ChordsPageContent
-    chordInputData={chordInputData}
-    chordPanelData={{ isVisible: true, layout }}
-    frontmostData={{ filePickerActive: false }}
-    hintPanelData={{ packages: [] }}
-    chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
-    chordMacrosData={{ entries: [] }}
-  />);
+  const renderInput = (chordInputData: PanelProps["chordInputData"]) => renderPanel({
+    chordInputData,
+    chordPanelData: { isVisible: true, layout },
+  });
 
   test(`${layout} marks the blocks that stay after a run`, () => {
     // ⇧g, then d<caps>: `gd` ran and the G block stays.
@@ -334,29 +287,23 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
 }
 
 test("the frontmost app's chords show when paths have Windows separators", () => {
-  const html = renderToString(<ChordsPageContent
-    chordInputData={{ input: ["KeyG", "KeyH"], quotes: [], inserting: false, blocks: [], openBlock: false }}
-    chordPanelData={{ isVisible: true, layout: ChordLayout.SidebarLeft }}
-    frontmostData={{ frontmostAppBundleId: "dev.fixture", filePickerActive: false }}
-    hintPanelData={{ packages: [{ name: "@fixture/windows", globalChords: [], chordsFiles: { "chords\\dev\\fixture\\windows.toml": {
+  const html = renderPanel({
+    chordInputData: { input: ["KeyG", "KeyH"], quotes: [], inserting: false, blocks: [], openBlock: false },
+    chordPanelData: { isVisible: true, layout: ChordLayout.SidebarLeft },
+    frontmostData: { frontmostAppBundleId: "dev.fixture", filePickerActive: false },
+    hintPanelData: onePackage("chords\\dev\\fixture\\windows.toml", {
       chords: [{ rawTrigger: "gh", trigger: { keys: ["KeyG", "KeyH"] }, name: "App navigation", index: 0, actions: [], fallback: false }],
       chordHints: [{ rawPattern: "gh", pattern: { keys: ["KeyG", "KeyH"] }, description: "App navigation" }],
-    } } }] }}
-    chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
-    chordMacrosData={{ entries: [] }}
-  />);
+    }),
+  });
   expect(html).toContain("App navigation");
 });
 
 test("the floating panel keeps insert-mode quote text between its quote keys", () => {
-  const html = renderToString(<ChordsPageContent
-    chordInputData={{ input: ["Digit0", "Digit3", "Quote", "Quote"], quotes: ["Hello, World"], inserting: false, blocks: [], openBlock: false }}
-    chordPanelData={{ isVisible: true, layout: ChordLayout.FloatingBottom }}
-    frontmostData={{ filePickerActive: false }}
-    hintPanelData={{ packages: [] }}
-    chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
-    chordMacrosData={{ entries: [] }}
-  />);
+  const html = renderPanel({
+    chordInputData: { input: ["Digit0", "Digit3", "Quote", "Quote"], quotes: ["Hello, World"], inserting: false, blocks: [], openBlock: false },
+    chordPanelData: { isVisible: true, layout: ChordLayout.FloatingBottom },
+  });
   expect(html).toMatch(/>&#x27;<\/kbd><kbd[^>]*>Hello, World<\/kbd><kbd[^>]*>&#x27;<\/kbd>/);
 });
 
@@ -364,17 +311,15 @@ test("keys before the last three columns fold into a trail beside them, unless t
   const path = "chords/dev/fixture/macos.toml";
   const sequence = "abcdefghijklmnopqrstuv";
   const keys = Array.from(sequence, letter => `Key${letter.toUpperCase()}`);
-  const render = (input: string[]) => renderToString(<ChordsPageContent
-    chordInputData={{ input, quotes: [], inserting: false, blocks: [], openBlock: false }}
-    chordPanelData={{ isVisible: true, layout: ChordLayout.SidebarLeft }}
-    frontmostData={{ frontmostAppBundleId: "dev.fixture", filePickerActive: false }}
-    hintPanelData={{ packages: [{ name: "@fixture/deep", globalChords: [], chordsFiles: { [path]: {
+  const render = (input: string[]) => renderPanel({
+    chordInputData: { input, quotes: [], inserting: false, blocks: [], openBlock: false },
+    chordPanelData: { isVisible: true, layout: ChordLayout.SidebarLeft },
+    frontmostData: { frontmostAppBundleId: "dev.fixture", filePickerActive: false },
+    hintPanelData: onePackage(path, {
       chords: [{ rawTrigger: sequence, trigger: { keys }, name: "Deep chord", index: 0, actions: [], fallback: false }],
       chordHints: [],
-    } } }] }}
-    chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
-    chordMacrosData={{ entries: [] }}
-  />);
+    }),
+  });
   expect(render(keys.slice(0, 2))).not.toContain('aria-label="Earlier keys"');
   const deep = render(keys.slice(0, -1));
   expect(deep).toContain('aria-label="Earlier keys"');
@@ -392,53 +337,41 @@ test("keys before the last three columns fold into a trail beside them, unless t
 
 for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
   test(`${layout} distinguishes Instant Mode from a buffered suffix`, () => {
-    const props: Parameters<typeof ChordsPageContent>[0] = {
+    const props: RenderProps = {
       chordInputData: { input: ["Minus", "KeyW"], quotes: [], inserting: false, blocks: [2], openBlock: false, instantMode: true },
       chordPanelData: { isVisible: true, layout },
-      frontmostData: { filePickerActive: false },
-      hintPanelData: { packages: [] },
-      chordExecutionData: { loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" },
-      chordMacrosData: { entries: [] },
       instantModeModifier: InstantModeModifier.Shift,
     };
-    const instant = renderToString(<ChordsPageContent {...props} />);
+    const instant = renderPanel(props);
     expect(instant).toContain("Instant Mode");
     expect(instant).toContain("Hold Space to type several keys · Release Shift to finish");
     expect(instant).not.toContain("border-dashed");
-    const buffered = renderToString(<ChordsPageContent {...props} chordInputData={{ ...props.chordInputData!, input: ["Minus", "KeyW", "KeyA", "KeyB"], instantMode: false }} />);
+    const buffered = renderPanel({ ...props, chordInputData: { ...props.chordInputData, input: ["Minus", "KeyW", "KeyA", "KeyB"], instantMode: false } });
     expect(buffered).not.toContain("Instant Mode");
-    const local = renderToString(<ChordsPageContent {...props} chordInputData={{ ...props.chordInputData!, instantMode: undefined }} />);
+    const local = renderPanel({ ...props, chordInputData: { ...props.chordInputData, instantMode: undefined } });
     expect(local).not.toContain("Instant Mode");
     // The panel names the key chosen in Settings, and Right Command when none reached it.
-    const option = renderToString(<ChordsPageContent {...props} instantModeModifier={InstantModeModifier.Alt} />);
+    const option = renderPanel({ ...props, instantModeModifier: InstantModeModifier.Alt });
     expect(option).toContain("Release Option to finish");
-    const unset = renderToString(<ChordsPageContent {...props} instantModeModifier={undefined} />);
+    const unset = renderPanel({ ...props, instantModeModifier: undefined });
     expect(unset).toContain("Release Right Command to finish");
   });
 }
 
 test("Instant Mode hides the locked prefix column until it is released", () => {
   const path = "chords/dev/fixture/macos.toml";
-  const render = (instantMode: boolean | undefined) => renderToString(<ChordsPageContent
-    chordInputData={{ input: ["Slash"], quotes: [], inserting: false, blocks: instantMode === undefined ? [] : [1], openBlock: false, instantMode }}
-    chordPanelData={{ isVisible: true, layout: ChordLayout.SidebarLeft }}
-    frontmostData={{ frontmostAppBundleId: "dev.fixture", filePickerActive: false }}
-    hintPanelData={{ packages: [{
-      name: "@fixture/test",
-      globalChords: [],
-      chordsFiles: {
-        [path]: {
-          chords: [
-            { rawTrigger: "/f", trigger: { keys: ["Slash", "KeyF"] }, name: "Open Finder", index: 0, actions: [], fallback: false },
-            { rawTrigger: "-a", trigger: { keys: ["Minus", "KeyA"] }, name: "Other prefix", index: 1, actions: [], fallback: false },
-          ],
-          chordHints: [],
-        },
-      },
-    }] }}
-    chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
-    chordMacrosData={{ entries: [] }}
-  />);
+  const render = (instantMode: boolean | undefined) => renderPanel({
+    chordInputData: { input: ["Slash"], quotes: [], inserting: false, blocks: instantMode === undefined ? [] : [1], openBlock: false, instantMode },
+    chordPanelData: { isVisible: true, layout: ChordLayout.SidebarLeft },
+    frontmostData: { frontmostAppBundleId: "dev.fixture", filePickerActive: false },
+    hintPanelData: onePackage(path, {
+      chords: [
+        { rawTrigger: "/f", trigger: { keys: ["Slash", "KeyF"] }, name: "Open Finder", index: 0, actions: [], fallback: false },
+        { rawTrigger: "-a", trigger: { keys: ["Minus", "KeyA"] }, name: "Other prefix", index: 1, actions: [], fallback: false },
+      ],
+      chordHints: [],
+    }),
+  });
   const instant = render(true);
   expect(instant).toContain("Instant Mode");
   expect(instant).toContain(">F</kbd>");
@@ -454,17 +387,15 @@ test("Instant Mode hides the locked prefix column until it is released", () => {
 });
 
 test("Compact density shrinks the sidebar's keys and the space between them", () => {
-  const render = () => renderToString(<ChordsPageContent
-    chordInputData={{ input: [], quotes: [], inserting: false, blocks: [], openBlock: false }}
-    chordPanelData={{ isVisible: true, layout: ChordLayout.SidebarLeft }}
-    frontmostData={{ frontmostAppBundleId: "dev.fixture", filePickerActive: false }}
-    hintPanelData={{ packages: [{ name: "@fixture/density", globalChords: [], chordsFiles: { "chords/dev/fixture/macos.toml": {
+  const render = () => renderPanel({
+    chordInputData: { input: [], quotes: [], inserting: false, blocks: [], openBlock: false },
+    chordPanelData: { isVisible: true, layout: ChordLayout.SidebarLeft },
+    frontmostData: { frontmostAppBundleId: "dev.fixture", filePickerActive: false },
+    hintPanelData: onePackage("chords/dev/fixture/macos.toml", {
       chords: [{ rawTrigger: "a", trigger: { keys: ["KeyA"] }, name: "Alpha", index: 0, actions: [], fallback: false }],
       chordHints: [],
-    } } }] }}
-    chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
-    chordMacrosData={{ entries: [] }}
-  />);
+    }),
+  });
   const cozy = render();
   expect(cozy).toContain("Alpha");
   expect(cozy).toContain("rounded-r-[2rem]");

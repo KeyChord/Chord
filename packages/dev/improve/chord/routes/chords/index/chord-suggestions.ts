@@ -66,7 +66,6 @@ export function getEscapeSuggestions(tokens: string[], macros: ChordMacroEntry[]
     ...SPECIAL_KEY_SUGGESTIONS.filter((suggestion) => suggestion.reference.startsWith(prefix)),
   ];
   return {
-    prefix,
     suggestions,
     active: (
       SPECIAL_KEY_SUGGESTIONS.find((suggestion) => suggestion.reference === prefix) ??
