@@ -75,7 +75,7 @@ jobs:
         with:
           repository: KeyChord/rbun
           # Pin the source to the ABI of the prebuilt macOS libraries used by Chord.
-          ref: 0099419d741ae52e833598157a592e485e550a67
+          ref: 0140e1fad81c7c12fc2eb633db128e50ddf22c1c
           path: rbun
 
       - name: Setup node
@@ -354,7 +354,7 @@ jobs:
         with:
           repository: KeyChord/rbun
           # Pin the source to the ABI of the prebuilt macOS libraries used by Chord.
-          ref: 0099419d741ae52e833598157a592e485e550a67
+          ref: 0140e1fad81c7c12fc2eb633db128e50ddf22c1c
           path: rbun
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
