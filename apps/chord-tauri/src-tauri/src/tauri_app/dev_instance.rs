@@ -9,9 +9,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub fn should_replace(identifier: &str, has_cli_command: bool) -> bool {
-    !has_cli_command
-        && (identifier == "com.leonsilicon.chord.development"
-            || identifier.starts_with("com.leonsilicon.chord.development."))
+    !has_cli_command && crate::app::dev_lockfile_detector::is_development(identifier)
 }
 
 pub struct LaunchGuard {
