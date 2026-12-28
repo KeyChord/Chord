@@ -583,6 +583,11 @@ impl ChordInputManager {
                 select_run_window(
                     &mut dispatch.tasks,
                     loop_run.as_mut().map(|(_, plan, _)| plan),
+                    |package| {
+                        let state = handle.app_state();
+                        let package = state.chord_package_manager().get_package_by_name(package);
+                        package.is_none_or(|package| package.may_read_window())
+                    },
                     || async move {
                         tauri::async_runtime::spawn_blocking(move || {
                             crate::app::frontmost::focused_window_id(

@@ -87,7 +87,9 @@ selects the focused window once, when the completed input starts running, and pa
 to every iteration and every chord of the run as `this.focusedWindowId`. Use it, rather
 than reading focus inside the handler, for actions that target a window: `03;ws]` then
 moves one window three Spaces even though focus moves to another window after the first
-move. Handlers that should follow focus, such as window cycling, can ignore it.
+move. Handlers that should follow focus, such as window cycling, can ignore it: Chord
+asks for the window, which can take a second when the focused app hangs, only if the
+code of a package in the run might read it.
 
 A config block in backticks may follow the repeat count, or start the input on its
 own. It holds comma-separated options whose digits count hundreds of milliseconds:

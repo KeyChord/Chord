@@ -86,11 +86,13 @@ fn can_keep_loaded_package(
     pinned_sources: Option<&Path>,
     worker_running: bool,
 ) -> bool {
-    worker_running
-        && previous_root == Some(root)
-        && source
-            .zip(pinned_sources)
-            .is_some_and(|(source, sources)| source.starts_with(sources))
+    worker_running && previous_root == Some(root) && is_pinned_source(source, pinned_sources)
+}
+
+fn is_pinned_source(source: Option<&Path>, pinned_sources: Option<&Path>) -> bool {
+    source
+        .zip(pinned_sources)
+        .is_some_and(|(source, sources)| source.starts_with(sources))
 }
 
 #[cfg(test)]
@@ -803,6 +805,7 @@ impl ChordPackageManager {
                 default_global_prefix,
                 assigned: assignments.remove(&package_name).unwrap_or_default(),
             };
+            let source = std::fs::canonicalize(&raw_chord_package.root).ok();
             // Adding one pack used to restart every package's worker, which takes a while for
             // each under Rosetta.
             let kept = previous_packages.get(&package_name).filter(|_| {
@@ -812,9 +815,7 @@ impl ChordPackageManager {
                     && can_keep_loaded_package(
                         &raw_chord_package.root,
                         previous_roots.get(&package_name).map(PathBuf::as_path),
-                        std::fs::canonicalize(&raw_chord_package.root)
-                            .ok()
-                            .as_deref(),
+                        source.as_deref(),
                         pinned_sources.as_deref(),
                         crate::bun_js::package_worker::is_running(&package_name),
                     )
@@ -830,6 +831,7 @@ impl ChordPackageManager {
                 chord_packages.insert(package.name.clone(), package.clone());
                 continue;
             }
+            let pinned = is_pinned_source(source.as_deref(), pinned_sources.as_deref());
             let handle = self.handle.clone();
             let slots = slots.clone();
             loading.spawn(async move {
@@ -837,7 +839,7 @@ impl ChordPackageManager {
                 let loaded = handle
                     .app_state()
                     .chord_package_manager()
-                    .load_package(raw_chord_package, &placeholder_settings)
+                    .load_package(raw_chord_package, &placeholder_settings, pinned)
                     .await;
                 (package_name, placeholder_settings, loaded)
             });
@@ -1004,6 +1006,7 @@ impl ChordPackageManager {
         &self,
         raw_chord_package: RawChordPackage,
         placeholder_settings: &PackagePlaceholderSettings,
+        pinned: bool,
     ) -> Result<(ChordPackage, Vec<String>)> {
         let name = raw_chord_package.package_name();
         let mut version = raw_chord_package.package_version();
@@ -1067,7 +1070,7 @@ impl ChordPackageManager {
         }
 
         let js_package = self
-            .load_js_package(&name, root, raw_chord_package.js_files_contents)
+            .load_js_package(&name, root, raw_chord_package.js_files_contents, pinned)
             .await?;
 
         // Compile sequentially inside this package's bounded worker queue.
@@ -1146,6 +1149,7 @@ impl ChordPackageManager {
         package_name: &str,
         root: PathBuf,
         files: HashMap<FilePathslug, String>,
+        pinned: bool,
     ) -> Result<Option<ChordJsPackage>> {
         log::debug!("loading JS package {}", package_name);
 
@@ -1155,7 +1159,7 @@ impl ChordPackageManager {
         }
 
         let package = ChordJsPackage::builder(self.handle.clone(), package_name, root)
-            .load(files)
+            .load(files, pinned)
             .await?;
         Ok(Some(package))
     }

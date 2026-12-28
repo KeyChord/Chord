@@ -69,6 +69,12 @@ pub(crate) fn app_chords_file(app_id: &str) -> PathBuf {
 }
 
 impl ChordPackage {
+    /// Whether a handler might read `this.focusedWindowId`.
+    pub fn may_read_window(&self) -> bool {
+        let js_package = self.js_package.as_ref();
+        js_package.is_none_or(|js_package| js_package.reads_window)
+    }
+
     pub fn matching_app_chords(&self, event: &ChordInputEvent) -> Vec<ChordReference> {
         let Some(app_id) = &event.application_id else {
             return Vec::new();
