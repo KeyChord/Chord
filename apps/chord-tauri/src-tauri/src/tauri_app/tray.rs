@@ -176,9 +176,6 @@ pub fn create_tray(handle: AppHandle) -> tauri::Result<()> {
                     log::error!("Failed to update inspector menu item: {error:#}");
                 }
             }
-            QUIT_MENU_ID => {
-                handle.exit(0);
-            }
             _ => {}
         });
 

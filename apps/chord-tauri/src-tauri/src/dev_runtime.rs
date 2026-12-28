@@ -11,14 +11,11 @@ fn snapshot_directory() -> Result<Option<PathBuf>> {
 }
 
 fn snapshot_directory_for(executable: &std::path::Path) -> Option<PathBuf> {
-    let Some(directory) = executable
-        .parent() // MacOS
-        .and_then(|p| p.parent()) // Contents
-        .and_then(|p| p.parent()) // .app
-        .and_then(|p| p.parent())
-    else {
-        return None;
-    };
+    let directory = executable
+        .parent()? // MacOS
+        .parent()? // Contents
+        .parent()? // .app
+        .parent()?;
     if executable.parent().and_then(|p| p.file_name()) != Some("MacOS".as_ref())
         || !directory.join("runtime.lock").is_file()
     {
@@ -43,9 +40,6 @@ pub fn mark_replaced(pid: libc::pid_t) -> Result<()> {
     if let Some(directory) = snapshot_directory_for(executable) {
         std::fs::write(directory.join("handoff"), "")
             .context("mark development runtime handoff")?;
-        // Older runners only read app.exit; a requested handoff is successful.
-        std::fs::write(directory.join("app.exit"), "0")
-            .context("publish development runtime handoff status")?;
     }
     Ok(())
 }

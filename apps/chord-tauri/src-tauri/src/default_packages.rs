@@ -39,17 +39,6 @@ fn default_packages_file() -> anyhow::Result<DefaultPackagesFile> {
 
 #[cfg(target_os = "macos")]
 fn default_packages_file() -> anyhow::Result<DefaultPackagesFile> {
-    #[cfg(debug_assertions)]
-    {
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/default-packages.toml");
-        if path.exists() {
-            log::debug!("Loading default packages from disk: {}", path.display());
-            let contents = std::fs::read_to_string(path)?;
-            return parse_file(&contents);
-        }
-    }
-
     parse_file(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../data/default-packages.toml"
