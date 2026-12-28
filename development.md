@@ -444,9 +444,12 @@ Finder bindings. The Finder package must be installed or linked into `~/.chord/p
 
 An Accessibility observer listens for window/sheet creation, focus changes and
 destruction. Workspace activation/lifecycle notifications maintain observers for
-the foreground app and Open/Save panel services. Each event refreshes cached
-context; keyboard dispatch reads that cache without querying Accessibility or
-running a polling timer. Initial attachment also recognizes an already-open panel.
+the foreground app and Open/Save panel services. macOS sends no launch notification
+for those services, so key-value observing of `NSWorkspace.runningApplications` keeps
+their PIDs; all running apps are scanned only at start, on wake and after an unclear
+change. Debug builds also scan on every refresh and warn if the two differ. Each
+event refreshes cached context; keyboard dispatch reads that cache without querying
+Accessibility or running a polling timer. Initial attachment also recognizes an already-open panel.
 Revoking Accessibility access releases the observers and clears the context;
 granting it attaches them again.
 
@@ -461,7 +464,8 @@ Finder chords. Custom file browsers without those identifiers are not recognized
 Finder bindings that explicitly launch or script Finder retain that behavior.
 
 See the [native fixture](apps/chord-tauri/src-tauri/tests/file-picker/README.md)
-for listener validation and `cargo test --lib file_picker_tests` for scope tests.
+for listener validation, `cargo test --lib file_picker_tests` for scope tests and
+`cargo test --lib file_picker::native` for the panel services' PIDs.
 
 ## Editing an installed package locally
 
