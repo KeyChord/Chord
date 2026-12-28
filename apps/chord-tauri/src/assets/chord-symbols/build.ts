@@ -1,10 +1,9 @@
 /**
- * Builds the web and AppKit versions of Chord Symbols: `bun build.ts`.
+ * Builds Chord Symbols, for the web and AppKit: `bun build.ts`.
  *
  * The font holds one symbol, so its tables are written here instead of through a font library.
- * Formats: https://learn.microsoft.com/typography/opentype/spec and https://www.w3.org/TR/WOFF2.
+ * Format: https://learn.microsoft.com/typography/opentype/spec.
  */
-import { brotliCompressSync, constants } from "node:zlib";
 
 type Point = { x: number; y: number; onCurve: boolean };
 
@@ -329,122 +328,7 @@ function withFontChecksum(tables: Map<string, Buffer>, order: string[]) {
   return new Map([...tables, ["head", head]]);
 }
 
-/** WOFF2's own packing of a point: a flag that says how many bits its distance takes. */
-function triplet({ dx, dy, onCurve }: ReturnType<typeof deltas>[number]) {
-  const [x, y] = [Math.abs(dx), Math.abs(dy)];
-  const curve = onCurve ? 0 : 128;
-  const [xSign, ySign] = [dx < 0 ? 0 : 1, dy < 0 ? 0 : 1];
-  const signs = xSign + 2 * ySign;
-  if (dx === 0 && y < 1280) return [curve + ((y & 0xf00) >> 7) + ySign, u8(y & 255)] as const;
-  if (dy === 0 && x < 1280) return [curve + 10 + ((x & 0xf00) >> 7) + xSign, u8(x & 255)] as const;
-  if (x < 65 && y < 65)
-    return [
-      curve + 20 + ((x - 1) & 0x30) + (((y - 1) & 0x30) >> 2) + signs,
-      u8((((x - 1) & 15) << 4) | ((y - 1) & 15)),
-    ] as const;
-  if (x < 769 && y < 769)
-    return [
-      curve + 84 + 12 * (((x - 1) & 0x300) >> 8) + (((y - 1) & 0x300) >> 6) + signs,
-      u8((x - 1) & 255, (y - 1) & 255),
-    ] as const;
-  if (x < 4096 && y < 4096)
-    return [curve + 120 + signs, u8(x >> 4, ((x & 15) << 4) | (y >> 8), y & 255)] as const;
-  return [curve + 124 + signs, u16(x, y)] as const;
-}
-
-/** The glyphs as WOFF2 stores them, in one stream for each kind of value. */
-function transformedGlyf(contours: Point[][]) {
-  const points = deltas(contours).map(triplet);
-  const streams = [
-    // The empty .notdef, then the symbol.
-    u16(0, contours.length),
-    // Contours this small take one byte each.
-    u8(...contours.map((contour) => contour.length)),
-    u8(...points.map(([flag]) => flag)),
-    // The points, then the length of the instructions: none.
-    Buffer.concat([...points.map(([, bytes]) => bytes), u8(0)]),
-    // Composite glyphs: none.
-    Buffer.alloc(0),
-    // Which glyphs have a box that doesn't follow from their points: none.
-    Buffer.alloc(4),
-    // Instructions: none.
-    Buffer.alloc(0),
-  ];
-  return Buffer.concat([u16(0, 0, 2, 0), u32(...streams.map(({ length }) => length)), ...streams]);
-}
-
-/** The numbers WOFF2 knows these tables by. */
-const WOFF2_TAGS: Record<string, number> = {
-  cmap: 0,
-  head: 1,
-  hhea: 2,
-  hmtx: 3,
-  maxp: 4,
-  name: 5,
-  "OS/2": 6,
-  post: 7,
-  glyf: 10,
-  loca: 11,
-};
-
-function base128(value: number) {
-  const bytes = [value & 127];
-  while ((value >>= 7)) bytes.unshift((value & 127) | 128);
-  return Buffer.from(bytes);
-}
-
-function woff2(source: Map<string, Buffer>, contours: Point[][]) {
-  const order = [...source.keys()];
-  // Bit 11 says the font has been through a lossless change, as this one's `glyf` is.
-  const head = Buffer.from(source.get("head")!);
-  head.writeUInt16BE(head.readUInt16BE(16) | (1 << 11), 16);
-  const tables = withFontChecksum(new Map([...source, ["head", head]]), order);
-
-  // `loca` follows from `glyf`, so nothing of it is stored.
-  const transformed = new Map([
-    ["glyf", transformedGlyf(contours)],
-    ["loca", Buffer.alloc(0)],
-  ]);
-  const directory = [...tables].map(([tag, bytes]) => {
-    const stored = transformed.get(tag);
-    return Buffer.concat([
-      u8(WOFF2_TAGS[tag]!),
-      base128(bytes.length),
-      ...(stored ? [base128(stored.length)] : []),
-    ]);
-  });
-  const data = Buffer.concat([...tables].map(([tag, bytes]) => transformed.get(tag) ?? bytes));
-  const compressed = brotliCompressSync(data, {
-    params: {
-      [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_FONT,
-      [constants.BROTLI_PARAM_QUALITY]: 11,
-    },
-  });
-  const entries = Buffer.concat(directory);
-  const file = pad(Buffer.concat([entries, compressed]), 4);
-  return Buffer.concat([
-    Buffer.from("wOF2"),
-    u32(0x00010000, 48 + file.length),
-    u16(tables.size, 0),
-    u32(sfnt(tables, order).length, compressed.length),
-    u16(1, 0),
-    // No metadata or private data.
-    Buffer.alloc(20),
-    file,
-  ]);
-}
-
-export function buildFont() {
-  const contours = capsSpace();
-  const tables = buildTables(contours);
-  return {
-    ttf: sfnt(withFontChecksum(tables, TTF_ORDER), TTF_ORDER),
-    woff2: woff2(tables, contours),
-  };
-}
-
 if (import.meta.main) {
-  const font = buildFont();
-  await Bun.write(`${import.meta.dir}/ChordSymbols.ttf`, font.ttf);
-  await Bun.write(`${import.meta.dir}/ChordSymbols.woff2`, font.woff2);
+  const tables = withFontChecksum(buildTables(capsSpace()), TTF_ORDER);
+  await Bun.write(`${import.meta.dir}/ChordSymbols.ttf`, sfnt(tables, TTF_ORDER));
 }

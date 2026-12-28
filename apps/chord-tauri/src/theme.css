@@ -2,7 +2,7 @@
 
 @font-face {
   font-family: "Chord Symbols";
-  src: url("./assets/chord-symbols/ChordSymbols.woff2") format("woff2");
+  src: url("./assets/chord-symbols/ChordSymbols.ttf") format("truetype");
   font-display: block;
   unicode-range: U+E000;
 }
@@ -83,17 +83,10 @@
 [data-theme="dark"] {
   --primary: var(--accent);
   --primary-foreground: var(--accent-foreground);
-  --secondary: var(--default);
-  --secondary-foreground: var(--default-foreground);
   --card: var(--surface);
-  --card-foreground: var(--surface-foreground);
-  --popover: var(--overlay);
-  --popover-foreground: var(--overlay-foreground);
   --muted-foreground: var(--muted);
   --destructive: var(--danger);
-  --input: var(--field-border);
   --ring: var(--focus);
-  --sidebar: var(--surface);
   --sidebar-foreground: var(--foreground);
 }
 @theme inline {
@@ -102,17 +95,9 @@
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
   --color-muted-foreground: var(--muted-foreground);
   --color-destructive: var(--destructive);
-  --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
 }
 
