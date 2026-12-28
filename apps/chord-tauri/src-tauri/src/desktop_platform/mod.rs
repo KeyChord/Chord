@@ -49,9 +49,13 @@ pub(crate) fn installed_app(id: String, name: String) -> crate::api::InstalledAp
     crate::api::InstalledApp {
         bundle_id: id,
         name,
-        icon_data_url: None,
         in_dock: false,
     }
+}
+
+/// Chord doesn't read app icons on this platform; pages show a placeholder instead.
+pub(crate) fn app_icon(_app_id: &str) -> Option<String> {
+    None
 }
 
 pub(crate) fn executable_id(name: &str) -> String {

@@ -31,6 +31,21 @@ export interface CreatedChord {
   appName: string;
 }
 
+let lastIcon: Promise<unknown> = Promise.resolve();
+
+/**
+ * Asks for one icon at a time, in the order the apps are shown. An icon that is no longer shown
+ * when its turn comes, because of a search or because setup moved on, isn't asked for at all.
+ */
+export function loadAppIcon(bundleId: string, signal: AbortSignal) {
+  const icon = lastIcon.then(() => {
+    signal.throwIfAborted();
+    return taurpc.getAppIcon(bundleId);
+  });
+  lastIcon = icon.catch(() => {});
+  return icon;
+}
+
 export function AppTile({
   app,
   selected,
@@ -40,6 +55,11 @@ export function AppTile({
   selected: boolean;
   onSelect: () => void;
 }) {
+  const { data: icon } = useQuery({
+    queryKey: ["app-icon", app.bundleId],
+    queryFn: ({ signal }) => loadAppIcon(app.bundleId, signal),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
   return (
     <button
       type="button"
@@ -52,8 +72,8 @@ export function AppTile({
           : "border-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06]",
       )}
     >
-      {app.iconDataUrl ? (
-        <img src={app.iconDataUrl} alt="" className="size-10 object-contain" />
+      {icon ? (
+        <img src={icon} alt="" className="size-10 object-contain" />
       ) : (
         <div className="size-10 rounded-[9px] bg-black/10" />
       )}

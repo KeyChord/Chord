@@ -39,7 +39,6 @@ pub struct OnboardingInfo {
 pub struct InstalledApp {
     pub bundle_id: String,
     pub name: String,
-    pub icon_data_url: Option<String>,
     /// Kept in the Dock, so it is probably an app this person uses every day.
     pub in_dock: bool,
 }
@@ -52,6 +51,8 @@ pub trait Api {
     async fn set_onboarding_complete(complete: bool) -> AppResult<()>;
     async fn move_to_applications() -> AppResult<()>;
     async fn list_installed_apps() -> AppResult<Vec<InstalledApp>>;
+    /// Drawing an icon takes a while, so setup asks only for those it shows.
+    async fn get_app_icon(bundle_id: String) -> AppResult<Option<String>>;
     async fn add_app_chord(sequence: String, name: String, bundle_id: String) -> AppResult<()>;
     async fn refresh_permissions() -> AppResult<bool>;
     async fn voice_over_uses_caps_lock() -> bool;
