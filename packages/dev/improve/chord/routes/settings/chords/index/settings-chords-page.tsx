@@ -98,6 +98,7 @@ export function SettingsChordsPageContent({
     isError: packageOrderFailed,
   } = useMutation({
     mutationFn: (order: string[]) => taurpc.setPackageOrder(order),
+    meta: { inlineError: true },
     // Saves run one at a time, so the last order the user chose is the one Chord keeps.
     scope: { id: "package-order" },
   });
@@ -233,6 +234,7 @@ function DefaultGlobalPrefixSetting() {
   const inputId = useId();
   const save = useMutation({
     mutationFn: (symbol: string) => taurpc.setDefaultGlobalPrefixForPlaceholders(symbol),
+    meta: { inlineError: true },
     onSuccess: () => setDraft(null),
   });
   if (current === undefined) return null;

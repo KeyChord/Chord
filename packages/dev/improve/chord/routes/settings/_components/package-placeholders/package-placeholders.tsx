@@ -93,9 +93,11 @@ function PlaceholderRow({ entry, app }: { entry: PlaceholderEntry; app?: Desktop
   const save = useMutation({
     mutationFn: (sequence: string) =>
       taurpc.setPlaceholderChordBinding(packageName, pathslug, placeholder.name, sequence),
+    meta: { inlineError: true },
   });
   const reset = useMutation({
     mutationFn: () => taurpc.removePlaceholderChordBinding(packageName, pathslug, placeholder.name),
+    meta: { inlineError: true },
   });
   const pending = save.isPending || reset.isPending;
   const error = save.error ?? reset.error;
