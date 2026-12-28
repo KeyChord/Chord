@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepareDevSession } from "#dev-session";
+import { netstatListeners, prepareDevSession } from "#dev-session";
 
 const mprocsBin = `${import.meta.dir}/node_modules/.bin/mprocs`;
 
@@ -35,6 +35,24 @@ async function startListener(hostname = "127.0.0.1", ignoreTerm = false) {
   }
   return { child, port };
 }
+
+test("finds the listeners on a port in Windows' netstat output", () => {
+  const output = [
+    "",
+    "Aktive Verbindungen",
+    "",
+    "  Proto  Lokale Adresse         Remoteadresse          Status           PID",
+    "  TCP    0.0.0.0:11422          0.0.0.0:0              ABHÖREN         1104",
+    "  TCP    127.0.0.1:1422         0.0.0.0:0              ABHÖREN         5120",
+    "  TCP    127.0.0.1:1422         127.0.0.1:50211        HERGESTELLT     5120",
+    "  TCP    127.0.0.1:50211        127.0.0.1:1422         HERGESTELLT     6048",
+    "  TCP    [::1]:1422             [::]:0                 ABHÖREN         7312",
+    "  UDP    0.0.0.0:1422           *:*                                    3344",
+    "",
+  ].join("\r\n");
+  expect(netstatListeners(output, 1422)).toEqual([5120, 7312]);
+  expect(netstatListeners(output, 1420)).toEqual([]);
+});
 
 test("normal startup refuses occupied ports and preserves the listener", async () => {
   const { child, port } = await startListener();

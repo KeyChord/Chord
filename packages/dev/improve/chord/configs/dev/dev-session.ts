@@ -5,8 +5,33 @@ type DevSessionOptions = {
   servicePorts: number[];
 };
 
+/** The processes listening on `port` in the output of Windows' `netstat -ano`. */
+export function netstatListeners(output: string, port: number): number[] {
+  const pids = output.split(/\r?\n/).flatMap((line) => {
+    const [protocol, local, remote, ...rest] = line.trim().split(/\s+/);
+    // The state is translated, but only a listener's remote port is 0.
+    return protocol === "TCP" && local?.endsWith(`:${port}`) && remote?.endsWith(":0")
+      ? [Number(rest.at(-1))]
+      : [];
+  });
+  return [...new Set(pids)];
+}
+
 // Do not probe the control server by connecting: mprocs 0.9.6 panics on an empty request.
 async function listeners(port: number): Promise<number[]> {
+  if (process.platform === "win32") {
+    const result = Bun.spawnSync(["netstat", "-ano"], {
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 15_000,
+    });
+    if (result.exitCode !== 0) {
+      throw new Error(
+        `Could not inspect port ${port}: ${result.stderr.toString().trim() || result.signalCode || result.exitCode}`,
+      );
+    }
+    return netstatListeners(result.stdout.toString(), port);
+  }
   const result = Bun.spawnSync(["lsof", "-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"], {
     stdout: "pipe",
     stderr: "pipe",
@@ -48,7 +73,7 @@ async function freePort(port: number): Promise<void> {
     if (await waitForRelease(port, 2_000)) return;
   }
   throw new Error(
-    `Port ${port} is still in use after --force. Inspect it with lsof -nP -iTCP:${port} -sTCP:LISTEN.`,
+    `Port ${port} is still in use after --force, by process ${(await listeners(port)).join(", ")}.`,
   );
 }
 
