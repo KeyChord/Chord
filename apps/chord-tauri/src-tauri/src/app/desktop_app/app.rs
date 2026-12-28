@@ -1,7 +1,6 @@
 use crate::app::AppSingleton;
 use crate::app::desktop_app::DesktopAppManager;
 use crate::state::{DesktopAppManagerObservable, Observable};
-use anyhow::Result;
 use nject::provider;
 use tauri::AppHandle;
 
@@ -14,8 +13,4 @@ pub struct DesktopAppManagerProvider {
     pub handle: AppHandle,
 }
 
-impl AppSingleton for DesktopAppManager {
-    fn init(&self) -> Result<()> {
-        Ok(())
-    }
-}
+impl AppSingleton for DesktopAppManager {}

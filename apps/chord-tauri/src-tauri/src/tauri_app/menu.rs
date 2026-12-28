@@ -73,7 +73,7 @@ pub fn build_app_menu<R: Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R
     Ok(menu)
 }
 
-pub fn handle_menu_event<R: Runtime>(handle: &AppHandle<R>, event: &MenuEvent) {
+pub fn handle_menu_event(handle: &AppHandle, event: &MenuEvent) {
     match event.id().as_ref() {
         CHECK_FOR_UPDATES_MENU_ID => handle.app_state().app_updater().check_from_menu(),
         SHOW_SETTINGS_WINDOW_MENU_ID => {

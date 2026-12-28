@@ -1,6 +1,5 @@
 use crate::app::AppSingleton;
 use crate::app::placeholder_chord_store::placeholder_chord_store::PlaceholderChordStore;
-use anyhow::Result;
 use nject::provider;
 use tauri::AppHandle;
 
@@ -10,8 +9,4 @@ pub struct PlaceholderChordStoreProvider {
     pub handle: AppHandle,
 }
 
-impl AppSingleton for PlaceholderChordStore {
-    fn init(&self) -> Result<()> {
-        Ok(())
-    }
-}
+impl AppSingleton for PlaceholderChordStore {}

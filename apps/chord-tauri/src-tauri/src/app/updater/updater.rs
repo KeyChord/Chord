@@ -52,11 +52,7 @@ pub struct AppUpdater {
     found: Mutex<Option<Update>>,
 }
 
-impl AppSingleton for AppUpdater {
-    fn init(&self) -> Result<()> {
-        Ok(())
-    }
-}
+impl AppSingleton for AppUpdater {}
 
 impl AppUpdater {
     pub fn state(&self) -> Result<AppUpdateState> {

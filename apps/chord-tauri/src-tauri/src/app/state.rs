@@ -1,7 +1,9 @@
 use anyhow::Result;
 
 pub trait AppSingleton: Send + Sync + 'static {
-    fn init(&self) -> Result<()>;
+    fn init(&self) -> Result<()> {
+        Ok(())
+    }
 }
 
 macro_rules! define_app_state {
@@ -11,12 +13,11 @@ macro_rules! define_app_state {
         ),+ $(,)?
     ) => {
         /// A proxy struct to namespace the app-managed state getters.
-        #[allow(dead_code)]
-        pub struct AppAccessor<'a, R: ::tauri::Runtime> {
-            handle: &'a ::tauri::AppHandle<R>,
+        pub struct AppAccessor<'a> {
+            handle: &'a ::tauri::AppHandle,
         }
 
-        impl<'a, R: ::tauri::Runtime> AppAccessor<'a, R> {
+        impl<'a> AppAccessor<'a> {
             $(
                 #[allow(dead_code)]
                 pub fn $field(&self) -> &'a $ty {
@@ -25,19 +26,12 @@ macro_rules! define_app_state {
             )+
         }
 
-        #[allow(dead_code)]
         pub trait AppHandleExt {
-            /// Associated runtime type to avoid cluttering the trait with generics.
-            type Runtime: ::tauri::Runtime;
-
-            /// Returns an accessor to retrieve app-managed states.
-            fn app_state(&self) -> AppAccessor<'_, Self::Runtime>;
+            fn app_state(&self) -> AppAccessor<'_>;
         }
 
-        impl<R: ::tauri::Runtime> AppHandleExt for ::tauri::AppHandle<R> {
-            type Runtime = R;
-
-            fn app_state(&self) -> AppAccessor<'_, R> {
+        impl AppHandleExt for ::tauri::AppHandle {
+            fn app_state(&self) -> AppAccessor<'_> {
                 AppAccessor { handle: self }
             }
         }
