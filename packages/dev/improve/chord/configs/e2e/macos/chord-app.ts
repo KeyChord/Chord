@@ -52,7 +52,8 @@ export async function grantAccessibility(guest: Guest, app: ChordApp) {
       echo "SIP is enabled in this VM, so its TCC database is read-only; rebuild the golden image" >&2
       exit 1
     fi
-    requirement=$(codesign -d -r- ${shellQuote(app.path)} 2>&1 | sed -n 's/^designated => //p')
+    # codesign prefixes the requirement it makes up for an ad-hoc signed app with "# ".
+    requirement=$(codesign -d -r- ${shellQuote(app.path)} 2>&1 | sed -nE 's/^(# )?designated => //p')
     if [ -z "$requirement" ]; then echo "cannot read the designated requirement of ${app.path}" >&2; exit 1; fi
     blob=$(mktemp)
     printf '%s' "$requirement" | csreq -r- -b "$blob"
