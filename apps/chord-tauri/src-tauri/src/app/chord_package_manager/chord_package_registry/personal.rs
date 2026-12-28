@@ -412,6 +412,18 @@ pub fn chords_file_problem(contents: &str) -> Option<ChordsFileProblem> {
     })
 }
 
+/// Whether a line opens the `[chords]` table, in any spelling TOML allows, such as
+/// `[ chords ] # mine`.
+fn is_chords_header(line: &str) -> bool {
+    line.trim_start().starts_with('[')
+        && line.parse::<toml::Table>().is_ok_and(|table| {
+            table
+                .get("chords")
+                .and_then(toml::Value::as_table)
+                .is_some_and(toml::Table::is_empty)
+        })
+}
+
 /// Writes a chords file after checking that it would load. `expected` is the contents the
 /// editor started from, or `None` to create a new file; a file that changed on disk since then
 /// is not overwritten.
@@ -437,7 +449,7 @@ fn insert_chord(contents: &str, sequence: &str, name: &str, shell: &str) -> anyh
     let mut inserted = false;
     for existing in contents.split_inclusive('\n') {
         updated.push_str(existing);
-        if !inserted && existing.trim_end() == "[chords]" {
+        if !inserted && is_chords_header(existing) {
             if !existing.ends_with('\n') {
                 updated.push('\n');
             }
@@ -794,6 +806,18 @@ mod tests {
         let updated = insert_chord("name = \"default\"", "/s", "Safari", "open").unwrap();
         let parsed: toml::Table = updated.parse().unwrap();
         assert_eq!(parsed["chords"]["/s"]["name"].as_str(), Some("Safari"));
+    }
+
+    #[test]
+    fn inserting_a_chord_finds_the_table_however_its_header_is_written() {
+        for header in ["[chords] # mine", "[ chords ]", "  [chords]", "[\"chords\"]"] {
+            let contents = format!("name = \"default\"\n{header}\n");
+            let updated = insert_chord(&contents, "/s", "Safari", "open").unwrap();
+            assert_eq!(
+                updated,
+                format!("{contents}\"/s\" = {{ name = \"Safari\", shell = \"open\" }}\n")
+            );
+        }
     }
 
     #[test]
