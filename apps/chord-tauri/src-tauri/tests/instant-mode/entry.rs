@@ -322,7 +322,9 @@ struct Controller {
     instant_modifier: std::cell::Cell<InstantModeModifier>,
 }
 #[derive(Default)]
-struct ControllerHandle(ChordInputManager);
+struct ControllerHandle {
+    input_manager: ChordInputManager,
+}
 impl ControllerHandle {
     fn app_state(&self) -> &Self {
         self
@@ -331,8 +333,8 @@ impl ControllerHandle {
         self
     }
     fn on_normal_mode_started(&self, _: ActivationKeys, _: Option<bool>) {}
-    fn chord_mode_manager(&self) -> &ChordInputManager {
-        &self.0
+    fn chord_mode_manager(&self) -> &Self {
+        self
     }
 }
 impl Controller {
@@ -346,7 +348,7 @@ impl Controller {
         instant: Option<Key>,
     ) -> Result<()> {
         self.mode.set(AppMode::Chord);
-        self.handle.0.begin(
+        self.handle.input_manager.begin(
             activation,
             held_modifiers,
             self.instant_modifier.get(),
@@ -356,7 +358,7 @@ impl Controller {
     }
     fn set_idle_mode(&self) -> Result<()> {
         self.mode.set(AppMode::Idle);
-        self.handle.0.reset()
+        self.handle.input_manager.reset()
     }
     fn capture(
         &self,
@@ -372,7 +374,7 @@ impl Controller {
             physical.processed(
                 &input,
                 self.app_mode() == AppMode::Chord,
-                self.handle.0.is_inserting(),
+                self.handle.input_manager.is_inserting(),
             );
         }
         action
@@ -391,7 +393,7 @@ impl Controller {
             physical.processed(
                 &input,
                 self.app_mode() == AppMode::Chord,
-                self.handle.0.is_inserting(),
+                self.handle.input_manager.is_inserting(),
             );
         }
     }
@@ -440,7 +442,7 @@ fn controller_pins_push_until_release_and_uses_the_next_activation_for_the_next_
         controller.event(Release(next.push), next, false);
         assert_eq!(controller.app_mode(), AppMode::Idle);
     }
-    assert_eq!(ran(&controller.handle.0), ["a", "b", "c"]);
+    assert_eq!(ran(&controller.handle.input_manager), ["a", "b", "c"]);
 }
 
 #[test]
@@ -456,7 +458,7 @@ fn controller_quotes_use_the_pinned_gesture_and_submit_on_its_push_release() {
             leader: Key(F5),
             push: Key(F6),
         };
-        let manager = &controller.handle.0;
+        let manager = &controller.handle.input_manager;
         controller.event(Press(bindings.push), bindings, true);
         controller.event(Press(Key(Quote)), bindings, false);
         controller.event(Release(leader), bindings, false);
@@ -479,7 +481,7 @@ fn controller_quotes_use_the_pinned_gesture_and_submit_on_its_push_release() {
 fn physical_gestures_keep_insert_capture_when_backspace_reopens_a_quote() {
     use KeyEvent::{Press, Release};
     let controller = Controller::default();
-    let manager = &controller.handle.0;
+    let manager = &controller.handle.input_manager;
     let mut physical = PhysicalKeyboard::default();
     let activation = ActivationKeys {
         leader: Key(MetaRight),
@@ -520,7 +522,7 @@ fn a_lost_modifier_release_does_not_turn_the_next_chords_keys_into_shortcuts() {
     // 2026-12-09: Fn's release never reached Chord. Every chord after it read its keys
     // as Fn shortcuts, which match nothing, so Chord opened and launched nothing.
     let controller = Controller::default();
-    let manager = &controller.handle.0;
+    let manager = &controller.handle.input_manager;
     let mut physical = PhysicalKeyboard::default();
     let activation = ActivationKeys {
         leader: Key(F5),
@@ -528,10 +530,10 @@ fn a_lost_modifier_release_does_not_turn_the_next_chords_keys_into_shortcuts() {
     };
     physical.set_activation_keys(activation);
     controller.capture(&mut physical, Press(Key(F5)), false);
-    let all_up = ModifiersUp::from_keys(Key::modifiers());
+    let all_up = ModifiersUp::from_keys(Key::MODIFIERS);
     // macOS sets Fn on function keys whether or not it is down.
     let all_but_fn_up =
-        ModifiersUp::from_keys(Key::modifiers().into_iter().filter(|key| key.0 != Fn));
+        ModifiersUp::from_keys(Key::MODIFIERS.into_iter().filter(|key| key.0 != Fn));
     controller.capture(&mut physical, Press(Key(Fn)), false);
     for (event, up) in [
         (Press(Key(F6)), all_but_fn_up),
@@ -554,7 +556,7 @@ fn a_lost_modifier_release_does_not_turn_the_next_chords_keys_into_shortcuts() {
 fn ordinary_push_autorepeat_types_in_a_quote_after_the_activation_is_released() {
     use KeyEvent::{Press, Release};
     let controller = Controller::default();
-    let manager = &controller.handle.0;
+    let manager = &controller.handle.input_manager;
     let mut physical = PhysicalKeyboard::default();
     let activation = ActivationKeys {
         leader: Key(F6),
@@ -597,7 +599,7 @@ fn tap_key(send: &mut impl FnMut(KeyEvent) -> KeyEventAction, key: KeyMappingCod
 fn caps_and_command_run_each_key_at_once_after_a_locked_global_first_key() {
     use KeyEvent::{Press, Release};
     let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
-    let manager = &controller.handle.0;
+    let manager = &controller.handle.input_manager;
     let mut send = |event| controller.capture(&mut physical, event, false);
     send(Press(Key(CapsLock)));
     assert_eq!(send(Press(Key(MetaRight))), KeyEventAction::Consume);
@@ -628,7 +630,7 @@ fn caps_and_command_run_each_key_at_once_after_a_locked_global_first_key() {
 fn letter_keys_lock_nothing_and_run_alone() {
     use KeyEvent::{Press, Release};
     let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
-    let manager = &controller.handle.0;
+    let manager = &controller.handle.input_manager;
     let mut send = |event| controller.capture(&mut physical, event, false);
     send(Press(Key(CapsLock)));
     send(Press(Key(MetaRight)));
@@ -644,7 +646,7 @@ fn letter_keys_lock_nothing_and_run_alone() {
 fn holding_space_buffers_keys_that_run_when_it_comes_up_and_the_chord_goes_on() {
     use KeyEvent::{Press, Release};
     let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
-    let manager = &controller.handle.0;
+    let manager = &controller.handle.input_manager;
     let mut send = |event| controller.capture(&mut physical, event, false);
     send(Press(Key(CapsLock)));
     send(Press(Key(MetaRight)));
@@ -680,7 +682,7 @@ fn holding_space_buffers_keys_that_run_when_it_comes_up_and_the_chord_goes_on() 
 fn command_during_caps_space_takes_over_and_locks_only_the_first_key() {
     use KeyEvent::{Press, Release};
     let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
-    let manager = &controller.handle.0;
+    let manager = &controller.handle.input_manager;
     let mut send = |event| controller.capture(&mut physical, event, false);
     send(Press(Key(CapsLock)));
     send(Press(Key(Space)));
@@ -707,7 +709,7 @@ fn command_during_caps_space_takes_over_and_locks_only_the_first_key() {
 fn lifting_and_pressing_command_again_with_space_held_locks_everything_typed() {
     use KeyEvent::{Press, Release};
     let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
-    let manager = &controller.handle.0;
+    let manager = &controller.handle.input_manager;
     let mut send = |event| controller.capture(&mut physical, event, false);
     send(Press(Key(CapsLock)));
     send(Press(Key(MetaRight)));
@@ -751,7 +753,7 @@ fn lifting_and_pressing_command_again_with_space_held_locks_everything_typed() {
 fn lifting_command_with_space_held_leaves_space_to_run_and_end_the_chord() {
     use KeyEvent::{Press, Release};
     let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
-    let manager = &controller.handle.0;
+    let manager = &controller.handle.input_manager;
     let mut send = |event| controller.capture(&mut physical, event, false);
     send(Press(Key(CapsLock)));
     send(Press(Key(Space)));
@@ -771,7 +773,7 @@ fn lifting_command_with_space_held_leaves_space_to_run_and_end_the_chord() {
 fn escape_backspace_and_a_failed_run_keep_instant_mode() {
     use KeyEvent::{Press, Release};
     let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
-    let manager = &controller.handle.0;
+    let manager = &controller.handle.input_manager;
     let mut send = |event| controller.capture(&mut physical, event, false);
     send(Press(Key(CapsLock)));
     send(Press(Key(MetaRight)));
@@ -804,7 +806,7 @@ fn escape_backspace_and_a_failed_run_keep_instant_mode() {
 fn other_modifiers_with_command_are_other_combinations() {
     use KeyEvent::{Press, Release};
     let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
-    let manager = &controller.handle.0;
+    let manager = &controller.handle.input_manager;
     let mut send = |event| controller.capture(&mut physical, event, false);
     send(Press(Key(CapsLock)));
     send(Press(Key(MetaRight)));
@@ -832,7 +834,7 @@ fn every_instant_mode_key_works_the_same() {
         (M::Meta, MetaLeft),
     ] {
         let (controller, mut physical) = instant_setup(modifier);
-        let manager = &controller.handle.0;
+        let manager = &controller.handle.input_manager;
         let mut send = |event| controller.capture(&mut physical, event, false);
         send(Press(Key(CapsLock)));
         send(Press(Key(key)));
@@ -853,7 +855,7 @@ fn every_instant_mode_key_works_the_same() {
 fn macro_escapes_buffered_with_space_expand_after_the_lock() {
     use KeyEvent::{Press, Release};
     let (controller, mut physical) = instant_setup(InstantModeModifier::MetaRight);
-    let manager = &controller.handle.0;
+    let manager = &controller.handle.input_manager;
     let mut send = |event| controller.capture(&mut physical, event, false);
     send(Press(Key(CapsLock)));
     send(Press(Key(MetaRight)));

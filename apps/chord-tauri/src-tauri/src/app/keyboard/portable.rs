@@ -137,7 +137,7 @@ impl AppKeyboard {
                             let chord = state.app_controller().app_mode().is_chord();
                             let inserting = event.may_edit_quote
                                 && chord
-                                && state.chord_mode_manager().is_inserting();
+                                && state.chord_mode_manager().input_manager.is_inserting();
                             state
                                 .keyboard()
                                 .state()
@@ -191,7 +191,7 @@ impl AppKeyboard {
                             },
                         );
                         keyboard.health.set_tap_running(false);
-                        keyboard.keyboard_state.reset();
+                        keyboard.keyboard_state.physical().reset();
                         let owner = state
                             .dev_lockfile_detector()
                             .with_current_input_owner(|generation| generation);
@@ -245,7 +245,7 @@ impl AppKeyboard {
             KeyEvent::Press(Key(CapsLock)) => {
                 let state = self.handle.app_state();
                 let normal = state.app_controller().app_mode().is_chord()
-                    && !state.chord_mode_manager().is_inserting();
+                    && !state.chord_mode_manager().input_manager.is_inserting();
                 self.caps
                     .pressed(Self::get_caps_lock().unwrap_or(false), normal)
             }
