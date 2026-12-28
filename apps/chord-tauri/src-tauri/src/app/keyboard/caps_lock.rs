@@ -71,7 +71,6 @@ pub(super) fn set(enabled: bool) -> Result<()> {
 }
 
 pub(super) fn toggle() -> Result<()> {
-    // Preserve the original read-then-write behavior and propagate either failure.
     set(!get()?)
 }
 

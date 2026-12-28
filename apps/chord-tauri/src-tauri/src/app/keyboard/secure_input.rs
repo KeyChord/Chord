@@ -3,10 +3,8 @@
 //! While any process has secure input enabled (a password field, Terminal's
 //! "Secure Keyboard Entry", a password manager that forgot to turn it off),
 //! macOS withholds keyboard events from every other process's event tap.
-//! Chord cannot work around that; it can only say so in the log instead of
-//! looking like it randomly stopped.
 
-use objc2_core_foundation::{CFNumber, CFNumberType, CFString, CFType};
+use objc2_core_foundation::{CFNumber, CFString, CFType};
 use std::ffi::c_void;
 
 #[link(name = "Carbon", kind = "framework")]
@@ -57,21 +55,9 @@ fn secure_input_pid() -> Option<i32> {
     let key = CFString::from_static_str("kCGSSessionSecureInputPID");
     // SAFETY: the key is a live CFString and the dictionary is retained.
     let value = unsafe { session.value((&*key as *const CFString).cast::<c_void>()) };
-    if value.is_null() {
-        return None;
-    }
     // SAFETY: values of a session dictionary are CF objects owned by the dictionary.
-    let value = unsafe { &*value.cast::<CFType>() };
-    let number = value.downcast_ref::<CFNumber>()?;
-    let mut pid: i32 = 0;
-    // SAFETY: `pid` is a valid i32 for `kCFNumberSInt32Type`.
-    unsafe {
-        number.value(
-            CFNumberType::SInt32Type,
-            (&mut pid as *mut i32).cast::<c_void>(),
-        )
-    }
-    .then_some(pid)
+    let value = unsafe { value.cast::<CFType>().as_ref() }?;
+    value.downcast_ref::<CFNumber>()?.as_i32()
 }
 
 fn process_name(pid: i32) -> Option<String> {

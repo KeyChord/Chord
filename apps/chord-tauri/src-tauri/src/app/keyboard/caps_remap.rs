@@ -159,9 +159,7 @@ impl RemapStore {
             "failed to lock the Caps remap state: {}",
             std::io::Error::last_os_error()
         );
-        let result = operation(self);
-        drop(lock);
-        result
+        operation(self)
     }
 
     pub fn read(&self) -> Result<Option<RemapState>> {

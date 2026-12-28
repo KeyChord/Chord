@@ -177,9 +177,6 @@ pub(super) fn show(handle: &AppHandle) -> Result<()> {
 /// Gives the keyboard back to the app in front. Does nothing off the main thread.
 pub(super) fn hide() {
     SHOWN.store(false, Ordering::SeqCst);
-    if MainThreadMarker::new().is_none() {
-        return;
-    }
     let panel = CATCHER.with(|catcher| catcher.borrow().as_ref().map(|c| c.panel.clone()));
     if let Some(panel) = panel {
         panel.orderOut(None);

@@ -51,12 +51,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "reads this user's VoiceOver settings"]
-    fn reads_voice_over_settings() {
-        println!("uses Caps Lock modifier: {}", uses_caps_lock_modifier());
-    }
-
-    #[test]
     #[ignore = "writes, then deletes, a scratch preferences domain for this user"]
     fn reads_the_modifier_from_preferences() {
         use objc2_core_foundation::{CFPreferencesSetAppValue, CFPropertyList};
