@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { appPid, approvePackages, type ChordApp, launch, quit } from "#chord-app";
 import { Guest, shellQuote } from "#guest";
 import { Keysym } from "#keysyms";
-import { type ChordInputOptions, Screen } from "#screen";
+import { type ChordInputOptions, Screen, slug } from "#screen";
 import { SESSION_ENV, type SessionState } from "#vm";
 import { VncClient } from "#vnc";
 import { waitFor, type WaitOptions } from "#wait";
@@ -143,14 +143,11 @@ export class Session {
         try {
           await body();
         } catch (error) {
-          const slug = name
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-|-$/g, "");
+          const file = slug(name);
           for (const key of [Keysym.Space, Keysym.CapsLock, Keysym.Shift]) this.vnc.key(key, false);
-          const log = join(this.artifacts, `${slug}.chords.log`);
+          const log = join(this.artifacts, `${file}.chords.log`);
           const saved = await Promise.allSettled([
-            this.screenshot(slug),
+            this.screenshot(file),
             this.guest.copyFrom(this.app.log, log).then(() => log),
           ]);
           const paths = saved.flatMap((result) =>

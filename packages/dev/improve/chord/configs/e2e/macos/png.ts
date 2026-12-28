@@ -30,17 +30,10 @@ export function encodePng(width: number, height: number, rgb: Uint8Array): Uint8
   view.setUint32(4, height);
   header[8] = 8; // bit depth
   header[9] = 2; // truecolor
-  const parts = [
+  return Buffer.concat([
     SIGNATURE,
     chunk("IHDR", header),
     chunk("IDAT", deflateSync(scanlines)),
     chunk("IEND", new Uint8Array()),
-  ];
-  const png = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
-  let offset = 0;
-  for (const part of parts) {
-    png.set(part, offset);
-    offset += part.length;
-  }
-  return png;
+  ]);
 }

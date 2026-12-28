@@ -24,7 +24,6 @@ export const E2E_DIR = join(REPO_ROOT, "target/e2e");
 const RUNNING_DIR = join(E2E_DIR, "running");
 
 export interface BootedVm {
-  name: string;
   host: string;
   vncUrl: string;
   guest: Guest;
@@ -52,7 +51,7 @@ export async function bootClone(
     const { vncUrl, exited } = await runVm(name, { logFile, detached });
     guest = await Guest.connect(await vmIp(name));
     await guest.waitUntilReady();
-    return { name, host: guest.host, vncUrl, guest, exited };
+    return { host: guest.host, vncUrl, guest, exited };
   } catch (error) {
     await guest?.close();
     await deleteVm(name);
@@ -84,7 +83,7 @@ export async function recordedVms(): Promise<VmInfo[]> {
 }
 
 /** The state of a VM started with `up`: `name`, or the only one running. */
-export async function loadRunning(name?: string): Promise<SessionState & { file: string }> {
+export async function loadRunning(name?: string): Promise<SessionState> {
   const recorded = await recordedVms();
   const names = recorded.filter((vm) => vm.running).map((vm) => vm.name);
   const chosen = name ?? (names.length === 1 ? names[0] : undefined);
@@ -102,6 +101,5 @@ export async function loadRunning(name?: string): Promise<SessionState & { file:
         : `no running VM named ${chosen}`,
     );
   }
-  const file = join(RUNNING_DIR, `${chosen}.json`);
-  return { ...(await Bun.file(file).json()), file };
+  return await Bun.file(join(RUNNING_DIR, `${chosen}.json`)).json();
 }

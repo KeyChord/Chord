@@ -24,24 +24,12 @@ export const Keysym = {
 /** A key by the name a person would call it, for command lines and scripts. */
 export function keysymNamed(name: string): number {
   const named: Record<string, number> = {
-    space: Keysym.Space,
-    backspace: Keysym.Backspace,
+    ...Object.fromEntries(Object.entries(Keysym).map(([key, value]) => [key.toLowerCase(), value])),
     delete: Keysym.Backspace,
-    tab: Keysym.Tab,
-    return: Keysym.Return,
     enter: Keysym.Return,
-    escape: Keysym.Escape,
     esc: Keysym.Escape,
-    left: Keysym.Left,
-    up: Keysym.Up,
-    right: Keysym.Right,
-    down: Keysym.Down,
-    shift: Keysym.Shift,
-    control: Keysym.Control,
     ctrl: Keysym.Control,
     caps: Keysym.CapsLock,
-    capslock: Keysym.CapsLock,
-    command: Keysym.Command,
     cmd: Keysym.Command,
   };
   const lower = name.toLowerCase();

@@ -17,7 +17,7 @@ import {
 } from "#gatekeeper";
 import { Journey } from "#journey";
 import { Keysym } from "#keysyms";
-import { center } from "#screen";
+import { center, enterChordMode } from "#screen";
 import { waitFor } from "#wait";
 
 const journey = await Journey.open();
@@ -233,11 +233,7 @@ journey.step("choosing an app makes a first chord", async () => {
 });
 
 journey.step("practice explains letting go too soon", async () => {
-  vnc.key(Keysym.CapsLock, true);
-  await Bun.sleep(40);
-  vnc.key(Keysym.Space, true);
-  await Bun.sleep(40);
-  vnc.key(Keysym.CapsLock, false);
+  await enterChordMode(vnc);
   await Bun.sleep(600);
   await screen.waitForText("list of your chords", { timeoutMs: 10_000 });
   vnc.key(Keysym.Space, false);

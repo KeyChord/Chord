@@ -45,15 +45,14 @@ export async function tart(
 
 export interface VmInfo {
   name: string;
-  source: string;
   running: boolean;
 }
 
 export async function listVms(): Promise<VmInfo[]> {
-  const vms: { Name: string; Source: string; Running: boolean }[] = JSON.parse(
+  const vms: { Name: string; Running: boolean }[] = JSON.parse(
     await tart(["list", "--source", "local", "--format", "json"]),
   );
-  return vms.map((vm) => ({ name: vm.Name, source: vm.Source, running: vm.Running }));
+  return vms.map((vm) => ({ name: vm.Name, running: vm.Running }));
 }
 
 export async function findVm(name: string): Promise<VmInfo | undefined> {
@@ -70,7 +69,6 @@ export interface RunOptions {
 }
 
 export interface RunningVm {
-  name: string;
   /** `vnc://:password@127.0.0.1:port`, for Virtualization.framework's VNC server. */
   vncUrl: string;
   /** Resolves with tart's exit status; never resolves for a detached VM. */
@@ -112,7 +110,7 @@ export async function runVm(name: string, options: RunOptions): Promise<RunningV
     },
     { timeoutMs: 120_000, intervalMs: 100 },
   );
-  return { name, vncUrl, exited: options.detached ? new Promise(() => {}) : exited };
+  return { vncUrl, exited: options.detached ? new Promise(() => {}) : exited };
 }
 
 export async function vmIp(name: string, { waitSeconds = 180 } = {}): Promise<string> {

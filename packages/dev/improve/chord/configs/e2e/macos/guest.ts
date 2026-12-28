@@ -11,7 +11,7 @@ export interface RunOptions {
   /** Reject on a nonzero exit status (default). */
   check?: boolean;
   timeoutMs?: number;
-  stdin?: string | Uint8Array;
+  stdin?: string | Uint8Array<ArrayBuffer>;
 }
 
 export interface RunResult {
@@ -49,7 +49,6 @@ export class Guest {
     return new Guest(host, user, directory);
   }
 
-  /** Home directory of the guest user. */
   get home(): string {
     return `/Users/${this.user}`;
   }
@@ -61,12 +60,7 @@ export class Guest {
   ): Promise<RunResult> {
     const child = Bun.spawn(this.ssh(script), {
       env: this.env(),
-      stdin:
-        stdin === undefined
-          ? "ignore"
-          : typeof stdin === "string"
-            ? new TextEncoder().encode(stdin)
-            : stdin,
+      stdin: stdin === undefined ? "ignore" : new Blob([stdin]),
       stdout: "pipe",
       stderr: "pipe",
       timeout: timeoutMs,
@@ -129,7 +123,7 @@ export class Guest {
     await this.scp([`${this.user}@${this.host}:${remote}`, local]);
   }
 
-  async writeFile(remote: string, contents: string | Uint8Array, { mode }: { mode?: number } = {}) {
+  async writeFile(remote: string, contents: string | Uint8Array<ArrayBuffer>, { mode }: { mode?: number } = {}) {
     const path = shellQuote(remote);
     const chmod = mode === undefined ? "" : ` && chmod ${mode.toString(8)} ${path}`;
     await this.run(`mkdir -p "$(dirname ${path})" && cat > ${path}${chmod}`, { stdin: contents });

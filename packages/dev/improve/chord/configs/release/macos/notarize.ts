@@ -102,7 +102,3 @@ export async function assessNotarization(path: string, retryMs = 15_000) {
     ].join("\n"),
   };
 }
-
-export async function isNotarized(path: string) {
-  return (await assessNotarization(path)).notarized;
-}

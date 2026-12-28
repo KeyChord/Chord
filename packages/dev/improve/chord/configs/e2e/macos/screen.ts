@@ -5,7 +5,7 @@
  * fails when the text a user is told to look for is not actually on screen.
  */
 import { mkdirSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Keysym } from "#keysyms";
 import { E2E_DIR } from "#vm";
 import type { VncClient } from "#vnc";
@@ -22,21 +22,22 @@ export interface TextBox {
   height: number;
 }
 
-async function ocrBinary(): Promise<string> {
-  const built = statSync(OCR_BINARY, { throwIfNoEntry: false });
-  if (built && built.mtimeMs >= statSync(OCR_SOURCE).mtimeMs) return OCR_BINARY;
-  mkdirSync(join(E2E_DIR, "bin"), { recursive: true });
-  const swiftc = Bun.spawn(["xcrun", "swiftc", "-O", OCR_SOURCE, "-o", OCR_BINARY], {
+/** Compiles a Swift program for the host or the guest, unless `binary` is up to date. */
+export async function compileSwift(source: string, binary: string) {
+  const built = statSync(binary, { throwIfNoEntry: false });
+  if (built && built.mtimeMs >= statSync(source).mtimeMs) return;
+  mkdirSync(dirname(binary), { recursive: true });
+  const swiftc = Bun.spawn(["xcrun", "swiftc", "-O", source, "-o", binary], {
     stdout: "inherit",
     stderr: "inherit",
   });
-  if ((await swiftc.exited) !== 0) throw new Error("cannot compile ocr.swift");
-  return OCR_BINARY;
+  if ((await swiftc.exited) !== 0) throw new Error(`cannot compile ${basename(source)}`);
 }
 
 /** The text in a PNG file, top to bottom and then left to right. */
 export async function recognizeText(png: string): Promise<TextBox[]> {
-  const child = Bun.spawn([await ocrBinary(), png], { stdout: "pipe", stderr: "pipe" });
+  await compileSwift(OCR_SOURCE, OCR_BINARY);
+  const child = Bun.spawn([OCR_BINARY, png], { stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, status] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -134,13 +135,9 @@ export class Screen {
   }
 
   /** Clicks the middle of the text once it is on screen. */
-  async clickText(
-    query: TextQuery,
-    { count, ...options }: WaitOptions & { count?: number } = {},
-  ): Promise<TextBox> {
-    const box = await this.waitForText(query, options);
-    await this.vnc.click(center(box).x, center(box).y, { count });
-    return box;
+  async clickText(query: TextQuery, options: WaitOptions = {}) {
+    const { x, y } = center(await this.waitForText(query, options));
+    await this.vnc.click(x, y);
   }
 
   /** Enters the guest user's password into a macOS authorization prompt, if one came up. */
@@ -157,11 +154,7 @@ export class Screen {
    */
   async chord(sequence: string, { complete = "release" }: ChordInputOptions = {}) {
     const { vnc } = this;
-    vnc.key(Keysym.CapsLock, true);
-    await Bun.sleep(40);
-    vnc.key(Keysym.Space, true);
-    await Bun.sleep(40);
-    vnc.key(Keysym.CapsLock, false);
+    await enterChordMode(vnc);
     await Bun.sleep(80);
     await vnc.type(sequence);
     if (complete === "caps") await vnc.press(Keysym.CapsLock);
@@ -170,11 +163,20 @@ export class Screen {
   }
 }
 
+/** Presses Caps+Space and lets go of Caps, leaving Space down. */
+export async function enterChordMode(vnc: VncClient) {
+  vnc.key(Keysym.CapsLock, true);
+  await Bun.sleep(40);
+  vnc.key(Keysym.Space, true);
+  await Bun.sleep(40);
+  vnc.key(Keysym.CapsLock, false);
+}
+
 export function center(box: TextBox): { x: number; y: number } {
   return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
 }
 
-function slug(name: string): string {
+export function slug(name: string): string {
   return name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")

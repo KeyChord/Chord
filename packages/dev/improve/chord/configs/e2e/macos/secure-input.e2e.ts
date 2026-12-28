@@ -2,9 +2,9 @@
 // then arrives through hotkeys and the chord through Chord's own key window
 // (app/keyboard/caps_hotkey.rs and key_catcher.rs).
 import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
-import { mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { Keysym } from "#keysyms";
+import { compileSwift, enterChordMode } from "#screen";
 import { Session } from "#session";
 import { E2E_DIR } from "#vm";
 import { waitFor } from "#wait";
@@ -41,12 +41,7 @@ async function waitForSecureInput() {
 
 /** Starts an app in the VM that enables Secure Input and keeps it for good. */
 async function startHolder() {
-  mkdirSync(dirname(HOLDER_BINARY), { recursive: true });
-  const compile = Bun.spawn(["xcrun", "swiftc", "-O", HOLDER_SOURCE, "-o", HOLDER_BINARY], {
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  if ((await compile.exited) !== 0) throw new Error("cannot compile secure-input-holder.swift");
+  await compileSwift(HOLDER_SOURCE, HOLDER_BINARY);
   await session.guest.run(`rm -rf ${HOLDER_APP}`);
   await session.guest.writeFile(
     `${HOLDER_APP}/Contents/Info.plist`,
@@ -150,11 +145,7 @@ for (const holder of HOLDERS) {
       await openRecorder(`${MARKERS}/typed`);
       const { vnc } = session;
       await vnc.type("a");
-      vnc.key(Keysym.CapsLock, true);
-      await Bun.sleep(40);
-      vnc.key(Keysym.Space, true);
-      await Bun.sleep(40);
-      vnc.key(Keysym.CapsLock, false);
+      await enterChordMode(vnc);
       await Bun.sleep(80);
       await vnc.type("/ez");
       // Caps runs the chord. Space stays down, so Chord's window can still have the

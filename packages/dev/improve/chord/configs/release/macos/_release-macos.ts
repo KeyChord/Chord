@@ -14,7 +14,7 @@
  */
 import { describeStrayLoadPath, strayLoadPaths } from "#load-paths";
 import { makeDmg } from "#make-dmg";
-import { isNotarized, notarize, notaryCredentials } from "#notarize";
+import { assessNotarization, notarize, notaryCredentials } from "#notarize";
 import { $ } from "bun";
 import fs from "node:fs";
 import path from "node:path";
@@ -83,7 +83,8 @@ if (credentials) {
   console.log("notarizing the disk image");
   await notarize(dmg, credentials);
   for (const artifact of [app, dmg]) {
-    if (!(await isNotarized(artifact))) throw new Error(`${artifact} isn't notarized`);
+    const { notarized, details } = await assessNotarization(artifact);
+    if (!notarized) throw new Error(`${artifact} isn't notarized:\n${details}`);
   }
 }
 

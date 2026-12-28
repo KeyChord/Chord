@@ -110,13 +110,26 @@ function stamp(): string {
   return new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "").replace("T", "-");
 }
 
-async function run(
-  argv: string[],
-  options: { cwd?: string; env?: Record<string, string | undefined> } = {},
-) {
+async function run(argv: string[], options: { cwd?: string } = {}) {
   const child = Bun.spawn(argv, { ...options, stdio: ["inherit", "inherit", "inherit"] });
   const status = await child.exited;
   if (status !== 0) throw new Error(`${argv.join(" ")} exited with ${status}`);
+}
+
+function deleteOnInterrupt(name: string) {
+  process.once("SIGINT", () => {
+    console.log(`\ninterrupted; deleting ${name}`);
+    void deleteVm(name).finally(() => process.exit(130));
+  });
+}
+
+/** Runs test files with `bun test` and returns its exit status. */
+async function bunTest(files: string[], timeoutMs: number, env: Record<string, string>) {
+  return await Bun.spawn(["bun", "test", "--timeout", String(timeoutMs), ...files], {
+    cwd: REPO_ROOT,
+    env: { ...process.env, ...env },
+    stdio: ["inherit", "inherit", "inherit"],
+  }).exited;
 }
 
 /** The DMG to test: given, downloaded from a release, or the newest local build. */
@@ -142,25 +155,21 @@ async function resolveDmg(): Promise<string> {
     return join(dir, asset);
   }
   if (values.build) {
-    // E2E needs the release app and DMG, without the separately signed updater archive.
-    // Selecting dmg,app alone still creates that archive when createUpdaterArtifacts is
-    // enabled in tauri.conf.json. CI=true keeps the DMG step from scripting Finder.
+    // E2E needs the release app without the separately signed updater archive. Selecting app
+    // alone still creates that archive when createUpdaterArtifacts is enabled in tauri.conf.json.
     await run(
       [
         process.execPath,
         join(APP_DIR, "_tauri.ts"),
         "build",
         "--bundles",
-        "dmg,app",
+        "app",
         "--config",
         JSON.stringify({ bundle: { createUpdaterArtifacts: false } }),
       ],
-      {
-        cwd: APP_DIR,
-        env: { ...process.env, CI: "true" },
-      },
+      { cwd: APP_DIR },
     );
-    // The same disk image a release ships, not the one Tauri made along the way.
+    // The same disk image a release ships.
     const dmg = join(E2E_DIR, "build/Chord-aarch64.dmg");
     await $`mkdir -p ${join(E2E_DIR, "build")}`;
     await makeDmg(
@@ -227,12 +236,7 @@ async function test() {
   const artifacts = join(E2E_DIR, "runs", id);
   // A VM started by `up` is reused; otherwise each run gets a fresh clone.
   const ephemeral = values.vm ? undefined : `chord-e2e-${id}`;
-  if (ephemeral) {
-    process.once("SIGINT", () => {
-      console.log(`\ninterrupted; deleting ${ephemeral}`);
-      void deleteVm(ephemeral).finally(() => process.exit(130));
-    });
-  }
+  if (ephemeral) deleteOnInterrupt(ephemeral);
   let guest: Guest | undefined;
   let state: SessionState | undefined;
   let status = 1;
@@ -262,12 +266,7 @@ async function test() {
 
     const sessionFile = join(artifacts, "session.json");
     await Bun.write(sessionFile, JSON.stringify(state, null, 2));
-    const child = Bun.spawn(["bun", "test", "--timeout", "180000", ...testFiles()], {
-      cwd: REPO_ROOT,
-      env: { ...process.env, [SESSION_ENV]: sessionFile },
-      stdio: ["inherit", "inherit", "inherit"],
-    });
-    status = await child.exited;
+    status = await bunTest(testFiles(), 180_000, { [SESSION_ENV]: sessionFile });
     if (state.app) await guest.copyFrom(state.app.log, join(artifacts, "chords.log")).catch(() => {});
   } finally {
     await guest?.close();
@@ -371,10 +370,7 @@ async function journey() {
   const id = stamp();
   const name = `chord-journey-${id}`;
   const artifacts = join(E2E_DIR, "runs", id);
-  process.once("SIGINT", () => {
-    console.log(`\ninterrupted; deleting ${name}`);
-    void deleteVm(name).finally(() => process.exit(130));
-  });
+  deleteOnInterrupt(name);
   let status = 1;
   try {
     const vm = await bootFresh(name, join(artifacts, "tart.log"));
@@ -401,15 +397,9 @@ async function journey() {
     const file = join(artifacts, "journey.json");
     await Bun.write(file, JSON.stringify(state, null, 2));
     console.log(`watch with: open '${vm.vncUrl}'`);
-    const child = Bun.spawn(
-      ["bun", "test", "--timeout", "240000", join(TESTS_DIR, "first-run.journey.ts")],
-      {
-        cwd: REPO_ROOT,
-        env: { ...process.env, [JOURNEY_ENV]: file },
-        stdio: ["inherit", "inherit", "inherit"],
-      },
-    );
-    status = await child.exited;
+    status = await bunTest([join(TESTS_DIR, "first-run.journey.ts")], 240_000, {
+      [JOURNEY_ENV]: file,
+    });
     server?.stop();
   } finally {
     if (values.keep) {

@@ -99,7 +99,6 @@ export async function waitForLog(
   app: ChordApp,
   until: RegExp[],
   start: () => Promise<unknown>,
-  { timeoutMs = 90_000 } = {},
 ): Promise<string> {
   const offset = await logSize(guest, app);
   const output = guest.waitForOutput(
@@ -107,7 +106,7 @@ export async function waitForLog(
     {
       until,
       failOn: [/Accessibility is not granted/],
-      timeoutMs,
+      timeoutMs: 90_000,
     },
   );
   try {
@@ -133,12 +132,12 @@ export async function launch(guest: Guest, app: ChordApp) {
  * Quits through the app's own `0q` chord, so it cleans up as it does for a user, and
  * kills it if that does not work; the Caps guardian then restores the Caps key.
  */
-export async function quit(guest: Guest, app: ChordApp, { timeoutMs = 15_000 } = {}) {
+export async function quit(guest: Guest, app: ChordApp) {
   const pid = await appPid(guest, app);
   if (pid === undefined) return;
   await guest.run(`${shellQuote(app.executable)} chord 0q`, { check: false });
   try {
-    await waitForExit(guest, pid, { timeoutMs });
+    await waitForExit(guest, pid, { timeoutMs: 15_000 });
   } catch {
     await guest.run(`kill -KILL ${pid}`, { check: false });
     await waitForExit(guest, pid);
