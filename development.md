@@ -855,7 +855,8 @@ In `KeyChord/chords`, `trunk` is development: the Sync workflow mirrors each pac
 
 When the defaults gain a package, an existing install gets it once, on its first launch after the
 update; `builtin-packages.json` in the app data folder records which built-in packages it has had,
-so one the user removed stays removed. When you change the set, keep the one it replaces in the
+so one the user removed stays removed. A package counts once it's installed, so the next launch
+tries one that failed again. When you change the set, keep the one it replaces in the
 file's `[[previous]]` list. A package the defaults drop is removed while it's still at a revision
 listed there, and the list tells Chord which set an install from before `builtin-packages.json`
 was set up with. Keep a package's pin when its contents haven't changed. The mirror sync keeps an unchanged package's mirror commit for the same
