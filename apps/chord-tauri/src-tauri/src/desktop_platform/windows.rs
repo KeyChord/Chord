@@ -345,10 +345,6 @@ fn process_executable(pid: u32) -> Option<String> {
     executable_name(process_path(pid)?)
 }
 
-fn foreground() -> HWND {
-    unsafe { GetForegroundWindow() }
-}
-
 fn window_class(window: HWND) -> Option<String> {
     let mut name = [0u16; 256];
     let length = unsafe { GetClassNameW(window, name.as_mut_ptr(), name.len() as i32) };
@@ -356,7 +352,7 @@ fn window_class(window: HWND) -> Option<String> {
 }
 
 pub fn foreground_app() -> Option<DesktopProcess> {
-    let window = foreground();
+    let window = unsafe { GetForegroundWindow() };
     let mut pid = 0;
     unsafe {
         GetWindowThreadProcessId(window, &mut pid);
@@ -370,7 +366,7 @@ pub fn foreground_app() -> Option<DesktopProcess> {
 }
 
 pub fn focused_window() -> Option<u32> {
-    let window = foreground();
+    let window = unsafe { GetForegroundWindow() };
     (!window.is_null()).then_some(window as usize as u32)
 }
 
@@ -558,8 +554,4 @@ pub fn launch_command(id: &str) -> Result<String> {
         "The application path contains an unsupported character"
     );
     Ok(format!(r#"start "" "{path}""#))
-}
-
-pub fn relaunch_app(_app_id: &str) -> Result<()> {
-    anyhow::bail!("This action needs a desktop-specific relaunch command")
 }
