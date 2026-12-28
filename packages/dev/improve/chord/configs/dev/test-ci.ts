@@ -13,7 +13,7 @@ import { parseArgs } from "node:util";
 
 export type Suite = {
   /** The label of a standard GitHub runner, as in the workflow's job of the same name. */
-  runner: "ubuntu-latest" | "macos-15";
+  runner: "ubuntu-latest" | "macos-15" | "xcode-27";
   minutes: number;
   description: string;
   /** Whether it can only run as a whole. */
@@ -168,6 +168,11 @@ export function findSecrets(diff: string): Finding[] {
   return findings;
 }
 
+/** Not every macOS label says so, and GitHub bills Leon for all of them in a private repository. */
+export const isMac = (suite: Suite) => suite.runner !== "ubuntu-latest";
+
+const runnerName = (suite: Suite) => `${suite.runner} (${isMac(suite) ? "macOS" : "Linux"})`;
+
 /** Ties an approval to the code and tests that were shown: with others, the digest differs. */
 export function approvalId(nonce: string, snapshot: Snapshot, selection: Selection): string {
   const content = JSON.stringify([nonce, snapshot.base, snapshot.tree, selection]);
@@ -255,11 +260,11 @@ function describePlan(
   return [
     `Tests: ${tests.length > 0 ? tests.join(", ") : "all"}, in`,
     ...suites.map((name) => {
-      const { runner, minutes, description } = config.suites[name]!;
-      return `  ${name}: ${description} (${runner}, about ${minutes} min)`;
+      const suite = config.suites[name]!;
+      return `  ${name}: ${suite.description}, on ${runnerName(suite)}, about ${suite.minutes} min`;
     }),
     `Time: about ${Math.max(...used.map((suite) => suite.minutes))} min, plus waiting for a runner`,
-    `Runners: GitHub's standard ${[...new Set(used.map((suite) => suite.runner))].join(" and ")}`,
+    `Runners: GitHub's standard ${[...new Set(used.map(runnerName))].join(" and ")}`,
     `Sent to: a temporary branch of github.com/${config.repository}, deleted after the run`,
     isPublic
       ? "PUBLIC: anyone can see the code that is sent and the logs, and may keep them after the deletion"
@@ -290,7 +295,7 @@ Without tests or --suite, it runs all suites.
 
 Suites:
 ${Object.entries(config.suites)
-  .map(([name, suite]) => `  ${name.padEnd(14)} ${suite.description} (${suite.runner})`)
+  .map(([name, suite]) => `  ${name.padEnd(14)} ${suite.description}, on ${runnerName(suite)}`)
   .join("\n")}
 
 Options:
@@ -495,10 +500,7 @@ async function main(config: TestCiConfig, args: string[]): Promise<number> {
   const visibility: string = JSON.parse(
     await run(["gh", "repo", "view", config.repository, "--json", "visibility"]),
   ).visibility;
-  const usesMac = selection.suites.some((suite) =>
-    config.suites[suite]!.runner.startsWith("macos"),
-  );
-  if (usesMac && visibility !== "PUBLIC") {
+  if (selection.suites.some((suite) => isMac(config.suites[suite]!)) && visibility !== "PUBLIC") {
     throw new Error(
       `${config.repository} is not public, so GitHub would bill Leon for a macOS runner`,
     );

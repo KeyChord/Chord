@@ -6,6 +6,7 @@ import {
   approvalId,
   extractFailures,
   findSecrets,
+  isMac,
   passed,
   selectTests,
   takeSnapshot,
@@ -138,6 +139,12 @@ test("runs all suites, named ones, or the one that the tests belong to", () => {
   expect(() => selectTests(config, ["patches"], ["a"])).toThrow(/as a whole/);
   expect(() => selectTests(config, ["nope"], [])).toThrow(/no suite/);
   expect(() => selectTests(config, ["rust"], ["--ignored"])).toThrow(/cannot be/);
+});
+
+test("knows every macOS runner, also one whose label does not say so", () => {
+  const on = (runner: "ubuntu-latest" | "macos-15" | "xcode-27") =>
+    isMac({ runner, minutes: 1, description: "" });
+  expect([on("ubuntu-latest"), on("macos-15"), on("xcode-27")]).toEqual([false, true, true]);
 });
 
 test("a run passes only if every chosen suite ran", () => {
