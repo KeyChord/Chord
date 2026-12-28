@@ -103,6 +103,7 @@ fn compile_core_contents(contents: &str) -> Result<ChordPackage> {
         global_chords,
         chords_files: vec![path.clone()],
         compiled_chords_files: HashMap::from([(path, file)]),
+        loading: false,
     };
     meta_configuration(&package)?;
     Ok(package)

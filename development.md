@@ -583,6 +583,14 @@ workers and restores handler factories in registration order without configurati
 reload. Handler IDs remain valid; failed actions are not replayed. Repeated failures
 use exponential backoff from 250 ms to 30 seconds, resetting after a healthy minute. See the
 [isolation regression](apps/chord-tauri/src-tauri/tests/package-isolation/README.md).
+
+The first load after launch publishes the packages before their handlers have registered, so
+shortcuts and shell commands don't wait for the workers. A package that is still registering
+(`ChordPackage::loading`) already takes its place in matching, so no lower-ranked chord runs in
+its stead: a chord that needs its JavaScript says that it is still loading. When a package holds
+the others up, those that have finished are published without it. Later reloads keep the old
+packages in use until all the new ones are ready.
+
 The CLI uses the same embedded runtime:
 
 ```sh

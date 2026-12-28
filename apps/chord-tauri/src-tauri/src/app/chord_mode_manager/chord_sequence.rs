@@ -23,6 +23,29 @@ use tokio::sync::watch;
 const HALTABLE_REPEATS: u32 = 100;
 
 const HANDLER_NOT_LOADED: &str = "This chord's handler didn't load. The log says why.";
+const STILL_LOADING: &str = "This chord is still loading. Try again in a moment.";
+
+/// Whether running these matches now could differ from running them once every package has
+/// registered its handlers: the chord that would run needs one, or a callback for typing does.
+fn waits_for_handlers(contexts: &[(Arc<ChordPackage>, ChordReference)]) -> bool {
+    let has_input = |reference: &ChordReference| {
+        let mut actions = reference.chord.actions.iter();
+        actions.any(|action| action.trigger() == ChordEventTrigger::Input)
+    };
+    let runs = contexts
+        .iter()
+        .position(|(_, reference)| has_input(reference));
+    contexts
+        .iter()
+        .enumerate()
+        .filter(|(_, (package, _))| package.loading)
+        .any(|(index, (_, reference))| {
+            reference.chord.actions.iter().any(|action| {
+                matches!(action, ChordAction::Emit(_))
+                    && (Some(index) == runs || action.trigger() != ChordEventTrigger::Input)
+            })
+        })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct ChordIdentity {
@@ -388,6 +411,12 @@ impl ChordSequence {
                 false
             }
         });
+        if waits_for_handlers(contexts) {
+            if triggers.contains(&ChordEventTrigger::Input) {
+                dispatch.error = Some(STILL_LOADING.into());
+            }
+            return Ok(dispatch);
+        }
         // All initializers precede the keyboard/input callbacks for this buffer snapshot.
         for (package, reference) in contexts {
             let identity = ChordIdentity::new(reference, event);
@@ -626,6 +655,10 @@ impl ChordTaskQueue {
 }
 
 #[cfg(test)]
+#[path = "loading_chords_tests.rs"]
+mod loading_chords_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::models::{
@@ -652,6 +685,7 @@ mod tests {
             chords_files: vec![],
             compiled_chords_files: HashMap::from([(path, file)]),
             global_chords: vec![],
+            loading: false,
         }
     }
 

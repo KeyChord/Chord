@@ -23,7 +23,8 @@ use parking_lot::{Mutex, RwLock};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
 use tauri::AppHandle;
 
 #[injectable]
@@ -52,6 +53,11 @@ pub struct ChordPackageManager {
     #[inject(Mutex::new(None))]
     last_reload_error: Mutex<Option<String>>,
 
+    /// Whether a load has finished. Until then only the core package's bindings are in use, so
+    /// packages are published before their handlers have registered (see `register_handlers`).
+    #[inject(AtomicBool::new(false))]
+    loaded: AtomicBool,
+
     #[inject(Mutex::new(HashMap::new()))]
     loaded_placeholder_settings: Mutex<HashMap<String, PackagePlaceholderSettings>>,
 
@@ -69,6 +75,85 @@ struct PackagePlaceholderSettings {
     default_global_prefix: char,
     assigned: FilePlaceholderAssignments,
 }
+
+/// A package read and parsed, ready to compile with or without its handlers.
+struct ParsedPackage {
+    name: String,
+    version: Option<String>,
+    display_name: Option<String>,
+    js_package: Option<ChordJsPackage>,
+    chords_files: Vec<FilePathslug>,
+    parsed_chords_files: HashMap<PathBuf, ParsedChordsFile>,
+    errors: Vec<String>,
+}
+
+/// What compiling a chords file does about its JS handlers.
+#[derive(Clone, Copy)]
+enum Handlers {
+    /// Leaves them out, for a package that is `loading`.
+    Pending,
+    /// Registers them with the package's worker.
+    Register,
+    /// Stands in for a worker, given the package and the event.
+    #[cfg(test)]
+    Fake(fn(&str, &str) -> FakeRegistration),
+}
+
+#[cfg(test)]
+type FakeRegistration = std::pin::Pin<Box<dyn Future<Output = Result<String>> + Send>>;
+
+/// How long no package may finish before those that have are published without the rest.
+/// Doubles each time, so a slow Mac doesn't publish once per package.
+const STALLED_AFTER: Duration = Duration::from_millis(500);
+
+type LoadedPackages = OrderMap<String, Arc<ChordPackage>>;
+type PackageErrors = HashMap<String, Vec<String>>;
+
+/// Registers the handlers of the packages that `packages` holds without them, a few packages
+/// at a time. `publish` gets all of them at once, for the chords that need no JS, and again when
+/// a package holds the others up. The caller publishes the result.
+async fn register_handlers(
+    packages: &mut LoadedPackages,
+    errors: &mut PackageErrors,
+    parsed: Vec<ParsedPackage>,
+    slots: Arc<tokio::sync::Semaphore>,
+    handlers: Handlers,
+    mut stalled_after: Duration,
+    publish: impl Fn(&LoadedPackages, &PackageErrors),
+) -> Result<()> {
+    publish(packages, errors);
+    let mut registering = tokio::task::JoinSet::new();
+    for parsed in parsed {
+        let slots = slots.clone();
+        registering.spawn(async move {
+            let _slot = slots.acquire_owned().await;
+            ChordPackageManager::compile_package(&parsed, handlers).await
+        });
+    }
+    let mut unpublished = false;
+    loop {
+        match tokio::time::timeout(stalled_after, registering.join_next()).await {
+            Ok(None) => return Ok(()),
+            Ok(Some(registered)) => {
+                let (package, package_errors) = registered?;
+                errors.insert(package.name.clone(), package_errors);
+                // Takes the place of the one without handlers, which keeps the order.
+                packages.insert(package.name.clone(), Arc::new(package));
+                unpublished = true;
+            }
+            Err(_) if unpublished => {
+                publish(packages, errors);
+                unpublished = false;
+                stalled_after *= 2;
+            }
+            Err(_) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "loading_tests.rs"]
+pub(crate) mod loading_tests;
 
 struct ChordInputEventContext {
     chord_package: ChordPackage,
@@ -595,9 +680,7 @@ impl ChordPackageManager {
         let (hints, halt_template) =
             super::chord_package_registry::core::meta_configuration(&package)?;
         let package = Arc::new(package);
-        self.packages
-            .write()
-            .insert(package.name.clone(), package.clone());
+        *self.packages.write() = OrderMap::from([(package.name.clone(), package.clone())]);
         self.update_executable_app_ids();
         self.observable.set_state(|_| ChordPackageManagerState {
             packages: vec![package],
@@ -719,6 +802,18 @@ impl ChordPackageManager {
         let result = self.load_and_publish().await;
         if result.is_err() {
             crate::bun_js::package_worker::discard_loading();
+            if !self.loaded.load(Ordering::SeqCst) {
+                // The first load may have published packages whose workers are gone now.
+                if let Err(error) = self
+                    .handle
+                    .app_state()
+                    .chord_mode_manager()
+                    .stop_loops()
+                    .and_then(|()| self.init_core_package())
+                {
+                    log::error!("Failed to go back to the core package: {error:#}");
+                }
+            }
         }
         result
     }
@@ -767,6 +862,8 @@ impl ChordPackageManager {
             .filter_map(|name| raw_chord_packages.remove_entry(name))
             .collect::<Vec<_>>();
 
+        let first_load = !self.loaded.load(Ordering::SeqCst);
+        let mut unregistered = Vec::new();
         let mut chord_packages = OrderMap::new();
         let mut package_errors = HashMap::new();
         let mut next_placeholder_settings = HashMap::new();
@@ -834,10 +931,15 @@ impl ChordPackageManager {
             let slots = slots.clone();
             loading.spawn(async move {
                 let _slot = slots.acquire_owned().await;
+                let handlers = if first_load {
+                    Handlers::Pending
+                } else {
+                    Handlers::Register
+                };
                 let loaded = handle
                     .app_state()
                     .chord_package_manager()
-                    .load_package(raw_chord_package, &placeholder_settings)
+                    .load_package(raw_chord_package, &placeholder_settings, handlers)
                     .await;
                 (package_name, placeholder_settings, loaded)
             });
@@ -845,7 +947,10 @@ impl ChordPackageManager {
         while let Some(loaded) = loading.join_next().await {
             let (package_name, placeholder_settings, loaded) = loaded?;
             match loaded {
-                Ok((package, errors)) => {
+                Ok((package, errors, parsed)) => {
+                    if package.loading {
+                        unregistered.push(parsed);
+                    }
                     next_placeholder_settings.insert(package_name.clone(), placeholder_settings);
                     package_errors.insert(package_name, errors);
                     chord_packages.insert(package.name.clone(), Arc::new(package));
@@ -862,6 +967,39 @@ impl ChordPackageManager {
         let mut loaded = std::mem::take(&mut chord_packages);
         chord_packages.extend(ranked.iter().filter_map(|name| loaded.remove_entry(name)));
 
+        if !unregistered.is_empty() {
+            let publish = |packages: &LoadedPackages, errors: &PackageErrors| {
+                if !packages.contains_key(CORE_CHORD_PACKAGE) {
+                    return;
+                }
+                *self.packages.write() = packages.clone();
+                self.update_executable_app_ids();
+                let mut errors = errors.clone();
+                errors.retain(|_, errors| !errors.is_empty());
+                let published = self.observable.set_state(|_| ChordPackageManagerState {
+                    packages: packages.values().cloned().collect(),
+                    errors,
+                    personal_packages: personal_packages.clone(),
+                    third_party_packages: third_party_packages.clone(),
+                    package_repos: package_repos.clone(),
+                    builtin_packages: builtin_packages().into_iter().collect(),
+                });
+                if let Err(error) = published {
+                    log::warn!("Failed to show the packages that are loading: {error:#}");
+                }
+            };
+            register_handlers(
+                &mut chord_packages,
+                &mut package_errors,
+                unregistered,
+                slots,
+                Handlers::Register,
+                STALLED_AFTER,
+                publish,
+            )
+            .await?;
+        }
+
         let core = chord_packages
             .get(CORE_CHORD_PACKAGE)
             .context("Chord's core package must remain loaded")?;
@@ -870,9 +1008,13 @@ impl ChordPackageManager {
         let next_handler_ids = handler_ids(&chord_packages);
         let observable_packages = chord_packages.values().cloned().collect();
 
-        // Loops hold on to the handlers of the packages they started with.
-        self.handle.app_state().chord_mode_manager().stop_loops()?;
+        // Loops hold on to the handlers of the packages they started with. Those started during
+        // the first load use the workers that stay.
+        if !first_load {
+            self.handle.app_state().chord_mode_manager().stop_loops()?;
+        }
         *self.packages.write() = chord_packages;
+        self.loaded.store(true, Ordering::SeqCst);
         *self.package_roots.write() = next_roots;
         *self.loaded_placeholder_settings.lock() = next_placeholder_settings;
         self.update_executable_app_ids();
@@ -1002,25 +1144,37 @@ impl ChordPackageManager {
 
     async fn load_package(
         &self,
-        raw_chord_package: RawChordPackage,
+        mut raw_chord_package: RawChordPackage,
         placeholder_settings: &PackagePlaceholderSettings,
-    ) -> Result<(ChordPackage, Vec<String>)> {
+        handlers: Handlers,
+    ) -> Result<(ChordPackage, Vec<String>, ParsedPackage)> {
         let name = raw_chord_package.package_name();
-        let mut version = raw_chord_package.package_version();
-        if version.is_none() && name == CORE_CHORD_PACKAGE {
-            version = core::bundled_version();
-        }
-        let display_name = raw_chord_package.package_display_name();
         log::debug!("loading package {}", name);
         let root = raw_chord_package.root.clone();
         anyhow::ensure!(
             self.registry.local.package_store()?.contains(&root),
             "Package {name} must load from ~/.chord/packages"
         );
+        let js_files = std::mem::take(&mut raw_chord_package.js_files_contents);
+        let js_package = self.load_js_package(&name, root, js_files).await?;
+        let parsed = Self::parse_package(raw_chord_package, js_package, placeholder_settings);
+        let (package, errors) = Self::compile_package(&parsed, handlers).await;
+        Ok((package, errors, parsed))
+    }
+
+    fn parse_package(
+        raw_chord_package: RawChordPackage,
+        js_package: Option<ChordJsPackage>,
+        placeholder_settings: &PackagePlaceholderSettings,
+    ) -> ParsedPackage {
+        let name = raw_chord_package.package_name();
+        let mut version = raw_chord_package.package_version();
+        if version.is_none() && name == CORE_CHORD_PACKAGE {
+            version = core::bundled_version();
+        }
+        let display_name = raw_chord_package.package_display_name();
 
         let mut chords_files = Vec::new();
-        let mut compiled_chords_files = HashMap::new();
-        let mut global_chords = Vec::new();
         let mut parsed_chords_files = HashMap::new();
         let mut errors = Vec::new();
         let no_assigned_placeholders = HashMap::new();
@@ -1066,18 +1220,41 @@ impl ChordPackageManager {
             }
         }
 
-        let js_package = self
-            .load_js_package(&name, root, raw_chord_package.js_files_contents)
-            .await?;
+        chords_files.sort();
+
+        ParsedPackage {
+            name,
+            version,
+            display_name,
+            js_package,
+            chords_files,
+            parsed_chords_files,
+            errors,
+        }
+    }
+
+    async fn compile_package(
+        parsed: &ParsedPackage,
+        handlers: Handlers,
+    ) -> (ChordPackage, Vec<String>) {
+        let ParsedPackage {
+            name,
+            js_package,
+            parsed_chords_files,
+            ..
+        } = parsed;
+        let mut errors = parsed.errors.clone();
+        let mut compiled_chords_files = HashMap::new();
+        let mut global_chords = Vec::new();
 
         // Compile sequentially inside this package's bounded worker queue.
-        for (pathslug, parsed_chord_file) in &parsed_chords_files {
+        for (pathslug, parsed_chord_file) in parsed_chords_files {
             if is_bundled_chords_file(pathslug) {
                 continue;
             }
             if !cfg!(target_os = "macos")
                 && !crate::models::is_platform_chords_file(pathslug)
-                && !is_core_chords_file(&name, pathslug)
+                && !is_core_chords_file(name, pathslug)
             {
                 continue;
             }
@@ -1085,9 +1262,10 @@ impl ChordPackageManager {
             let compile_result = Self::compile_chords_file(
                 parsed_chord_file,
                 pathslug.clone(),
-                &js_package,
-                &parsed_chords_files,
+                js_package,
+                parsed_chords_files,
                 &None,
+                handlers,
                 &mut handler_errors,
             )
             .await;
@@ -1097,13 +1275,13 @@ impl ChordPackageManager {
                 Ok(chords_file) => {
                     log::debug!(
                         "compiled chords file {:#?} with {} chords",
-                        Path::new(&name).join(pathslug),
+                        Path::new(name).join(pathslug),
                         chords_file.chords.len()
                     );
 
                     for chord in &chords_file.chords {
                         if crate::models::is_global_trigger(&chord.raw_trigger)
-                            || is_core_chords_file(&name, pathslug)
+                            || is_core_chords_file(name, pathslug)
                         {
                             global_chords.push(ChordReference {
                                 package_name: name.clone(),
@@ -1127,18 +1305,21 @@ impl ChordPackageManager {
             }
         }
 
-        chords_files.sort();
         let chord_package = ChordPackage {
-            name,
-            version,
-            display_name,
-            js_package,
+            name: name.clone(),
+            version: parsed.version.clone(),
+            display_name: parsed.display_name.clone(),
+            js_package: js_package.clone(),
             compiled_chords_files,
-            chords_files,
+            chords_files: parsed.chords_files.clone(),
             global_chords,
+            loading: matches!(handlers, Handlers::Pending)
+                && parsed_chords_files
+                    .values()
+                    .any(|file| !file.handlers.is_empty()),
         };
 
-        Ok((chord_package, errors))
+        (chord_package, errors)
     }
 
     async fn load_js_package(
@@ -1166,6 +1347,7 @@ impl ChordPackageManager {
         js_package: &Option<ChordJsPackage>,
         parsed_chords_files: &HashMap<PathBuf, ParsedChordsFile>,
         r#override: &Option<ChordsFileImportOverride>,
+        handlers_mode: Handlers,
         handler_errors: &mut Vec<String>,
     ) -> Result<CompiledChordsFile> {
         validate_chords_imports(&pathslug, parsed_chords_files)?;
@@ -1175,6 +1357,7 @@ impl ChordPackageManager {
             js_package,
             parsed_chords_files,
             r#override,
+            handlers_mode,
             handler_errors,
         )
         .await
@@ -1186,6 +1369,7 @@ impl ChordPackageManager {
         js_package: &Option<ChordJsPackage>,
         parsed_chords_files: &HashMap<PathBuf, ParsedChordsFile>,
         r#override: &Option<ChordsFileImportOverride>,
+        handlers_mode: Handlers,
         handler_errors: &mut Vec<String>,
     ) -> Result<CompiledChordsFile> {
         log::debug!("compiling chords file {}", chords_file.name);
@@ -1214,17 +1398,24 @@ impl ChordPackageManager {
             let Some(module_path) = js_package.resolve_file_path(&pathslug, &file)? else {
                 anyhow::bail!("file {} not found in js package {}", file, js_package.name);
             };
-            let registered = crate::bun_js::package_worker::register(
-                &js_package.name,
-                crate::bun_js::protocol::Request::Register {
-                    module: module_path.to_string_lossy().into_owned(),
-                    raw,
-                    pathslug: pathslug_string,
-                    app_id: chords_folder_app_id(&pathslug),
-                    args: build_args,
-                },
-            )
-            .await;
+            let registered = match handlers_mode {
+                Handlers::Pending => continue,
+                Handlers::Register => {
+                    crate::bun_js::package_worker::register(
+                        &js_package.name,
+                        crate::bun_js::protocol::Request::Register {
+                            module: module_path.to_string_lossy().into_owned(),
+                            raw,
+                            pathslug: pathslug_string,
+                            app_id: chords_folder_app_id(&pathslug),
+                            args: build_args,
+                        },
+                    )
+                    .await
+                }
+                #[cfg(test)]
+                Handlers::Fake(register) => register(&js_package.name, event).await,
+            };
             match registered {
                 Ok(handler_id) => handlers.push(CompiledChordsFileHandler {
                     event: event.clone(),
@@ -1263,6 +1454,7 @@ impl ChordPackageManager {
                 js_package,
                 parsed_chords_files,
                 &import.r#override,
+                handlers_mode,
                 handler_errors,
             ))
             .await?;
@@ -1488,6 +1680,7 @@ mod executable_app_ids_tests {
             chords_files: vec![],
             compiled_chords_files,
             global_chords: vec![],
+            loading: false,
         })
     }
 
@@ -1741,6 +1934,7 @@ mod file_picker_tests {
             chords_files: vec![],
             compiled_chords_files: HashMap::from([(path, file)]),
             global_chords: vec![],
+            loading: false,
         })
     }
 
@@ -1856,6 +2050,7 @@ mod file_picker_tests {
                     chord,
                 })
                 .collect(),
+            loading: false,
         })
     }
 
@@ -1975,6 +2170,7 @@ mod worker_scope_tests {
                     chord,
                 })
                 .collect(),
+            loading: false,
         };
         let packages = OrderMap::from([("fixture".to_string(), Arc::new(package))]);
         let ids = |apps: &[&str]| {
@@ -2030,6 +2226,7 @@ mod worker_scope_tests {
                 chords_file("chords/@keychord/chords-menu/macos.toml"),
             ]),
             global_chords: vec![],
+            loading: false,
         };
         assert!(
             !package
