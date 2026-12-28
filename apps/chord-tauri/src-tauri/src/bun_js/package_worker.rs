@@ -500,7 +500,7 @@ impl PackageWorker {
 /// Starts a new load of the package. Its worker starts when it registers a handler, and the
 /// one in use runs until `retain_handlers` replaces it.
 pub async fn reset_package(handle: AppHandle, name: String, root: PathBuf) -> Result<()> {
-    super::lifecycle::init_app_lifecycle(handle.clone());
+    crate::app::desktop_app::init_app_lifecycle(handle.clone());
     let cwd = handle
         .path()
         .app_data_dir()

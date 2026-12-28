@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod host;
-pub mod lifecycle;
 pub(crate) mod package_worker;
 pub(crate) mod protocol;
 

@@ -146,8 +146,8 @@ impl DesktopAppManager {
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub fn relaunch_app(&self, app_id: &str) -> Result<()> {
-        crate::desktop_platform::relaunch_app(app_id)
+    pub fn relaunch_app(&self, _app_id: &str) -> Result<()> {
+        anyhow::bail!("This action needs a desktop-specific relaunch command")
     }
 
     pub fn set_app_needs_relaunch(&self, bundle_id: &str, needs_relaunch: bool) -> Result<()> {
@@ -199,6 +199,7 @@ pub fn init_app_lifecycle(handle: AppHandle) {
 #[cfg(not(target_os = "macos"))]
 fn portable_lifecycle(handle: AppHandle) {
     use crate::app::desktop_app::AppIdentity;
+    use crate::bun_js::package_worker::dispatch_lifecycle;
     use std::collections::HashMap;
     use std::sync::OnceLock;
 
@@ -224,19 +225,25 @@ fn portable_lifecycle(handle: AppHandle) {
                 }
                 for (pid, app_id) in &previous {
                     if !current.contains_key(pid) {
-                        dispatch_app_terminate(ObservedApp {
-                            pid: *pid as i32,
-                            bundle_id: app_id.clone(),
-                        });
+                        dispatch_lifecycle(
+                            &ObservedApp {
+                                pid: *pid as i32,
+                                bundle_id: app_id.clone(),
+                            },
+                            false,
+                        );
                     }
                 }
                 if initialized {
                     for (pid, app_id) in &current {
                         if !previous.contains_key(pid) {
-                            dispatch_app_launch(ObservedApp {
-                                pid: *pid as i32,
-                                bundle_id: app_id.clone(),
-                            });
+                            dispatch_lifecycle(
+                                &ObservedApp {
+                                    pid: *pid as i32,
+                                    bundle_id: app_id.clone(),
+                                },
+                                true,
+                            );
                         }
                     }
                 }
@@ -250,18 +257,11 @@ fn portable_lifecycle(handle: AppHandle) {
     }
 }
 
-pub fn dispatch_app_launch(app: ObservedApp) {
-    crate::bun_js::lifecycle::dispatch_app_launch(app);
-}
-
-pub fn dispatch_app_terminate(app: ObservedApp) {
-    crate::bun_js::lifecycle::dispatch_app_terminate(app);
-}
-
 #[cfg(target_os = "macos")]
 mod macos {
-    use super::{ObservedApp, dispatch_app_launch, dispatch_app_terminate};
+    use super::ObservedApp;
     use crate::app::desktop_app::AppIdentity;
+    use crate::bun_js::package_worker::dispatch_lifecycle;
     use block2::RcBlock;
     use core::ptr::NonNull;
     use objc2::MainThreadMarker;
@@ -291,12 +291,12 @@ mod macos {
         let launch_handle = handle.clone();
         let launch_block = Box::leak(Box::new(RcBlock::new(move |notification| {
             if let Some(app) = observed_app_from_notification(&launch_handle, notification) {
-                dispatch_app_launch(app);
+                dispatch_lifecycle(&app, true);
             }
         })));
         let terminate_block = Box::leak(Box::new(RcBlock::new(move |notification| {
             if let Some(app) = observed_app_from_notification(&handle, notification) {
-                dispatch_app_terminate(app);
+                dispatch_lifecycle(&app, false);
             }
         })));
 
@@ -327,18 +327,10 @@ mod macos {
     ) -> Option<ObservedApp> {
         let notification = unsafe { notification.as_ref() };
 
-        let Some(user_info) = notification.userInfo() else {
-            return None;
-        };
-
+        let user_info = notification.userInfo()?;
         let application_key = unsafe { NSWorkspaceApplicationKey };
-        let Some(app_obj) = user_info.objectForKey(application_key) else {
-            return None;
-        };
-
-        let Ok(app) = app_obj.downcast::<NSRunningApplication>() else {
-            return None;
-        };
+        let app_obj = user_info.objectForKey(application_key)?;
+        let app = app_obj.downcast::<NSRunningApplication>().ok()?;
 
         let pid = app.processIdentifier();
         if pid <= 0 {
