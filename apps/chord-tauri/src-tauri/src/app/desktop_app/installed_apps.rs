@@ -1,9 +1,11 @@
 #![cfg(target_os = "macos")]
 //! The apps someone could open with their first chord, those in their Dock first.
 use crate::api::InstalledApp;
+use crate::app::desktop_app::app_path;
 use base64::Engine;
 use objc2::__framework_prelude::AnyObject;
 use objc2::AnyThread;
+use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSWorkspace};
 use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
 use std::collections::HashSet;
@@ -96,6 +98,11 @@ pub(super) fn icon_data_url(path: &Path, pixels: f64) -> Option<String> {
     Some(format!("data:image/png;base64,{encoded}"))
 }
 
+/// The icon setup shows for an app: that of the copy `open -b` would open, as the chord does.
+pub fn app_icon(bundle_id: &str) -> Option<String> {
+    autoreleasepool(|_| icon_data_url(&app_path(bundle_id)?, ICON_PIXELS))
+}
+
 /// Everything in the Applications folders, with Dock apps first and then by name.
 pub fn installed_apps() -> Vec<InstalledApp> {
     let home = std::env::var_os("HOME")
@@ -130,7 +137,6 @@ pub fn installed_apps() -> Vec<InstalledApp> {
     apps.into_iter()
         .map(|app| InstalledApp {
             in_dock: rank(&app).is_some(),
-            icon_data_url: icon_data_url(&app.path, ICON_PIXELS),
             bundle_id: app.bundle_id,
             name: app.name,
         })
@@ -143,4 +149,22 @@ fn tauri_bundle_id() -> Option<String> {
         .ancestors()
         .find(|path| path.extension().is_some_and(|extension| extension == "app"))?;
     Some(read_bundle(bundle)?.bundle_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_finder_is_listed_first_and_its_icon_is_drawn_on_request() {
+        let apps = installed_apps();
+        assert_eq!(apps[0].bundle_id, "com.apple.finder");
+        let icon = app_icon(&apps[0].bundle_id);
+        assert!(icon.is_some_and(|icon| icon.starts_with("data:image/png;base64,")));
+    }
+
+    #[test]
+    fn an_app_that_is_not_installed_has_no_icon() {
+        assert_eq!(app_icon("com.example.not-installed"), None);
+    }
 }
