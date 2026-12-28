@@ -253,31 +253,33 @@ export async function createSnapshot(
   }
 }
 
+/** The PID of the snapshot's app, if it is running. */
+function runningPid(snapshot: Snapshot): number | undefined {
+  let value = "";
+  for (const file of ["launch.pid", "app.pid"]) {
+    try {
+      value = readFileSync(join(snapshot.directory, file), "utf8").trim();
+      break;
+    } catch {
+      /* Not written yet. */
+    }
+  }
+  if (!value) return;
+  const pid = Number(value);
+  if (!Number.isSafeInteger(pid) || pid <= 1) throw new Error("Invalid development app PID");
+  const processInfo = Bun.spawnSync(["/bin/ps", "-p", value, "-o", "comm="], { stderr: "ignore" });
+  if (processInfo.exitCode === 0 && processInfo.stdout.toString().trim() === snapshot.executable)
+    return pid;
+}
+
 // Signal handlers must send TERM before yielding: a terminal hangup can close
 // the supervisor before async file/child-process checks finish. Bun has no
 // synchronous file-content API, so this shutdown-only path uses readFileSync.
-export function signalSnapshot(snapshot: Snapshot): void {
-  let value: string;
+export function signalSnapshot(snapshot: Snapshot, signal: NodeJS.Signals = "SIGTERM"): void {
+  const pid = runningPid(snapshot);
+  if (pid === undefined) return;
   try {
-    value = readFileSync(join(snapshot.directory, "launch.pid"), "utf8");
-    if (value.trim() === "-1") value = readFileSync(join(snapshot.directory, "app.pid"), "utf8");
-  } catch {
-    try {
-      value = readFileSync(join(snapshot.directory, "app.pid"), "utf8");
-    } catch {
-      return;
-    }
-  }
-  const pid = Number(value.trim());
-  if (!value.trim()) return;
-  if (!Number.isSafeInteger(pid) || pid <= 1) throw new Error("Invalid development app PID");
-  const processInfo = Bun.spawnSync(["/bin/ps", "-p", String(pid), "-o", "comm="], {
-    stderr: "ignore",
-  });
-  if (processInfo.exitCode !== 0 || processInfo.stdout.toString().trim() !== snapshot.executable)
-    return;
-  try {
-    process.kill(pid, "SIGTERM");
+    process.kill(pid, signal);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
   }
@@ -294,38 +296,10 @@ export function signalSession(stateFile: string): void {
 }
 
 export async function stopSnapshot(snapshot: Snapshot): Promise<void> {
-  const launched = Bun.file(join(snapshot.directory, "launch.pid"));
-  let pidFile = (await launched.exists())
-    ? launched
-    : Bun.file(join(snapshot.directory, "app.pid"));
-  if ((await pidFile.exists()) && (await pidFile.text()).trim() === "-1") {
-    pidFile = Bun.file(join(snapshot.directory, "app.pid"));
-  }
-  if (!(await pidFile.exists())) return;
-  const value = (await pidFile.text()).trim();
-  if (!value) return;
-  const pid = Number(value);
-  if (!Number.isSafeInteger(pid) || pid <= 1) throw new Error("Invalid development app PID");
-  const isOurProcess = async () => {
-    const child = Bun.spawn(["/bin/ps", "-p", String(pid), "-o", "comm="], {
-      stdout: "pipe",
-      stderr: "ignore",
-    });
-    const output = (await new Response(child.stdout).text()).trim();
-    return (await child.exited) === 0 && output === snapshot.executable;
-  };
-  if (!(await isOurProcess())) return;
-  const signal = (name: NodeJS.Signals) => {
-    try {
-      process.kill(pid, name);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
-    }
-  };
-  signal("SIGTERM");
+  signalSnapshot(snapshot);
   const deadline = Date.now() + 2_000;
-  while (Date.now() < deadline && (await isOurProcess())) await Bun.sleep(25);
-  if (await isOurProcess()) signal("SIGKILL");
+  while (Date.now() < deadline && runningPid(snapshot) !== undefined) await Bun.sleep(25);
+  signalSnapshot(snapshot, "SIGKILL");
 }
 
 export async function stopSession(stateFile: string): Promise<void> {

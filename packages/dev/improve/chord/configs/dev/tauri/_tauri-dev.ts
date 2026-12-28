@@ -18,10 +18,7 @@ const appDir = join(import.meta.dir, "../../../../../../../apps/chord-tauri");
 let runtime: typeof import("#runtime") | undefined;
 if (process.platform === "darwin") {
   runtime = await import("#runtime");
-  const rustc = Bun.spawn(["rustc", "-vV"], { stdout: "pipe", stderr: "inherit" });
-  const host = (await new Response(rustc.stdout).text()).match(/^host: (.+)$/m)?.[1];
-  if ((await rustc.exited) !== 0 || !host)
-    throw new Error("Could not determine the Rust host target");
+  const host = (await Bun.$`rustc --print host-tuple`.text()).trim();
   const targetIndex = cliArgs.indexOf("--target");
   const target =
     targetIndex >= 0

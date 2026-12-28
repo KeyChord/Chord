@@ -5,6 +5,26 @@ import { join } from "node:path";
 
 const runtime = process.platform === "darwin" ? await import("#runtime") : undefined;
 
+async function run(args: string[]) {
+  const process = Bun.spawn(args, { stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, status] = await Promise.all([
+    new Response(process.stdout).text(),
+    new Response(process.stderr).text(),
+    process.exited,
+  ]);
+  if (status !== 0) throw new Error(`${args[0]}: ${stderr}`);
+  return stdout;
+}
+
+async function buildBunFixture(directory: string) {
+  const source = join(directory, "bun.c");
+  const library = join(directory, "libbun_embed.dylib");
+  await Bun.write(source, "int fixture_version(void) { return 42; }\n");
+  const installName = "@rpath/libbun_embed.dylib";
+  await run(["clang", "-dynamiclib", source, "-install_name", installName, "-o", library]);
+  return library;
+}
+
 describe.skipIf(!runtime)("macOS development runtime", () => {
   test("collection preserves both current and leased generations", async () => {
     const root = mkdtempSync(join(tmpdir(), "chord-runtime-test-"));
@@ -38,33 +58,13 @@ describe.skipIf(!runtime)("macOS development runtime", () => {
   test("signed snapshots keep their executable and Bun library through a source rebuild", async () => {
     const directory = mkdtempSync(join(tmpdir(), "chord-runtime-build-test-"));
     let lease: number | undefined;
-    const run = async (args: string[]) => {
-      const process = Bun.spawn(args, { stdout: "pipe", stderr: "pipe" });
-      const [stdout, stderr, status] = await Promise.all([
-        new Response(process.stdout).text(),
-        new Response(process.stderr).text(),
-        process.exited,
-      ]);
-      if (status !== 0) throw new Error(`${args[0]}: ${stderr}`);
-      return stdout;
-    };
     try {
-      await Bun.write(join(directory, "bun.c"), "int fixture_version(void) { return 42; }\n");
       await Bun.write(
         join(directory, "app.c"),
         '#include <stdio.h>\nextern int fixture_version(void);\nint main(void) { printf("%d\\n", fixture_version()); return 0; }\n',
       );
-      const library = join(directory, "libbun_embed.dylib");
+      const library = await buildBunFixture(directory);
       const executable = join(directory, "chord");
-      await run([
-        "clang",
-        "-dynamiclib",
-        join(directory, "bun.c"),
-        "-install_name",
-        "@rpath/libbun_embed.dylib",
-        "-o",
-        library,
-      ]);
       await run([
         "clang",
         join(directory, "app.c"),
@@ -123,12 +123,7 @@ describe.skipIf(!runtime)("macOS development runtime", () => {
     const stateFile = join(directory, "state.json");
     let child: Bun.Subprocess<"ignore", "pipe", "pipe"> | undefined;
     let snapshot: import("#runtime").Snapshot | undefined;
-    const run = async (args: string[]) => {
-      const result = Bun.spawnSync(args, { stderr: "pipe" });
-      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
-    };
     try {
-      await Bun.write(join(directory, "bun.c"), "int fixture_version(void) { return 42; }\n");
       await Bun.write(
         join(directory, "app.m"),
         `
@@ -161,17 +156,8 @@ int main(void) {
   return 0;
 }`,
       );
-      const library = join(directory, "libbun_embed.dylib");
+      const library = await buildBunFixture(directory);
       const executable = join(directory, "chord");
-      await run([
-        "clang",
-        "-dynamiclib",
-        join(directory, "bun.c"),
-        "-install_name",
-        "@rpath/libbun_embed.dylib",
-        "-o",
-        library,
-      ]);
       await run([
         "clang",
         join(directory, "app.m"),
@@ -196,8 +182,8 @@ int main(void) {
               bundle: { macOS: { frameworks: [library], infoPlist: null } },
             }),
           },
-        stdin: "ignore",
-        stdout: "pipe",
+          stdin: "ignore",
+          stdout: "pipe",
           stderr: "pipe",
         },
       );
