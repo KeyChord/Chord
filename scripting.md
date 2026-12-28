@@ -521,10 +521,10 @@ Chord registers the `chord:` URL scheme on macOS so scripts and launcher tools c
 - `show-settings`
 - `reload-config`
 - `reload-configs`
-- `add-package?repo=<owner/name>` — opens Settings → Chords and asks before
-  installing a KeyChord package mirror. Chord reloads after installation. Existing installations
-  keep their selected version. Links received during startup wait for the initial
-  package load. Extract packages from other repositories into `~/.chord/packages/<name>`,
+- `add-package?repo=<owner/name>` — opens Settings → Chords (or first-run setup,
+  if it isn't finished) and asks before installing a KeyChord package mirror. Chord reloads
+  after installation. Existing installations keep their selected version. Links received during
+  startup wait for the initial package load. Extract packages from other repositories into `~/.chord/packages/<name>`,
   restart Chord, then approve them in Settings → Chords.
 
 ### Examples

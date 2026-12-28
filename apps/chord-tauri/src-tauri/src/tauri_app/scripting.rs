@@ -65,7 +65,15 @@ pub fn handle_url(url: &str) -> Result<()> {
         }
         ScriptCommand::ReloadConfigs => reload_configs(handle),
         ScriptCommand::AddPackage(repo) => {
-            let window = handle.app_state().settings().ui.open_chords()?;
+            let settings = handle.app_state().settings();
+            let window = if settings.is_onboarding_complete() {
+                settings.ui.open_chords()?
+            } else {
+                // The link may be what started a new install: ask over its first-run setup
+                // instead of navigating away from it.
+                settings.ui.open()?;
+                settings.ui.get_or_create_window()?
+            };
             handle
                 .dialog()
                 .message(format!("Add the package from {} to Chord?", repo.slug()))
