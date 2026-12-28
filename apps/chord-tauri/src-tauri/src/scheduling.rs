@@ -33,8 +33,7 @@
 //! child a worker starts. The role survives `exec`, so `sh -c 'open -a Finder'` keeps
 //! it, but a child's own children start without it.
 
-// Only macOS has anything to do here.
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#![cfg(target_os = "macos")]
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -66,10 +65,7 @@ impl ThreadPriority {
 /// Raises the calling thread's priority. A failure leaves the thread as it was and is
 /// logged: Chord still works, only slower when the machine is busy.
 pub fn raise_current_thread(priority: ThreadPriority) {
-    #[cfg(target_os = "macos")]
     macos::raise_current_thread(priority);
-    #[cfg(not(target_os = "macos"))]
-    let _ = priority;
 }
 
 /// Raises the calling thread like [`raise_current_thread`], then says in the log what
@@ -99,16 +95,12 @@ pub fn raise_current_thread_and_report(priority: ThreadPriority) {
 /// The priority macOS is running the calling thread at now, or `None` where that
 /// cannot be read. Higher runs sooner; ordinary work is 31.
 pub fn current_thread_priority() -> Option<i32> {
-    #[cfg(target_os = "macos")]
-    return macos::current_thread_priority();
-    #[cfg(not(target_os = "macos"))]
-    None
+    macos::current_thread_priority()
 }
 
 /// Keeps macOS from throttling Chord while none of its windows is on screen, which is
 /// most of the time. Lasts for the life of the process. Call from the app process only.
 pub fn stay_responsive_in_background() {
-    #[cfg(target_os = "macos")]
     macos::stay_responsive_in_background();
 }
 
@@ -121,7 +113,6 @@ pub fn stay_responsive_in_background() {
 /// user-initiated: a plain child ran at 31; one with an accessory `NSApplication` and
 /// one that took this role both had role 7 and ran at 46, and still did 70 s later.
 pub fn take_application_role() {
-    #[cfg(target_os = "macos")]
     macos::take_application_role();
 }
 
@@ -134,10 +125,7 @@ pub fn take_application_role() {
 /// thread ran at 31 as started and at 46 once its parent gave it the role. Its own
 /// children ran at 31 again.
 pub fn give_application_role(pid: u32) {
-    #[cfg(target_os = "macos")]
     macos::give_application_role(pid);
-    #[cfg(not(target_os = "macos"))]
-    let _ = pid;
 }
 
 /// Gives every process the calling process starts from now on the application role
@@ -146,13 +134,12 @@ pub fn give_application_role(pid: u32) {
 /// Bun starts it where Chord cannot reach. macOS says when the process has forked, so
 /// the thread this starts sleeps until then.
 pub fn give_children_application_role() {
-    #[cfg(target_os = "macos")]
     macos::give_children_application_role();
 }
 
-#[cfg(target_os = "macos")]
 mod macos {
     use super::ThreadPriority;
+    use crate::app::keyboard::caps_guardian::Queue;
     use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -324,44 +311,15 @@ mod macos {
 
     /// Calls `on_child` once for each process this one starts from now on, as macOS
     /// reports that this process forked. Returns only on failure.
-    pub(super) fn watch_children(mut on_child: impl FnMut(u32)) -> std::io::Result<()> {
+    pub(super) fn watch_children(mut on_child: impl FnMut(u32)) -> anyhow::Result<()> {
         let own_pid = std::process::id();
-        // SAFETY: creates a descriptor this function owns for the life of the process.
-        let queue = unsafe { libc::kqueue() };
-        if queue < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        let change = libc::kevent {
-            ident: own_pid as usize,
-            filter: libc::EVFILT_PROC,
-            // One event however many children started since the last look.
-            flags: libc::EV_ADD | libc::EV_CLEAR,
-            fflags: libc::NOTE_FORK,
-            data: 0,
-            udata: std::ptr::null_mut(),
-        };
-        // SAFETY: one valid change, no event buffer.
-        let registered =
-            unsafe { libc::kevent(queue, &change, 1, std::ptr::null_mut(), 0, std::ptr::null()) };
-        if registered < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
+        let queue = Queue::new()?;
+        // One event however many children started since the last look.
+        queue.add(own_pid as usize, libc::EVFILT_PROC, libc::NOTE_FORK)?;
         // The children it already has are not new.
         let mut raised: std::collections::HashSet<u32> = child_pids(own_pid).into_iter().collect();
         loop {
-            // SAFETY: plain data, filled in by the call below.
-            let mut event: libc::kevent = unsafe { std::mem::zeroed() };
-            // SAFETY: room for the one event asked for, no timeout.
-            let count = unsafe {
-                libc::kevent(queue, std::ptr::null(), 0, &mut event, 1, std::ptr::null())
-            };
-            if count < 0 {
-                let error = std::io::Error::last_os_error();
-                if error.kind() == std::io::ErrorKind::Interrupted {
-                    continue;
-                }
-                return Err(error);
-            }
+            queue.wait()?;
             let children = child_pids(own_pid);
             for &child in &children {
                 if raised.insert(child) {
@@ -398,7 +356,7 @@ mod macos {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -415,6 +373,14 @@ mod tests {
 
     fn on_a_new_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
         std::thread::spawn(work).join().unwrap()
+    }
+
+    fn priority_when_raised_to(priority: ThreadPriority) -> i32 {
+        on_a_new_thread(move || {
+            raise_current_thread(priority);
+            current_thread_priority()
+        })
+        .unwrap()
     }
 
     #[test]
@@ -445,11 +411,7 @@ mod tests {
     #[test]
     fn a_raised_thread_runs_ahead_of_an_ordinary_one() {
         let ordinary = on_a_new_thread(current_thread_priority).unwrap();
-        let initiated = on_a_new_thread(|| {
-            raise_current_thread(ThreadPriority::Initiated);
-            current_thread_priority()
-        })
-        .unwrap();
+        let initiated = priority_when_raised_to(ThreadPriority::Initiated);
         assert!(
             initiated > ordinary,
             "user-initiated {initiated} is not above ordinary {ordinary}"
@@ -458,18 +420,8 @@ mod tests {
 
     #[test]
     fn a_real_time_thread_runs_ahead_of_every_other_class() {
-        let (real_time, interactive) = (
-            on_a_new_thread(|| {
-                raise_current_thread(ThreadPriority::RealTime);
-                current_thread_priority()
-            })
-            .unwrap(),
-            on_a_new_thread(|| {
-                raise_current_thread(ThreadPriority::Interactive);
-                current_thread_priority()
-            })
-            .unwrap(),
-        );
+        let real_time = priority_when_raised_to(ThreadPriority::RealTime);
+        let interactive = priority_when_raised_to(ThreadPriority::Interactive);
         assert!(
             real_time >= ThreadPriority::RealTime.granted_at_least(),
             "a real-time thread runs at {real_time}"

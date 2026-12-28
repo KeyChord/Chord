@@ -69,10 +69,10 @@ fn log(message: &str) {
     eprintln!("[unix {}] {message}", now.as_secs());
 }
 
-struct Queue(OwnedFd);
+pub(crate) struct Queue(OwnedFd);
 
 impl Queue {
-    fn new() -> Result<Self> {
+    pub(crate) fn new() -> Result<Self> {
         // SAFETY: no arguments; the result is checked.
         let fd = unsafe { libc::kqueue() };
         ensure!(
@@ -84,7 +84,7 @@ impl Queue {
         Ok(Self(unsafe { OwnedFd::from_raw_fd(fd) }))
     }
 
-    fn add(&self, ident: usize, filter: i16, fflags: u32) -> Result<()> {
+    pub(crate) fn add(&self, ident: usize, filter: i16, fflags: u32) -> Result<()> {
         let change = libc::kevent {
             ident,
             filter,
@@ -113,7 +113,7 @@ impl Queue {
     }
 
     /// Blocks until any watched event fires.
-    fn wait(&self) -> Result<()> {
+    pub(crate) fn wait(&self) -> Result<()> {
         let mut event = std::mem::MaybeUninit::<libc::kevent>::zeroed();
         loop {
             // SAFETY: room for exactly one event; no timeout.
@@ -179,15 +179,7 @@ pub fn ensure_registered(identifier: &str, state: &Path) -> Result<()> {
 }
 
 fn launchctl(arguments: &[&str]) -> Result<()> {
-    let output = Command::new("/bin/launchctl").args(arguments).output()?;
-    ensure!(
-        output.status.success(),
-        "launchctl {} failed ({}): {}",
-        arguments.join(" "),
-        output.status,
-        String::from_utf8_lossy(&output.stderr).trim()
-    );
-    Ok(())
+    crate::app::settings::install_location::run(Command::new("/bin/launchctl").args(arguments))
 }
 
 /// `ProcessType` is `Interactive` because macOS otherwise caps what a launch agent

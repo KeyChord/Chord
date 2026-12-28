@@ -9,14 +9,18 @@ use tauri::AppHandle;
 
 /// The running `.app`, or `None` for a bare executable such as `cargo run`.
 fn current_bundle() -> Option<PathBuf> {
-    let executable = std::env::current_exe().ok()?;
-    bundle_of(&executable).map(Path::to_path_buf)
+    enclosing_bundle(&std::env::current_exe().ok()?)
 }
 
-fn bundle_of(executable: &Path) -> Option<&Path> {
-    executable
-        .ancestors()
-        .find(|path| path.extension().is_some_and(|extension| extension == "app"))
+/// The app bundle whose `Contents/MacOS` holds `executable`.
+pub(crate) fn enclosing_bundle(executable: &Path) -> Option<PathBuf> {
+    let macos = executable.parent()?;
+    let contents = macos.parent()?;
+    let bundle = contents.parent()?;
+    (macos.file_name()? == "MacOS"
+        && contents.file_name()? == "Contents"
+        && bundle.extension()? == "app")
+        .then(|| bundle.to_path_buf())
 }
 
 /// True for a path inside a disk image, or a translocated copy of one.
@@ -117,7 +121,7 @@ fn source_volume(_bundle: &Path) -> Option<PathBuf> {
     None
 }
 
-fn run(command: &mut Command) -> Result<()> {
+pub(crate) fn run(command: &mut Command) -> Result<()> {
     let output = command
         .output()
         .with_context(|| format!("Could not run {command:?}"))?;
@@ -174,13 +178,20 @@ pub fn move_to_applications_and_relaunch(handle: &AppHandle) -> Result<()> {
     let destination = Path::new("/Applications").join(name);
     install_copy(&bundle, &destination)?;
 
-    let eject = source_volume(&bundle).map_or(String::new(), |volume| {
-        format!("/usr/bin/hdiutil detach -quiet {}; ", shell_quote(&volume))
-    });
+    let eject = match source_volume(&bundle) {
+        Some(volume) => {
+            let volume = volume.to_string_lossy();
+            format!(
+                "/usr/bin/hdiutil detach -quiet {}; ",
+                shlex::try_quote(&volume)?
+            )
+        }
+        None => String::new(),
+    };
     let script = format!(
         "/usr/bin/caffeinate -w {pid}; {eject}/usr/bin/open {destination}",
         pid = std::process::id(),
-        destination = shell_quote(&destination),
+        destination = shlex::try_quote(&destination.to_string_lossy())?,
     );
     Command::new("/bin/sh")
         .args(["-c", &script])
@@ -188,10 +199,6 @@ pub fn move_to_applications_and_relaunch(handle: &AppHandle) -> Result<()> {
         .context("Could not schedule reopening Chord")?;
     handle.exit(0);
     Ok(())
-}
-
-fn shell_quote(path: &Path) -> String {
-    format!("'{}'", path.to_string_lossy().replace('\'', r"'\''"))
 }
 
 #[cfg(test)]
@@ -218,12 +225,34 @@ mod tests {
     }
 
     #[test]
-    fn finds_the_bundle_of_the_main_executable() {
+    fn finds_the_bundle_around_its_executable() {
         assert_eq!(
-            bundle_of(Path::new("/Volumes/Chord/Chord.app/Contents/MacOS/chord")),
-            Some(Path::new("/Volumes/Chord/Chord.app"))
+            enclosing_bundle(Path::new("/Applications/Chord.app/Contents/MacOS/chord")),
+            Some(PathBuf::from("/Applications/Chord.app"))
         );
-        assert_eq!(bundle_of(Path::new("/usr/local/bin/chord")), None);
+        assert_eq!(
+            enclosing_bundle(Path::new(
+                "/Users/me/My Apps/Chord (Development).app/Contents/MacOS/chord"
+            )),
+            Some(PathBuf::from("/Users/me/My Apps/Chord (Development).app"))
+        );
+    }
+
+    #[test]
+    fn a_bare_executable_has_no_bundle() {
+        for executable in [
+            "/Users/me/Chord/target/debug/chord",
+            "/usr/local/bin/chord",
+            "/Applications/Chord.app/Contents/Resources/chord",
+            "/Applications/Chord/Contents/MacOS/chord",
+            "chord",
+        ] {
+            assert_eq!(
+                enclosing_bundle(Path::new(executable)),
+                None,
+                "{executable}"
+            );
+        }
     }
 
     #[test]
@@ -248,14 +277,6 @@ mod tests {
         assert_eq!(
             pane_name_for_major_version(27),
             "Device Control and Data Access"
-        );
-    }
-
-    #[test]
-    fn quotes_paths_for_the_shell() {
-        assert_eq!(
-            shell_quote(Path::new("/Volumes/My 'Disk")),
-            r"'/Volumes/My '\''Disk'"
         );
     }
 }

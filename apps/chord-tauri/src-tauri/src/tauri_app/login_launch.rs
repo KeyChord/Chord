@@ -12,7 +12,8 @@
 //! Finder would, and exits.
 
 use super::startup::LOGIN_APPLICATION_ARGUMENT;
-use std::path::{Path, PathBuf};
+use crate::app::settings::install_location::enclosing_bundle;
+use std::path::Path;
 use std::process::Command;
 
 /// Opens Chord as an application, told that it was started at login. Returns whether
@@ -51,51 +52,9 @@ fn open_command(bundle: &Path) -> Command {
     command
 }
 
-/// The app bundle whose `Contents/MacOS` holds `executable`.
-fn enclosing_bundle(executable: &Path) -> Option<PathBuf> {
-    let macos = executable.parent()?;
-    let contents = macos.parent()?;
-    let bundle = contents.parent()?;
-    (macos.file_name()? == "MacOS"
-        && contents.file_name()? == "Contents"
-        && bundle.extension()? == "app")
-        .then(|| bundle.to_path_buf())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn finds_the_bundle_around_its_executable() {
-        assert_eq!(
-            enclosing_bundle(Path::new("/Applications/Chord.app/Contents/MacOS/chord")),
-            Some(PathBuf::from("/Applications/Chord.app"))
-        );
-        assert_eq!(
-            enclosing_bundle(Path::new(
-                "/Users/me/My Apps/Chord (Development).app/Contents/MacOS/chord"
-            )),
-            Some(PathBuf::from("/Users/me/My Apps/Chord (Development).app"))
-        );
-    }
-
-    #[test]
-    fn a_bare_executable_has_no_bundle() {
-        for executable in [
-            "/Users/me/Chord/target/debug/chord",
-            "/usr/local/bin/chord",
-            "/Applications/Chord.app/Contents/Resources/chord",
-            "/Applications/Chord/Contents/MacOS/chord",
-            "chord",
-        ] {
-            assert_eq!(
-                enclosing_bundle(Path::new(executable)),
-                None,
-                "{executable}"
-            );
-        }
-    }
 
     /// Asks macOS to open a stand-in bundle and reads back how it was started. Opens
     /// an app, so it only runs when asked for: `cargo test -- --ignored login_launch`.
