@@ -6,19 +6,13 @@ use super::{
 use crate::models::{ChordInputEvent, ChordTaskAction, FilePathslug};
 use crate::tauri_app::play_failure_sound;
 use nject::injectable;
-use serde::Serialize;
-use std::path::PathBuf;
 use tauri::AppHandle;
-use typeshare::typeshare;
 
-#[typeshare]
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct ChordActionTask {
     pub package_name: String,
     pub initiator_file_pathslug: FilePathslug,
 
-    /// The event that triggered the task.
     pub event: ChordInputEvent,
 
     pub action: ChordTaskAction,
@@ -128,13 +122,14 @@ impl ChordActionTaskRunner {
     }
 
     /// Cancel an in-flight action, including releasing held simulated keys.
-    pub fn abort_task(&self, task_run: ChordActionTaskRun) -> anyhow::Result<()> {
+    pub async fn abort_task(&self, mut task_run: ChordActionTaskRun) -> anyhow::Result<()> {
         match task_run {
-            ChordActionTaskRun::Handler(task_run) => self.handler.abort(task_run)?,
-            ChordActionTaskRun::Shell(task_run) => self.shell.abort(task_run)?,
-            ChordActionTaskRun::Shortcut(task_run) => self.shortcut.abort(task_run)?,
-            ChordActionTaskRun::Type(task_run) => self.typing.abort(task_run)?,
-        };
-        Ok(())
+            // A worker is shared by its package's handlers. Let this one
+            // invocation finish instead of killing other loops in the VM.
+            ChordActionTaskRun::Handler(_) => self.end_task(&mut task_run).await,
+            ChordActionTaskRun::Shell(task_run) => self.shell.abort(task_run),
+            ChordActionTaskRun::Shortcut(task_run) => self.shortcut.abort(task_run),
+            ChordActionTaskRun::Type(task_run) => self.typing.abort(task_run),
+        }
     }
 }

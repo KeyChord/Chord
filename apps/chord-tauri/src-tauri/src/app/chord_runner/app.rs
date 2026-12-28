@@ -1,9 +1,5 @@
-use crate::app::chord_runner::{
-    ChordActionTaskRunner, HandlerChordActionTaskRunner, ShellChordActionTaskRunner,
-    ShortcutChordActionTaskRunner,
-};
+use crate::app::chord_runner::ChordActionTaskRunner;
 use crate::app::state::AppSingleton;
-use anyhow::Result;
 use nject::provider;
 use tauri::AppHandle;
 
@@ -13,8 +9,4 @@ pub struct ChordActionTaskRunnerProvider {
     pub handle: AppHandle,
 }
 
-impl AppSingleton for ChordActionTaskRunner {
-    fn init(&self) -> Result<()> {
-        Ok(())
-    }
-}
+impl AppSingleton for ChordActionTaskRunner {}

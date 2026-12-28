@@ -165,7 +165,10 @@ impl ShortcutChordActionTaskRunner {
         let steps = macos_shortcut_steps(actions)?;
         let state = self.handle.app_state();
         let instant_key = if state.app_controller().app_mode().is_chord() {
-            state.chord_mode_manager().instant_mode_modifier()
+            state
+                .chord_mode_manager()
+                .input_manager
+                .instant_mode_modifier()
         } else {
             state.settings().instant_mode_modifier()
         };
@@ -212,25 +215,21 @@ impl ShortcutChordActionTaskRunner {
     pub fn get_start_simulated_shortcut_actions(
         &self,
         action: &ShortcutChordAction,
-        num_times: u32,
     ) -> Vec<SimulatedShortcutAction> {
         let mut actions = Vec::new();
         let suppress_shift = !action.simulated_shortcut.has_shift();
 
-        for i in 0..num_times {
-            for (index, chord) in action.simulated_shortcut.chords.iter().enumerate() {
-                for &key in &chord.keys {
-                    actions.push(SimulatedShortcutAction::Press(key, suppress_shift));
-                }
+        for (index, chord) in action.simulated_shortcut.chords.iter().enumerate() {
+            for &key in &chord.keys {
+                actions.push(SimulatedShortcutAction::Press(key, suppress_shift));
+            }
 
-                let is_last_chord = index + 1 == action.simulated_shortcut.chords.len();
-                let is_last_iteration = i + 1 == num_times;
+            let is_last_chord = index + 1 == action.simulated_shortcut.chords.len();
 
-                // Only release if NOT the final chord of the final iteration
-                if !(is_last_chord && is_last_iteration) {
-                    for &key in chord.keys.iter().rev() {
-                        actions.push(SimulatedShortcutAction::Release(key, suppress_shift));
-                    }
+            // The end actions release the final chord.
+            if !is_last_chord {
+                for &key in chord.keys.iter().rev() {
+                    actions.push(SimulatedShortcutAction::Release(key, suppress_shift));
                 }
             }
         }
@@ -288,7 +287,7 @@ impl ShortcutChordActionTaskRunner {
         task: &ChordActionTask,
         action: &ShortcutChordAction,
     ) -> Result<ShortcutChordActionTaskRun> {
-        let start_actions = self.get_start_simulated_shortcut_actions(action, 1);
+        let start_actions = self.get_start_simulated_shortcut_actions(action);
         let end_actions = self.get_end_simulated_shortcut_actions(action);
         let join_handle = if task.num_times > 1 {
             let runner = self.clone();

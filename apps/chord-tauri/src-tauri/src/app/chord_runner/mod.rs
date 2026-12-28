@@ -2,7 +2,8 @@
 mod app;
 pub use app::*;
 mod handler;
-mod media_key;
+#[cfg(target_os = "macos")]
+pub(crate) mod media_key;
 pub use handler::*;
 mod shell;
 pub use shell::*;

@@ -246,15 +246,7 @@ pub(super) async fn run_plan(
             let mut run = runner.start_task(&task)?;
             tokio::select! {
                 biased;
-                _ = cancelled.changed() => {
-                    if matches!(run, crate::app::chord_runner::ChordActionTaskRun::Handler(_)) {
-                        // A worker is shared by its package's handlers. Let this one
-                        // invocation finish instead of killing other loops in the VM.
-                        runner.end_task(&mut run).await
-                    } else {
-                        runner.abort_task(run)
-                    }
-                },
+                _ = cancelled.changed() => runner.abort_task(run).await,
                 result = runner.end_task(&mut run) => result,
             }
         }

@@ -39,7 +39,7 @@ pub(crate) fn handle_host_request(
             runner.shortcut.simulate_shortcut_actions(
                 runner
                     .shortcut
-                    .get_start_simulated_shortcut_actions(&action, 1),
+                    .get_start_simulated_shortcut_actions(&action),
             )?;
         }
         if up {

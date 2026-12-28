@@ -3,10 +3,8 @@
 //! shortcut such as `shortcut = 'BrightnessDown'` cannot be pressed like an ordinary key.
 
 use keycode::KeyMappingCode;
-#[cfg(target_os = "macos")]
 use objc2_app_kit::NSEventModifierFlags;
 
-#[cfg(target_os = "macos")]
 pub fn modifier_flag(code: KeyMappingCode) -> Option<NSEventModifierFlags> {
     Some(match code {
         KeyMappingCode::Fn => NSEventModifierFlags::Function,
@@ -64,7 +62,6 @@ impl MediaKey {
 }
 
 /// Presses and releases `key`. Runs on the main thread.
-#[cfg(target_os = "macos")]
 pub fn press(
     key: MediaKey,
     simulated_modifiers: NSEventModifierFlags,
@@ -94,7 +91,6 @@ pub fn press(
     post_system_defined(key.nx_key_type(), modifiers)
 }
 
-#[cfg(target_os = "macos")]
 /// Match physical sides before reducing to AppKit's modifier families. Explicit
 /// shortcut modifiers still apply when their physical key activated Chord.
 fn effective_modifiers(
@@ -120,7 +116,6 @@ fn effective_modifiers(
     flags
 }
 
-#[cfg(target_os = "macos")]
 fn post_system_defined(nx_key_type: isize, modifiers: NSEventModifierFlags) -> anyhow::Result<()> {
     use anyhow::Context;
     use objc2_app_kit::{NSEvent, NSEventType};
@@ -154,19 +149,13 @@ fn post_system_defined(nx_key_type: isize, modifiers: NSEventModifierFlags) -> a
 
 /// DisplayServices, the framework behind Control Center's brightness slider, for the
 /// built-in display and Apple displays.
-#[cfg(target_os = "macos")]
 mod brightness {
+    use objc2_core_graphics::{CGError, CGGetOnlineDisplayList, CGMainDisplayID};
     use std::ffi::c_void;
     use std::sync::OnceLock;
 
     type GetBrightness = unsafe extern "C" fn(u32, *mut f32) -> i32;
     type SetBrightness = unsafe extern "C" fn(u32, f32) -> i32;
-
-    #[link(name = "CoreGraphics", kind = "framework")]
-    unsafe extern "C" {
-        fn CGMainDisplayID() -> u32;
-        fn CGGetOnlineDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32;
-    }
 
     /// The brightness keys move in sixteen steps from off to full.
     const STEPS: f32 = 16.0;
@@ -207,18 +196,20 @@ mod brightness {
         // SAFETY: the out parameters are live storage of the sizes CoreGraphics expects.
         let displays = unsafe {
             let mut count = 0u32;
-            if CGGetOnlineDisplayList(0, std::ptr::null_mut(), &mut count) != 0 || count == 0 {
+            if CGGetOnlineDisplayList(0, std::ptr::null_mut(), &mut count) != CGError::Success
+                || count == 0
+            {
                 return false;
             }
             let mut displays = vec![0u32; count as usize];
-            if CGGetOnlineDisplayList(count, displays.as_mut_ptr(), &mut count) != 0 {
+            if CGGetOnlineDisplayList(count, displays.as_mut_ptr(), &mut count) != CGError::Success
+            {
                 return false;
             }
             displays.truncate(count as usize);
             displays
         };
-        // SAFETY: a plain query.
-        let main = unsafe { CGMainDisplayID() };
+        let main = CGMainDisplayID();
         let ordered = std::iter::once(main).chain(displays.into_iter().filter(|&d| d != main));
         for display in ordered {
             let mut current = 0.0f32;
@@ -258,7 +249,6 @@ mod tests {
         assert_eq!(MediaKey::from_code(KeyMappingCode::KeyA), None);
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn media_keys_combine_physical_and_explicit_modifiers_after_filtering_roles_by_side() {
         use crate::models::Key;
