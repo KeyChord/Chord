@@ -98,9 +98,9 @@ export class Session {
 
   /**
    * Opens a Terminal window running `cat > file`, a focused app that records exactly
-   * the keystrokes it receives. Lines reach the file when Return is typed.
+   * the keystrokes it receives. Lines reach the file when Return is typed. `test` closes it.
    */
-  async openRecorder(file: string): Promise<{ close(): Promise<void> }> {
+  async openRecorder(file: string) {
     const script = `${file}.command`;
     await this.guest.writeFile(script, `#!/bin/sh\nexec cat > ${shellQuote(file)}\n`, {
       mode: 0o755,
@@ -113,11 +113,6 @@ export class Session {
     );
     // Terminal activates as the window opens; give it time to become key.
     await Bun.sleep(1_000);
-    return {
-      close: async () => {
-        await this.guest.run("killall Terminal", { check: false });
-      },
-    };
   }
 
   async pid(): Promise<number | undefined> {
@@ -138,7 +133,8 @@ export class Session {
 
   /**
    * Like `test`, but saves a screenshot and Chord's log when the test fails. Keys left
-   * down by a failed test are released so they cannot leak into the next one.
+   * down by a failed test are released so they cannot leak into the next one. Then closes
+   * the recorder, which the screenshot of a failed test should still show.
    */
   test(name: string, body: () => Promise<void>, timeoutMs = 120_000) {
     test(
@@ -163,6 +159,8 @@ export class Session {
           if (error instanceof Error)
             error.message += `\nartifacts: ${[...paths, this.artifacts].join(", ")}`;
           throw error;
+        } finally {
+          await this.guest.run("killall Terminal", { check: false });
         }
       },
       timeoutMs,

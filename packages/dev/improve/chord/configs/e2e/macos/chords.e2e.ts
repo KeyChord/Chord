@@ -45,14 +45,10 @@ session.test("a JavaScript handler runs in the package's Bun worker", async () =
 });
 
 session.test("keys typed in Chord mode do not reach the focused app", async () => {
-  const recorder = await session.openRecorder(`${MARKERS}/typed`);
-  try {
-    await session.vnc.type("ab");
-    await session.chord("/er");
-    await session.waitForFile(`${MARKERS}/shell`);
-    await session.vnc.type("cd\n");
-    expect(await session.waitForFile(`${MARKERS}/typed`)).toBe("abcd\n");
-  } finally {
-    await recorder.close();
-  }
+  await session.openRecorder(`${MARKERS}/typed`);
+  await session.vnc.type("ab");
+  await session.chord("/er");
+  await session.waitForFile(`${MARKERS}/shell`);
+  await session.vnc.type("cd\n");
+  expect(await session.waitForFile(`${MARKERS}/typed`)).toBe("abcd\n");
 });

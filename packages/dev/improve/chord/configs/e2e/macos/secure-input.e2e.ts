@@ -93,9 +93,8 @@ const HOLDERS = [
 ];
 
 async function openRecorder(file: string) {
-  const recorder = await session.openRecorder(file);
+  await session.openRecorder(file);
   await waitForSecureInput();
-  return recorder;
 }
 
 beforeAll(() => session.restartChord({ "e2e-secure": PACKAGE }), 180_000);
@@ -119,92 +118,72 @@ for (const holder of HOLDERS) {
     });
 
     session.test("a chord runs, and its keys stay out of the app", async () => {
-      const recorder = await openRecorder(`${MARKERS}/typed`);
-      try {
-        await session.vnc.type("ab");
-        await session.chord("/er");
-        expect(await session.waitForFile(`${MARKERS}/shell`)).toBe("shell\n");
-        // The keyboard is the app's again as soon as the chord ends.
-        await session.vnc.type("cd\n");
-        expect(await session.waitForFile(`${MARKERS}/typed`)).toBe("abcd\n");
-        // Secure Input is still on: Chord did not get there through its event tap.
-        expect(await secureInputOn()).toBe(true);
-      } finally {
-        await recorder.close();
-      }
+      await openRecorder(`${MARKERS}/typed`);
+      await session.vnc.type("ab");
+      await session.chord("/er");
+      expect(await session.waitForFile(`${MARKERS}/shell`)).toBe("shell\n");
+      // The keyboard is the app's again as soon as the chord ends.
+      await session.vnc.type("cd\n");
+      expect(await session.waitForFile(`${MARKERS}/typed`)).toBe("abcd\n");
+      // Secure Input is still on: Chord did not get there through its event tap.
+      expect(await secureInputOn()).toBe(true);
     });
 
     session.test("a second chord runs after the first", async () => {
-      const recorder = await openRecorder(`${MARKERS}/typed`);
-      try {
-        await session.chord("/er");
-        expect(await session.waitForFile(`${MARKERS}/shell`)).toBe("shell\n");
-        await session.guest.run(`rm ${MARKERS}/shell`);
-        await session.chord("/er");
-        expect(await session.waitForFile(`${MARKERS}/shell`)).toBe("shell\n");
-      } finally {
-        await recorder.close();
-      }
+      await openRecorder(`${MARKERS}/typed`);
+      await session.chord("/er");
+      expect(await session.waitForFile(`${MARKERS}/shell`)).toBe("shell\n");
+      await session.guest.run(`rm ${MARKERS}/shell`);
+      await session.chord("/er");
+      expect(await session.waitForFile(`${MARKERS}/shell`)).toBe("shell\n");
     });
 
     session.test("Caps runs the chord while Space is held", async () => {
-      const recorder = await openRecorder(`${MARKERS}/typed`);
-      try {
-        await session.chord("/er", { complete: "caps" });
-        expect(await session.waitForFile(`${MARKERS}/shell`)).toBe("shell\n");
-        await session.vnc.type("ok\n");
-        expect(await session.waitForFile(`${MARKERS}/typed`)).toBe("ok\n");
-      } finally {
-        await recorder.close();
-      }
+      await openRecorder(`${MARKERS}/typed`);
+      await session.chord("/er", { complete: "caps" });
+      expect(await session.waitForFile(`${MARKERS}/shell`)).toBe("shell\n");
+      await session.vnc.type("ok\n");
+      expect(await session.waitForFile(`${MARKERS}/typed`)).toBe("ok\n");
     });
 
     session.test("a key the chord simulates reaches the app", async () => {
-      const recorder = await openRecorder(`${MARKERS}/typed`);
-      try {
-        const { vnc } = session;
-        await vnc.type("a");
-        vnc.key(Keysym.CapsLock, true);
-        await Bun.sleep(40);
-        vnc.key(Keysym.Space, true);
-        await Bun.sleep(40);
-        vnc.key(Keysym.CapsLock, false);
-        await Bun.sleep(80);
-        await vnc.type("/ez");
-        // Caps runs the chord. Space stays down, so Chord's window can still have the
-        // keyboard when the simulated key arrives, and has to pass it on.
-        await vnc.press(Keysym.CapsLock);
-        await Bun.sleep(300);
-        vnc.key(Keysym.Space, false);
-        await Bun.sleep(80);
-        await vnc.type("b\n");
-        expect(await session.waitForFile(`${MARKERS}/typed`)).toBe("azb\n");
-      } finally {
-        await recorder.close();
-      }
+      await openRecorder(`${MARKERS}/typed`);
+      const { vnc } = session;
+      await vnc.type("a");
+      vnc.key(Keysym.CapsLock, true);
+      await Bun.sleep(40);
+      vnc.key(Keysym.Space, true);
+      await Bun.sleep(40);
+      vnc.key(Keysym.CapsLock, false);
+      await Bun.sleep(80);
+      await vnc.type("/ez");
+      // Caps runs the chord. Space stays down, so Chord's window can still have the
+      // keyboard when the simulated key arrives, and has to pass it on.
+      await vnc.press(Keysym.CapsLock);
+      await Bun.sleep(300);
+      vnc.key(Keysym.Space, false);
+      await Bun.sleep(80);
+      await vnc.type("b\n");
+      expect(await session.waitForFile(`${MARKERS}/typed`)).toBe("azb\n");
     });
 
     session.test("with Caps Lock on, Caps then Space types the space", async () => {
-      const recorder = await openRecorder(`${MARKERS}/typed`);
-      try {
-        const { vnc } = session;
-        await vnc.type("a");
-        await vnc.press(Keysym.CapsLock);
-        await vnc.type("b");
-        // Caps turns Caps Lock off; the Space pressed before it is let go is a space.
-        vnc.key(Keysym.CapsLock, true);
-        await Bun.sleep(40);
-        await vnc.press(Keysym.Space);
-        vnc.key(Keysym.CapsLock, false);
-        await Bun.sleep(80);
-        await vnc.type("/er\n");
-        expect(await session.waitForFile(`${MARKERS}/typed`)).toBe("aB /er\n");
-        expect(
-          (await session.guest.run(`test -e ${MARKERS}/shell`, { check: false })).exitCode,
-        ).toBe(1);
-      } finally {
-        await recorder.close();
-      }
+      await openRecorder(`${MARKERS}/typed`);
+      const { vnc } = session;
+      await vnc.type("a");
+      await vnc.press(Keysym.CapsLock);
+      await vnc.type("b");
+      // Caps turns Caps Lock off; the Space pressed before it is let go is a space.
+      vnc.key(Keysym.CapsLock, true);
+      await Bun.sleep(40);
+      await vnc.press(Keysym.Space);
+      vnc.key(Keysym.CapsLock, false);
+      await Bun.sleep(80);
+      await vnc.type("/er\n");
+      expect(await session.waitForFile(`${MARKERS}/typed`)).toBe("aB /er\n");
+      expect(
+        (await session.guest.run(`test -e ${MARKERS}/shell`, { check: false })).exitCode,
+      ).toBe(1);
     });
   });
 }
