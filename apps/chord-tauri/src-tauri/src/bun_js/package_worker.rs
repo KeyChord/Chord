@@ -221,10 +221,15 @@ impl std::fmt::Display for Stalled {
 
 impl std::error::Error for Stalled {}
 
-struct Work {
-    /// The request as it is sent, so one that can't be sent fails before it reaches the worker.
-    frame: Vec<u8>,
+/// A request as it is sent, so one that can't be sent fails before it reaches the worker.
+#[derive(Clone)]
+struct Message {
+    frame: Arc<[u8]>,
     is_action: bool,
+}
+
+struct Work {
+    message: Message,
     reply: oneshot::Sender<Result<serde_json::Value>>,
 }
 
@@ -387,7 +392,7 @@ impl PackageWorker {
                         break;
                     }
                 };
-                let deadline = if work.is_action {
+                let deadline = if work.message.is_action {
                     action_timeout
                 } else {
                     SETUP_TIMEOUT.min(action_timeout)
@@ -403,7 +408,7 @@ impl PackageWorker {
                         if checked {
                             write_async(&mut control, &Request::Ping).await?;
                         }
-                        control.write_all(&work.frame).await?;
+                        control.write_all(&work.message.frame).await?;
                         if checked {
                             read_async::<Response>(&mut control).await?;
                         }
@@ -470,16 +475,24 @@ impl PackageWorker {
     }
 
     pub(crate) async fn request(&self, request: Request) -> Result<serde_json::Value> {
+        self.send(self.message(&request)?).await
+    }
+
+    fn message(&self, request: &Request) -> Result<Message> {
+        let frame =
+            encode(request).with_context(|| format!("can't send this to package {}", self.name))?;
+        Ok(Message {
+            frame: frame.into(),
+            is_action: matches!(request, Request::Invoke { .. } | Request::Lifecycle { .. }),
+        })
+    }
+
+    async fn send(&self, message: Message) -> Result<serde_json::Value> {
         if let Some(failure) = self.failure.lock().clone() {
             anyhow::bail!("{failure}");
         }
         let (reply, result) = oneshot::channel();
-        let work = Work {
-            frame: encode(&request)
-                .with_context(|| format!("can't send this to package {}", self.name))?,
-            is_action: matches!(request, Request::Invoke { .. } | Request::Lifecycle { .. }),
-            reply,
-        };
+        let work = Work { message, reply };
         self.tx.try_send(work).map_err(|_| {
             anyhow::anyhow!(
                 "package {} worker is unavailable or its queue is full",
