@@ -153,7 +153,7 @@ pub fn mark_chord_packages_ready(handle: &AppHandle) {
             .chord_mode_manager()
             .execute_sequence(&sequence)
         {
-            log::error!("Failed to execute queued CLI chord `{sequence}`: {error:#}");
+            log::error!("Failed to execute queued CLI chord: {error:#}");
             play_failure_sound(handle);
         }
     }

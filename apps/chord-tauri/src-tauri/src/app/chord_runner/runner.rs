@@ -88,7 +88,7 @@ pub struct ChordActionTaskRunner {
 impl ChordActionTaskRunner {
     /// Called when the chord keys are pressed down.
     pub fn start_task(&self, task: &ChordActionTask) -> anyhow::Result<ChordActionTaskRun> {
-        log::debug!("Starting task: {:?}", task);
+        log::debug!("Starting task: {}", task.summary());
         let result = match &task.action {
             ChordTaskAction::Handler(action) => self
                 .handler
