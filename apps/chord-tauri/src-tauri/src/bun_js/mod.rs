@@ -389,10 +389,18 @@ pub async fn run_standalone_export(
     args: Vec<String>,
 ) -> anyhow::Result<i32> {
     let module_path = canonicalize_module_path(path)?.display().to_string();
+    // The program is Chord's call, as with `bun --eval` on Linux and Windows. Were it the
+    // file, `import.meta.main` would be true and the file could run its own main as well.
+    let program = Program {
+        entrypoint: runtime_cwd().join("[eval]"),
+        arguments: std::iter::once(module_path.clone())
+            .chain(args.iter().cloned())
+            .collect(),
+    };
     let args: Vec<serde_json::Value> = args.into_iter().map(parse_cli_arg).collect();
     run_on_worker(move |runtime| {
         runtime.block_on(async move {
-            let engine = build_engine(None, None).await?;
+            let engine = build_engine(None, Some(program)).await?;
             engine
                 .ctx
                 .async_with(|ctx| {
@@ -483,7 +491,8 @@ async fn execute_package_request(
 mod tests {
     use std::process::{Command, Stdio};
 
-    /// `chord bun` ends like `bun run`, also when a script fails after its last line.
+    /// `chord bun` and `chord run` end like `bun run`, also when a script fails after its
+    /// last line.
     #[test]
     #[ignore = "requires a freshly built chord executable; see tests/package-isolation/README.md"]
     fn a_script_exits_with_its_code() {
@@ -523,6 +532,23 @@ mod tests {
                 String::from_utf8_lossy(&output.stderr).contains(stderr),
                 "{source}: {output:?}"
             );
+        }
+        for (body, code) in [
+            ("if (import.meta.main) process.exitCode = 5", 0),
+            (
+                "setInterval(() => {}, 50); setTimeout(() => { throw new Error('later') }, 5)",
+                1,
+            ),
+        ] {
+            std::fs::write(&script, format!("export function main() {{ {body} }}")).unwrap();
+            let output = Command::new(&executable)
+                .arg("run")
+                .arg(&script)
+                .arg("main")
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(code), "{body}: {output:?}");
         }
         std::fs::remove_file(script).unwrap();
     }
