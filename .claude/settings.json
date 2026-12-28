@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$CLAUDE_ENV_FILE\" ] || echo \"[ ! -r '$CLAUDE_PROJECT_DIR/.claude/hooks/shell.zsh' ] || . '$CLAUDE_PROJECT_DIR/.claude/hooks/shell.zsh'\" >> \"$CLAUDE_ENV_FILE\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
