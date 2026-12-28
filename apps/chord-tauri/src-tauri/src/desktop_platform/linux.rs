@@ -650,6 +650,42 @@ pub fn processes() -> Vec<DesktopProcess> {
         .collect()
 }
 
+// WM_NAME is Latin-1 by specification, though some apps store UTF-8 in it.
+fn decode_wm_name(value: Vec<u8>) -> String {
+    String::from_utf8(value)
+        .unwrap_or_else(|error| error.as_bytes().iter().copied().map(char::from).collect())
+}
+
+fn window_title(connection: &RustConnection, window: u32) -> Result<Option<String>> {
+    let utf8_name = connection
+        .intern_atom(false, b"_NET_WM_NAME")?
+        .reply()?
+        .atom;
+    let title = connection
+        .get_property(false, window, utf8_name, AtomEnum::ANY, 0, 256)?
+        .reply()?
+        .value;
+    if !title.is_empty() {
+        return Ok(Some(String::from_utf8_lossy(&title).into_owned()));
+    }
+    let title = connection
+        .get_property(false, window, AtomEnum::WM_NAME, AtomEnum::ANY, 0, 256)?
+        .reply()?
+        .value;
+    Ok((!title.is_empty()).then(|| decode_wm_name(title)))
+}
+
+#[cfg(test)]
+mod window_title_tests {
+    use super::*;
+
+    #[test]
+    fn decodes_latin_1_and_utf_8_wm_names() {
+        assert_eq!(decode_wm_name(b"Caf\xe9".to_vec()), "Café");
+        assert_eq!(decode_wm_name("Café".into()), "Café");
+    }
+}
+
 fn describe_window(
     connection: &RustConnection,
     screen: usize,
@@ -667,10 +703,7 @@ fn describe_window(
     let position = connection
         .translate_coordinates(window, root, 0, 0)?
         .reply()?;
-    let title = connection
-        .get_property(false, window, AtomEnum::WM_NAME, AtomEnum::ANY, 0, 256)?
-        .reply()?
-        .value;
+    let title = window_title(connection, window)?;
     Ok(crate::native_input::NativeWindow {
         window_id: window,
         process_id: process.pid as i32,
@@ -680,7 +713,7 @@ fn describe_window(
             width: f64::from(geometry.width),
             height: f64::from(geometry.height),
         },
-        title: (!title.is_empty()).then(|| String::from_utf8_lossy(&title).into_owned()),
+        title,
     })
 }
 
