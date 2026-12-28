@@ -83,10 +83,10 @@ pub(crate) const SIDED_MODIFIERS: [Key; 8] = {
         Key(ShiftRight),
         Key(ControlLeft),
         Key(ControlRight),
-        Key(MetaLeft),
-        Key(MetaRight),
         Key(AltLeft),
         Key(AltRight),
+        Key(MetaLeft),
+        Key(MetaRight),
     ]
 };
 
