@@ -22,13 +22,13 @@ import {
   useSettingsState,
 } from "@chord/dev.improve.chord.lib.state";
 import {
+  handleTitleBarMouseDown,
   SettingsInspectorProvider,
   useSettingsInspectorHost,
 } from "@chord/dev.improve.chord.routes.settings._components.inspector";
 import { LogStreamProvider } from "@chord/dev.improve.chord.routes.settings._components.log-stream";
 import { PermissionsDialog } from "@chord/dev.improve.chord.routes.settings._components.permissions-dialog";
 import { UpdateCard } from "@chord/dev.improve.chord.routes.settings._components.update-card";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Command,
@@ -112,15 +112,6 @@ const navigationGroups = [
   },
 ] as const;
 
-function handleTitleBarMouseDown(event: React.MouseEvent<HTMLElement>) {
-  if (event.buttons !== 1) {
-    return;
-  }
-
-  const window = getCurrentWindow();
-  void (event.detail === 2 ? window.toggleMaximize() : window.startDragging());
-}
-
 /** The sidebar's width until the person drags its edge: 15.5rem. */
 const SIDEBAR_WIDTH = 248;
 const SIDEBAR_MIN_WIDTH = 200;
@@ -162,10 +153,11 @@ function SettingsLayout({
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
+  const currentPage = navigationGroups
+    .map((group) => group.items.find((item) => pathname === item.to || pathname === `${item.to}/`))
+    .find((item) => item !== undefined);
   const isAdvancedPage = navigationGroups.some(
-    (group) =>
-      group.collapsible &&
-      group.items.some((item) => pathname === item.to || pathname === `${item.to}/`),
+    (group) => group.collapsible && group.items.some((item) => item === currentPage),
   );
   const [advancedOpen, setAdvancedOpen] = useState(isAdvancedPage);
   const appUpdate = useAppUpdateState();
@@ -204,10 +196,7 @@ function SettingsLayout({
   // The panel stays in the layout, collapsed while no page shows anything in it.
   const inspectorRef = usePanelRef();
   // The log fills the window and scrolls inside itself.
-  const fillsWindow = pathname === "/settings/log" || pathname === "/settings/log/";
-  const currentPage = navigationGroups
-    .map((group) => group.items.find((item) => pathname === item.to || pathname === `${item.to}/`))
-    .find((item) => item !== undefined);
+  const fillsWindow = currentPage?.to === "/settings/log";
 
   // Opens and closes the panel as pages show and hide it. Opening, it takes the width it was
   // last dragged to, short of squeezing the page; in a narrow window the sidebar narrows or
@@ -376,7 +365,7 @@ function SettingsLayout({
                     <CollapsibleContent>
                       <ul className="flex flex-col gap-0.5">
                         {group.items.map((item) => {
-                          const isActive = pathname === item.to || pathname === `${item.to}/`;
+                          const isActive = item === currentPage;
                           const Icon = item.icon;
 
                           return (

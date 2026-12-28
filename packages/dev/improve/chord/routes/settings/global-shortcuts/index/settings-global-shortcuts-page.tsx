@@ -1,14 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
-import {
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@chord/dev.improve.chord.components.ui.alert-dialog";
+import { ConfirmDialog } from "@chord/dev.improve.chord.components.ui.alert-dialog";
 import { GroupCard } from "@chord/dev.improve.chord.components.ui.group-card";
 import { StateQueries, useDesktopAppManagerState } from "@chord/dev.improve.chord.lib.state";
 import { ShortcutKeys } from "@chord/dev.improve.chord.routes.settings._components.shortcut-keys";
@@ -266,21 +258,14 @@ function GlobalShortcutRow({
       >
         <X size={14} aria-hidden="true" />
       </button>
-      <AlertDialogContent size="sm" isOpen={isConfirming} onOpenChange={setIsConfirming}>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Remove this shortcut?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Chords that use “{hotkeyTitle(mapping.hotkeyId)}” in {appLabel} stop working until their
-            package reserves a shortcut again.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={() => onRemove(mapping.shortcut)}>
-            Remove
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
+      <ConfirmDialog
+        isOpen={isConfirming}
+        onOpenChange={setIsConfirming}
+        title="Remove this shortcut?"
+        description={`Chords that use “${hotkeyTitle(mapping.hotkeyId)}” in ${appLabel} stop working until their package reserves a shortcut again.`}
+        action="Remove"
+        onConfirm={() => onRemove(mapping.shortcut)}
+      />
     </div>
   );
 }

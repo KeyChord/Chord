@@ -1,14 +1,6 @@
 import { useMutation } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
-import {
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@chord/dev.improve.chord.components.ui.alert-dialog";
+import { ConfirmDialog } from "@chord/dev.improve.chord.components.ui.alert-dialog";
 import { Button } from "@chord/dev.improve.chord.components.ui.button";
 import {
   DropdownMenu,
@@ -113,20 +105,14 @@ export function PackageActions({
         </DropdownMenu>
       )}
       {removable && (
-        <AlertDialogContent size="sm" isOpen={confirming} onOpenChange={setConfirming}>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Remove {name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Its chords stop working right away. You can install it again from the chord catalog.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => remove.mutate(repo.slug)}>
-              Remove
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+        <ConfirmDialog
+          isOpen={confirming}
+          onOpenChange={setConfirming}
+          title={`Remove ${name}?`}
+          description="Its chords stop working right away. You can install it again from the chord catalog."
+          action="Remove"
+          onConfirm={() => remove.mutate(repo.slug)}
+        />
       )}
     </div>
   );

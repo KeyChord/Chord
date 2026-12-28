@@ -31,9 +31,7 @@ export interface CodeEditorDiagnostic {
 	severity?: 'error' | 'warning' | 'info'
 }
 
-const languages = {
-	toml: StreamLanguage.define(toml),
-};
+const tomlLanguage = StreamLanguage.define(toml);
 
 /** Marks document replacements that come from the `value` prop rather than from typing. */
 const fromProp = Annotation.define<boolean>();
@@ -100,7 +98,6 @@ export function CodeEditor({
 	value,
 	onChange,
 	onSave,
-	language,
 	diagnostics,
 	readOnly = false,
 	className,
@@ -110,7 +107,6 @@ export function CodeEditor({
 	onChange: (value: string) => void
 	/** ⌘S; the browser's own save shortcut never fires inside the editor. */
 	onSave?: () => void
-	language?: keyof typeof languages
 	/** Replaces the editor's diagnostics whenever this array changes identity. They are
 	 * positions in the document as it is when they are set; edits afterwards move them along. */
 	diagnostics?: CodeEditorDiagnostic[]
@@ -122,7 +118,7 @@ export function CodeEditor({
 	const viewRef = useRef<EditorView | null>(null);
 	const callbacks = useRef({ onChange, onSave });
 	const readOnlyCompartment = useRef(new Compartment());
-	const initial = useRef({ value, language, readOnly, ariaLabel });
+	const initial = useRef({ value, readOnly, ariaLabel });
 
 	useLayoutEffect(() => {
 		callbacks.current = { onChange, onSave };
@@ -131,7 +127,7 @@ export function CodeEditor({
 	useLayoutEffect(() => {
 		const host = hostRef.current;
 		if (!host) return;
-		const { value, language, readOnly, ariaLabel } = initial.current;
+		const { value, readOnly, ariaLabel } = initial.current;
 		const view = new EditorView({
 			parent: host,
 			state: EditorState.create({
@@ -161,7 +157,7 @@ export function CodeEditor({
 					lintGutter(),
 					// Escape, then Tab, moves focus out of the editor.
 					keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
-					language ? languages[language] : [],
+					tomlLanguage,
 					syntaxHighlighting(highlightStyle),
 					theme,
 					readOnlyCompartment.current.of(EditorState.readOnly.of(readOnly)),

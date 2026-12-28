@@ -23,8 +23,6 @@ type InspectorHost = {
   target: HTMLElement | null;
   /** Shows the panel until the returned function is called. */
   show: () => () => void;
-  /** Hides the panel: asks the page showing it to close. */
-  requestClose: () => void;
   /** The page's close handler, called when the panel is collapsed by dragging. */
   setOnClose: (onClose: (() => void) | null) => void;
 };
@@ -45,8 +43,8 @@ export function useSettingsInspectorHost() {
   }, []);
   const requestClose = useCallback(() => onClose.current?.(), []);
   const host = useMemo<InspectorHost>(
-    () => ({ target, show, requestClose, setOnClose }),
-    [target, show, requestClose, setOnClose],
+    () => ({ target, show, setOnClose }),
+    [target, show, setOnClose],
   );
   return { open: shown > 0, setTarget, requestClose, host };
 }
@@ -86,9 +84,9 @@ export function SettingsInspector({
   return host.target ? createPortal(children, host.target) : null;
 }
 
-function handleTitleBarMouseDown(event: MouseEvent<HTMLElement>) {
-  // Only the bar itself moves the window, not its buttons.
-  if (event.buttons !== 1 || event.target !== event.currentTarget) return;
+/** Moves the window by a title bar, whose buttons stop the press from reaching it. */
+export function handleTitleBarMouseDown(event: MouseEvent<HTMLElement>) {
+  if (event.buttons !== 1) return;
   const window = getCurrentWindow();
   void (event.detail === 2 ? window.toggleMaximize() : window.startDragging());
 }
@@ -131,6 +129,7 @@ export function SettingsInspectorHeader({
         aria-label={closeLabel}
         title={closeLabel}
         className="flex size-7 shrink-0 items-center justify-center rounded-lg text-foreground/60 outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        onMouseDown={(event) => event.stopPropagation()}
         onClick={onClose}
       >
         <PanelRightClose className="size-4" strokeWidth={1.8} />

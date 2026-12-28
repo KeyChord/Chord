@@ -1,16 +1,7 @@
 import { toast } from "@chord/dev.improve.chord.components.ui.toast";
 import { useMutation } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@chord/dev.improve.chord.components.ui.alert-dialog";
+import { AlertDialog, ConfirmDialog } from "@chord/dev.improve.chord.components.ui.alert-dialog";
 import { Button } from "@chord/dev.improve.chord.components.ui.button";
 import { GroupCard } from "@chord/dev.improve.chord.components.ui.group-card";
 import { RotateCcw } from "lucide-react";
@@ -40,29 +31,12 @@ export function ResetChordsCard() {
             {resetDefaultChordsMutation.isPending ? "Resetting…" : "Reset…"}
           </Button>
 
-          <AlertDialogContent size="sm">
-            <AlertDialogHeader>
-              <AlertDialogTitle>Reset packages to defaults?</AlertDialogTitle>
-              <AlertDialogDescription>
-                Chord replaces your installed packages with its default set. Your local chords
-                aren&apos;t changed, and downloaded versions are kept for reuse.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={resetDefaultChordsMutation.isPending}>
-                Cancel
-              </AlertDialogCancel>
-              <AlertDialogAction
-                variant="destructive"
-                disabled={resetDefaultChordsMutation.isPending}
-                onClick={() => {
-                  resetDefaultChordsMutation.mutate();
-                }}
-              >
-                Reset
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
+          <ConfirmDialog
+            title="Reset packages to defaults?"
+            description="Chord replaces your installed packages with its default set. Your local chords aren't changed, and downloaded versions are kept for reuse."
+            action="Reset"
+            onConfirm={() => resetDefaultChordsMutation.mutate()}
+          />
         </AlertDialog>
       }
     />

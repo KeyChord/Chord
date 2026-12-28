@@ -1,7 +1,7 @@
 import { AlertDialog as HeroAlertDialog } from "@heroui/react/alert-dialog";
 import { Description } from "@heroui/react/description";
 import { Button } from "@chord/dev.improve.chord.components.ui.button";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 function AlertDialog({
   open,
@@ -40,6 +40,34 @@ function AlertDialogCancel(props: ComponentProps<typeof Button>) {
 function AlertDialogAction(props: ComponentProps<typeof Button>) {
   return <Button {...props} slot="close" />;
 }
+/** Asks before one destructive action; `action` names its button. */
+function ConfirmDialog({
+  title,
+  description,
+  action,
+  onConfirm,
+  ...props
+}: Pick<ComponentProps<typeof AlertDialogContent>, "isOpen" | "onOpenChange"> & {
+  title: ReactNode;
+  description: ReactNode;
+  action: string;
+  onConfirm: () => void;
+}) {
+  return (
+    <AlertDialogContent size="sm" {...props}>
+      <AlertDialogHeader>
+        <AlertDialogTitle>{title}</AlertDialogTitle>
+        <AlertDialogDescription>{description}</AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogAction variant="destructive" onClick={onConfirm}>
+          {action}
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  );
+}
 export {
   AlertDialog,
   AlertDialogContent,
@@ -49,4 +77,5 @@ export {
   AlertDialogFooter,
   AlertDialogCancel,
   AlertDialogAction,
+  ConfirmDialog,
 };

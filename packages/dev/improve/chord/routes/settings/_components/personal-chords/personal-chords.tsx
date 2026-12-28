@@ -10,16 +10,7 @@ import type {
 } from "@chord/dev.improve.chord.lib.typeshare";
 import { useMutation, useQuery, useQueryClient } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@chord/dev.improve.chord.components.ui.alert-dialog";
+import { AlertDialog, ConfirmDialog } from "@chord/dev.improve.chord.components.ui.alert-dialog";
 import { Button } from "@chord/dev.improve.chord.components.ui.button";
 import type { CodeEditorDiagnostic } from "@chord/dev.improve.chord.components.ui.code-editor";
 import {
@@ -150,7 +141,7 @@ export function PersonalChordsContent({
 }) {
   const [selected, setSelected] = useState<FileRef | null>(null);
   const [edits, updateEdit] = useDrafts("chords-files", isEdit);
-  const [addingTo, setAddingTo] = useState<string | null>(null);
+  const [addingFile, setAddingFile] = useState(false);
   const current = currentFile(listing.packages, selected);
   const existing = listing.packages.map((pkg) => pkg.dirname);
   // Hiding the editor keeps its draft; the file's row says it's unsaved.
@@ -218,13 +209,12 @@ export function PersonalChordsContent({
         {listing.packages.length > 0 && (
           <AddFileButton
             packages={listing.packages}
-            defaultDirname={addingTo ?? DEFAULT_PACKAGE}
             appIds={appIds}
             apps={apps}
-            open={addingTo !== null}
-            onOpenChange={(open) => setAddingTo(open ? (addingTo ?? DEFAULT_PACKAGE) : null)}
+            open={addingFile}
+            onOpenChange={setAddingFile}
             onOpen={(file) => {
-              setAddingTo(null);
+              setAddingFile(false);
               setSelected(file);
             }}
           />
@@ -358,8 +348,8 @@ function PackageSection({
 
 const FILE_MANAGER = { macos: "Finder", windows: "File Explorer", linux: "File Manager" };
 
-function OpenInFinderButton({ dirname, label }: { dirname?: string; label: string }) {
-  const open = useMutation({ mutationFn: () => taurpc.openPersonalPackage(dirname ?? null) });
+function OpenInFinderButton({ label }: { label: string }) {
+  const open = useMutation({ mutationFn: () => taurpc.openPersonalPackage() });
   return (
     <button
       type="button"
@@ -490,7 +480,6 @@ function FileIcon({
 /** A sheet that adds a chords file for every app or one app, then opens it. */
 function AddFileButton({
   packages,
-  defaultDirname,
   appIds,
   apps,
   open,
@@ -498,7 +487,6 @@ function AddFileButton({
   onOpen,
 }: {
   packages: PersonalPackageFiles[];
-  defaultDirname: string;
   appIds: string[];
   apps: Record<string, DesktopAppMetadata>;
   open: boolean;
@@ -510,7 +498,7 @@ function AddFileButton({
   const [appId, setAppId] = useState("");
   const [invalid, setInvalid] = useState(false);
   const dirname =
-    packages.find((pkg) => pkg.dirname === (chosenDirname ?? defaultDirname))?.dirname ??
+    packages.find((pkg) => pkg.dirname === (chosenDirname ?? DEFAULT_PACKAGE))?.dirname ??
     packages[0]?.dirname ??
     DEFAULT_PACKAGE;
   const files = packages.find((pkg) => pkg.dirname === dirname)?.files ?? [];
@@ -740,20 +728,18 @@ function FileEditor({
   if (contents === undefined) {
     return (
       <div className="min-h-0 flex-1 px-4 pb-3">
-        <div>
-          {fileQuery.isError ? (
-            <div role="alert" className="space-y-2">
-              <ErrorMessage error={fileQuery.error} />
-              <button type="button" className="mac-button" onClick={() => void fileQuery.refetch()}>
-                Retry
-              </button>
-            </div>
-          ) : (
-            <p role="status" className="mac-row-subtitle">
-              Loading {path}…
-            </p>
-          )}
-        </div>
+        {fileQuery.isError ? (
+          <div role="alert" className="space-y-2">
+            <ErrorMessage error={fileQuery.error} />
+            <button type="button" className="mac-button" onClick={() => void fileQuery.refetch()}>
+              Retry
+            </button>
+          </div>
+        ) : (
+          <p role="status" className="mac-row-subtitle">
+            Loading {path}…
+          </p>
+        )}
       </div>
     );
   }
@@ -780,7 +766,6 @@ function FileEditor({
           <Suspense fallback={<div role="status" aria-label="Loading editor" className="h-full" />}>
             <CodeEditor
               aria-label={`Contents of ${path}`}
-              language="toml"
               value={value}
               onChange={(draft) => {
                 onEdit((current) => {
@@ -845,20 +830,16 @@ function DeleteFileButton({
         Delete…
       </Button>
 
-      <AlertDialogContent size="sm">
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete this file?</AlertDialogTitle>
-          <AlertDialogDescription>
+      <ConfirmDialog
+        title="Delete this file?"
+        description={
+          <>
             <code>{path}</code> and its chords are removed, and Chord reloads without them.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={onDelete}>
-            Delete
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
+          </>
+        }
+        action="Delete"
+        onConfirm={onDelete}
+      />
     </AlertDialog>
   );
 }
