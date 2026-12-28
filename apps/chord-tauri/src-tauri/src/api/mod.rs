@@ -77,7 +77,7 @@ pub trait Api {
     async fn remove_local_chord_folder(path: String) -> AppResult<()>;
     async fn list_personal_packages() -> AppResult<PersonalPackages>;
     async fn create_personal_package(dirname: String) -> AppResult<()>;
-    async fn open_personal_package(dirname: Option<String>) -> AppResult<()>;
+    async fn open_personal_package() -> AppResult<()>;
     async fn read_personal_chords_file(dirname: String, pathslug: String) -> AppResult<String>;
     async fn save_personal_chords_file(
         dirname: String,
