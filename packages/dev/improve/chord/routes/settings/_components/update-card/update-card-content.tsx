@@ -1,4 +1,3 @@
-import { cn } from "@chord/com.npmjs.utils-cn";
 import { Button } from "@chord/dev.improve.chord.components.ui.button";
 import type { AppUpdateState } from "@chord/dev.improve.chord.lib.typeshare";
 import { ProgressBar } from "@heroui/react/progress-bar";
@@ -14,11 +13,9 @@ const TITLES: Record<OfferedUpdate["status"], string> = {
 export function UpdateCardContent({
   update,
   onInstall,
-  className,
 }: {
   update: OfferedUpdate;
   onInstall: () => void;
-  className?: string;
 }) {
   const title = TITLES[update.status];
   // Rust sends null until the download reports its size.
@@ -29,7 +26,7 @@ export function UpdateCardContent({
   return (
     <section
       aria-label="Chord update"
-      className={cn("rounded-xl border border-border bg-surface p-3 shadow-sm", className)}
+      className="rounded-xl border border-border bg-surface p-3 shadow-sm"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">

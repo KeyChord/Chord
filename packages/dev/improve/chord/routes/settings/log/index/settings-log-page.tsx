@@ -3,9 +3,8 @@ import { Input } from "@chord/dev.improve.chord.components.ui.input";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
 import { Button } from "@chord/dev.improve.chord.components.ui.button";
 import {
-  MAX_LOG_TEXT_BYTES,
   type AppLogLevel,
-  logMessageBytes,
+  capEntries,
   truncateLogMessage,
   useLogStream,
 } from "@chord/dev.improve.chord.routes.settings._components.log-stream";
@@ -38,24 +37,10 @@ const DIVIDER_TEXT = "-".repeat(120);
 const MAX_HIGHLIGHTS_PER_MESSAGE = 20;
 const MAX_LOCAL_ROWS = 256;
 const MAX_SEARCH_MATCHES = 10_000;
-
-function capLocalRows(rows: LocalLogRow[]) {
-  const retained: LocalLogRow[] = [];
-  let retainedBytes = 0;
-  for (let index = rows.length - 1; index >= 0 && retained.length < MAX_LOCAL_ROWS; index -= 1) {
-    const row = rows[index];
-    const message = truncateLogMessage(row.message);
-    const normalized = message === row.message ? row : { ...row, message };
-    const rowBytes = logMessageBytes(normalized.message);
-    if (retained.length > 0 && retainedBytes + rowBytes > MAX_LOG_TEXT_BYTES) {
-      break;
-    }
-    retained.push(normalized);
-    retainedBytes += rowBytes;
-  }
-  retained.reverse();
-  return retained;
-}
+/** The see-through text area lies over the highlighted text, so both need the same font. */
+const monospace = {
+  fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+};
 
 function commandPrompt(command: string) {
   const trimmed = command.trim();
@@ -204,18 +189,21 @@ export function SettingsLogPage() {
 
   function appendLocalRows(afterEntry: number, rows: { kind: LocalRowKind; message: string }[]) {
     setLocalRows((previous) =>
-      capLocalRows([
-        ...previous,
-        ...rows.map((row) => {
-          localRowIdRef.current += 1;
-          return {
-            ...row,
-            message: truncateLogMessage(row.message),
-            afterEntry,
-            id: localRowIdRef.current,
-          };
-        }),
-      ]),
+      capEntries(
+        [
+          ...previous,
+          ...rows.map((row) => {
+            localRowIdRef.current += 1;
+            return {
+              ...row,
+              message: truncateLogMessage(row.message),
+              afterEntry,
+              id: localRowIdRef.current,
+            };
+          }),
+        ],
+        MAX_LOCAL_ROWS,
+      ),
     );
   }
 
@@ -266,32 +254,28 @@ export function SettingsLogPage() {
   return (
     <section className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex shrink-0 items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5">
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            disabled={logText.length === 0}
-            onClick={() => {
-              copyLogs.mutate();
-            }}
-          >
-            {copied ? <Check /> : <Copy />}
-            {copied ? "Copied" : "Copy"}
-          </Button>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={logText.length === 0 || isRunningCommand}
-            onClick={clearLogs}
-          >
-            <Trash2 />
-            Clear
-          </Button>
-        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={logText.length === 0}
+          onClick={() => {
+            copyLogs.mutate();
+          }}
+        >
+          {copied ? <Check /> : <Copy />}
+          {copied ? "Copied" : "Copy"}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={logText.length === 0 || isRunningCommand}
+          onClick={clearLogs}
+        >
+          <Trash2 />
+          Clear
+        </Button>
       </div>
 
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden border bg-white shadow-sm dark:bg-zinc-900">
@@ -358,9 +342,7 @@ export function SettingsLogPage() {
             ref={backdropRef}
             aria-hidden="true"
             className="pointer-events-none absolute left-0 top-0 m-0 w-full whitespace-pre-wrap break-words px-3.5 py-3 text-[11.5px] leading-[1.55]"
-            style={{
-              fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-            }}
+            style={monospace}
           >
             {displayRows.map((row) =>
               row.kind === "local" && row.row.kind === "divider" ? (
@@ -393,9 +375,7 @@ export function SettingsLogPage() {
           <textarea
             ref={scrollRef}
             className="absolute inset-0 z-10 size-full resize-none overflow-auto whitespace-pre-wrap break-words border-0 bg-transparent px-3.5 py-3 text-[11.5px] leading-[1.55] text-transparent caret-zinc-900 dark:caret-zinc-100 outline-none placeholder:text-zinc-400 selection:bg-zinc-300/60 selection:text-transparent"
-            style={{
-              fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-            }}
+            style={monospace}
             value={logText}
             placeholder="No log entries yet. New app activity will appear here."
             readOnly
@@ -412,9 +392,7 @@ export function SettingsLogPage() {
         >
           <span
             className="shrink-0 select-none text-xs font-semibold text-zinc-500 dark:text-zinc-400"
-            style={{
-              fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-            }}
+            style={monospace}
           >
             chord
           </span>

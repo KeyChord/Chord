@@ -1,4 +1,11 @@
-import { CAPS_SPACE_LABEL, ActivationKeyLabel, hasKeySymbol, Kbd, KbdGroup, KeyLabel } from "@chord/dev.improve.chord.components.ui.kbd";
+import {
+  CAPS_SPACE_LABEL,
+  ActivationKeyLabel,
+  hasKeySymbol,
+  Kbd,
+  KbdGroup,
+  KeyLabel,
+} from "@chord/dev.improve.chord.components.ui.kbd";
 import getPrettyKey from "pretty-key";
 
 // Key names used in shortcuts that pretty-key doesn't recognize.
@@ -13,38 +20,36 @@ const KEY_ALIASES = new Map([
 
 export function ActivationShortcutKeys({ label }: { label: string }) {
   return (
-    <Kbd className="shortcut-key" data-symbol={label === CAPS_SPACE_LABEL ? "" : undefined} title={label}>
+    <Kbd
+      className="shortcut-key"
+      data-symbol={label === CAPS_SPACE_LABEL ? "" : undefined}
+      title={label}
+    >
       <ActivationKeyLabel label={label} />
     </Kbd>
   );
 }
 
 export function ShortcutKeys({ shortcut }: { shortcut: string }) {
-  const chords = shortcut.split(" ").reduce<{ id: string; keys: string[] }[]>((items, chord) => {
-    const prefix = items.length > 0 ? `${items.at(-1)?.id ?? ""} ${chord}` : chord;
-    items.push({
-      id: prefix,
-      keys: chord.split("+"),
-    });
-    return items;
-  }, []);
+  const chords = shortcut.split(" ").map((chord) => chord.split("+"));
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {chords.map((chord, index) => {
-        const capsSpace = index === 0
-          && /^(caps|caps_?lock)$/i.test(chord.keys[0] ?? "")
-          && /^space(bar)?$/i.test(chord.keys[1] ?? "");
-        const keys = capsSpace ? chord.keys.slice(2) : chord.keys;
+      {chords.map((chordKeys, index) => {
+        const capsSpace =
+          index === 0 &&
+          /^(caps|caps_?lock)$/i.test(chordKeys[0] ?? "") &&
+          /^space(bar)?$/i.test(chordKeys[1] ?? "");
+        const keys = capsSpace ? chordKeys.slice(2) : chordKeys;
         return (
-          <div key={`${shortcut}:${chord.id}`} className="flex items-center gap-1.5">
+          <div key={index} className="flex items-center gap-1.5">
             <KbdGroup>
               {capsSpace && <ActivationShortcutKeys label={CAPS_SPACE_LABEL} />}
               {keys.map((key) => (
                 <ShortcutKey key={key} shortcutKey={key} />
               ))}
             </KbdGroup>
-            {chord.id !== chords.at(-1)?.id ? (
+            {index < chords.length - 1 ? (
               <span className="text-xs text-muted-foreground">then</span>
             ) : null}
           </div>

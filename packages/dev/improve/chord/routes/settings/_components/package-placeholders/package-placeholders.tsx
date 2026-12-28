@@ -121,7 +121,7 @@ function PlaceholderRow({ entry, app }: { entry: PlaceholderEntry; app?: Desktop
         if (dirty && trimmed) save.mutate(trimmed);
       }}
     >
-      {appLabel && <AppIcon appMetadata={app} label={appLabel} tooltip={entry.appId} />}
+      {appLabel && <AppIcon appMetadata={app} label={appLabel} tooltip={entry.appId!} />}
       <div className="mac-row-text">
         <label htmlFor={inputId} className="mac-row-title">
           <span className="text-foreground">{label}</span>

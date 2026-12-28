@@ -3,8 +3,8 @@ import { attachLogger, LogLevel } from "@tauri-apps/plugin-log";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 const MAX_LOG_ENTRIES = 2_000;
-export const MAX_LOG_MESSAGE_BYTES = 64 * 1024;
-export const MAX_LOG_TEXT_BYTES = 2 * 1024 * 1024;
+const MAX_LOG_MESSAGE_BYTES = 64 * 1024;
+const MAX_LOG_TEXT_BYTES = 2 * 1024 * 1024;
 
 const LOG_BATCH_INTERVAL_MS = 50;
 const TRUNCATION_MARKER = "\n[log message truncated]";
@@ -29,18 +29,6 @@ interface LogStreamValue {
 
 const LogStreamContext = createContext<LogStreamValue | null>(null);
 
-function normalizeLevel(level: string): AppLogLevel {
-  switch (level.toLowerCase()) {
-    case "trace":
-    case "debug":
-    case "warn":
-    case "error":
-      return level.toLowerCase() as AppLogLevel;
-    default:
-      return "info";
-  }
-}
-
 function levelFromTauri(level: LogLevel): AppLogLevel {
   switch (level) {
     case LogLevel.Trace:
@@ -56,7 +44,7 @@ function levelFromTauri(level: LogLevel): AppLogLevel {
   }
 }
 
-export function logMessageBytes(message: string) {
+function logMessageBytes(message: string) {
   return message.length * 2;
 }
 
@@ -74,22 +62,17 @@ export function truncateLogMessage(message: string) {
   return `${message.slice(0, end)}${TRUNCATION_MARKER}`;
 }
 
-function normalizeEntry<T extends ReceivedEntry>(entry: T): T {
-  const message = truncateLogMessage(entry.message);
-  return message === entry.message ? entry : { ...entry, message };
-}
-
-function capEntries<T extends ReceivedEntry>(entries: T[]) {
+/** Drops the oldest entries over the limits. Their messages are truncated on arrival. */
+export function capEntries<T extends { level?: string; message: string }>(
+  entries: T[],
+  limit = MAX_LOG_ENTRIES,
+) {
   const retained: T[] = [];
   let retainedBytes = 0;
 
-  for (
-    let index = entries.length - 1;
-    index >= 0 && retained.length < MAX_LOG_ENTRIES;
-    index -= 1
-  ) {
-    const entry = normalizeEntry(entries[index]);
-    const entryBytes = logMessageBytes(entry.message) + logMessageBytes(entry.level);
+  for (let index = entries.length - 1; index >= 0 && retained.length < limit; index -= 1) {
+    const entry = entries[index];
+    const entryBytes = logMessageBytes(entry.message) + logMessageBytes(entry.level ?? "");
     if (retained.length > 0 && retainedBytes + entryBytes > MAX_LOG_TEXT_BYTES) {
       break;
     }
@@ -172,7 +155,7 @@ export function LogStreamProvider({ children }: { children: React.ReactNode }) {
           if (cancelled) {
             return;
           }
-          queueLiveEntry(normalizeEntry({ level: levelFromTauri(level), message }));
+          queueLiveEntry({ level: levelFromTauri(level), message: truncateLogMessage(message) });
         });
         if (cancelled) {
           unlisten();
@@ -187,7 +170,7 @@ export function LogStreamProvider({ children }: { children: React.ReactNode }) {
 
       try {
         const history = (await taurpc.getAppLogs()).map((entry) => ({
-          level: normalizeLevel(entry.level),
+          level: entry.level as AppLogLevel,
           message: truncateLogMessage(entry.message),
         }));
         // Entries still waiting for the next batch are in the history too.

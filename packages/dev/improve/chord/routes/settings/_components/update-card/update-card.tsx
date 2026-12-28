@@ -3,7 +3,7 @@ import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
 import { useAppUpdateState } from "@chord/dev.improve.chord.lib.state";
 import { UpdateCardContent } from "#update-card-content";
 
-export function UpdateCard({ className }: { className?: string }) {
+export function UpdateCard() {
   const appUpdate = useAppUpdateState();
   const installUpdate = useMutation({ mutationFn: () => taurpc.installUpdate() });
 
@@ -14,7 +14,6 @@ export function UpdateCard({ className }: { className?: string }) {
   return (
     <UpdateCardContent
       update={appUpdate.data}
-      className={className}
       onInstall={() => {
         installUpdate.mutate();
       }}

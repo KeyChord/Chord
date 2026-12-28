@@ -12,7 +12,7 @@ export function AppIcon({
 }: {
   appMetadata?: DesktopAppMetadata;
   label: string;
-  tooltip?: string;
+  tooltip: string;
 }) {
   const fallback = label.trim().charAt(0).toUpperCase() || "?";
   const icon = (
@@ -25,10 +25,6 @@ export function AppIcon({
       <span className="sr-only">{label}</span>
     </div>
   );
-
-  if (!tooltip) {
-    return icon;
-  }
 
   return (
     <Tooltip>
