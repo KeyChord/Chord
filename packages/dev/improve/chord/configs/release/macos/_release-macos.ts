@@ -39,7 +39,10 @@ const productName: string = config.productName ?? "Chord";
 const timestampArgs = process.env.CODESIGN_NO_TIMESTAMP ? [] : ["--timestamp"];
 
 const tauriScript = path.join(appDir, "_tauri.ts");
-await $`${process.execPath} ${tauriScript} build --bundles app`.cwd(appDir);
+// Otherwise tauri archives the app for the updater and demands the signing key, even for
+// `--bundles app`. The archive is made below, once the app is re-signed and notarized.
+const tauriConfig = JSON.stringify({ bundle: { createUpdaterArtifacts: false } });
+await $`${process.execPath} ${tauriScript} build --bundles app --config ${tauriConfig}`.cwd(appDir);
 
 const bundleDir = path.join(srcTauri, "target/release/bundle/macos");
 const app = path.join(bundleDir, `${productName}.app`);
