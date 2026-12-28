@@ -142,13 +142,11 @@ impl PersonalPackageRegistry {
     /// Adds a chord that runs in every app to the starter package's chords file, without
     /// disturbing what is already in the file, including its comments.
     pub fn add_global_chord(&self, sequence: &str, name: &str, shell: &str) -> anyhow::Result<()> {
-        let contents = self.read_file(DEFAULT_PERSONAL_PACKAGE, GLOBAL_CHORDS_FILE)?;
-        let updated = insert_chord(&contents, sequence, name, shell)?;
-        self.save_file(
-            DEFAULT_PERSONAL_PACKAGE,
-            GLOBAL_CHORDS_FILE,
-            &updated,
-            Some(&contents),
+        add_global_chord(
+            &self.package_root(DEFAULT_PERSONAL_PACKAGE)?,
+            sequence,
+            name,
+            shell,
         )
     }
 
@@ -379,6 +377,26 @@ fn create_package(dir: &Path, dirname: &str) -> anyhow::Result<()> {
 fn read_file(root: &Path, pathslug: &str) -> anyhow::Result<String> {
     let path = chords_file_path(root, pathslug)?;
     fs::read_to_string(&path).with_context(|| format!("Failed to read {pathslug}"))
+}
+
+/// Starts the file again when the user has deleted it.
+fn add_global_chord(root: &Path, sequence: &str, name: &str, shell: &str) -> anyhow::Result<()> {
+    let current = match read_file(root, GLOBAL_CHORDS_FILE) {
+        Ok(contents) => Some(contents),
+        Err(error)
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|error| error.kind() == ErrorKind::NotFound) =>
+        {
+            None
+        }
+        Err(error) => return Err(error),
+    };
+    let contents = current
+        .clone()
+        .unwrap_or_else(|| starter_contents(DEFAULT_PERSONAL_PACKAGE));
+    let updated = insert_chord(&contents, sequence, name, shell)?;
+    save_file(root, GLOBAL_CHORDS_FILE, &updated, current.as_deref())
 }
 
 /// The same checks the loader makes before compiling a chords file.
@@ -788,6 +806,21 @@ mod tests {
             "{}",
             missing_name.message
         );
+    }
+
+    #[test]
+    fn adding_a_chord_starts_a_deleted_file_again() {
+        let dir = temporary_dir();
+        create_package(&dir, DEFAULT_PERSONAL_PACKAGE).unwrap();
+        let root = dir.join(DEFAULT_PERSONAL_PACKAGE);
+        delete_file(&root, GLOBAL_CHORDS_FILE).unwrap();
+        add_global_chord(&root, "/s", "Safari", "open").unwrap();
+        add_global_chord(&root, "/t", "Terminal", "open").unwrap();
+        let contents = read_file(&root, GLOBAL_CHORDS_FILE).unwrap();
+        let parsed: toml::Table = contents.parse().unwrap();
+        assert_eq!(parsed["chords"]["/s"]["name"].as_str(), Some("Safari"));
+        assert_eq!(parsed["chords"]["/t"]["name"].as_str(), Some("Terminal"));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(unix)]
