@@ -17,7 +17,9 @@ const HEALTHY_WINDOW: Duration = Duration::from_secs(60);
 pub(super) const IDLE_EXIT: Duration = Duration::from_secs(120);
 
 struct Registration {
-    request: Request,
+    /// The request as it was sent. It includes the handler's whole chords file, which
+    /// takes about ten times the memory once parsed.
+    message: Message,
     /// The handler's ID in the current worker, or why it didn't load there.
     remote_id: Result<String, String>,
 }
@@ -304,7 +306,7 @@ impl PackageSupervisor {
             let mut ids = HashMap::new();
             for id in &state.registration_order {
                 let registration = &state.registrations[id];
-                let restored = worker.request(registration.request.clone()).await;
+                let restored = worker.send(registration.message.clone()).await;
                 let restored = match restored {
                     Err(error) if worker.failure.lock().is_some() => return Err(error),
                     restored => restored,
@@ -432,7 +434,6 @@ impl PackageSupervisor {
         mut request: Request,
     ) -> Result<serde_json::Value> {
         self.ensure_ready(state).await?;
-        let registration = matches!(request, Request::Register { .. }).then(|| request.clone());
         match &mut request {
             Request::Invoke { action, .. } => {
                 let registration = state
@@ -459,12 +460,15 @@ impl PackageSupervisor {
         }
         // Send once. A disconnected action may already have changed the app;
         // recovery restores factories but never replays the interrupted action.
-        let result = state.worker.request(request).await;
+        let message = state.worker.message(&request)?;
+        let registration = matches!(request, Request::Register { .. }).then(|| message.clone());
+        drop(request);
+        let result = state.worker.send(message).await;
         if state.worker.failure.lock().is_some() {
             state.observe_failure();
         }
         let value = result?;
-        if let Some(request) = registration {
+        if let Some(message) = registration {
             let remote_id = value
                 .as_str()
                 .context("invalid handler ID from package worker")?
@@ -474,7 +478,7 @@ impl PackageSupervisor {
             state.registrations.insert(
                 id.clone(),
                 Registration {
-                    request,
+                    message,
                     remote_id: Ok(remote_id),
                 },
             );
@@ -782,6 +786,68 @@ export default function(label) {{
         assert!(hung.unwrap_err().to_string().contains("timed out"));
         queued.unwrap();
         assert_eq!(fixture.actions(), ["first:hang", "first:queued"]);
+        supervisor.stop();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a freshly built chord executable; see tests/package-isolation/README.md"]
+    async fn supervisor_restores_a_handler_with_exactly_what_it_first_got() {
+        let fixture = Fixture::new();
+        let supervisor = fixture.supervisor().await;
+        let seen = fixture.0.join("seen.txt");
+        let source = format!(
+            r#"
+import {{ appendFileSync }} from "node:fs";
+export default function(...args) {{
+    appendFileSync({}, Bun.inspect([this, args], {{ depth: 9 }}) + "\n---\n");
+    if (args[0] === "broken") throw new Error("broken factory");
+    return () => {{}};
+}}
+"#,
+            serde_json::to_string(&seen).unwrap()
+        );
+        let module = fixture.0.join("js/seen.js");
+        std::fs::write(&module, source).unwrap();
+        let register = |args: Vec<toml::Value>, raw: serde_json::Value| {
+            supervisor.request(Request::Register {
+                module: module.to_string_lossy().into_owned(),
+                raw,
+                pathslug: "chords/dev/fixture/macos.toml".into(),
+                app_id: Some("dev.fixture".into()),
+                args,
+            })
+        };
+        let raw = serde_json::json!({"name":"雪","chords":{"b":{"args":[1.5,null]},"a":"\n"}});
+        // These need the TOML fallback on the way to the worker.
+        let args = vec![
+            toml::Value::Float(f64::NAN),
+            toml::Value::Datetime("2026-10-12T14:02:17-04:00".parse().unwrap()),
+            i64::MAX.into(),
+        ];
+        register(args, raw.clone()).await.unwrap();
+        register(vec!["plain".into()], raw.clone()).await.unwrap();
+        let sent = || {
+            let text = std::fs::read_to_string(&seen).unwrap();
+            let seen = text.split_terminator("\n---\n").map(str::to_string);
+            seen.collect::<Vec<_>>()
+        };
+        let first = sent();
+        assert_eq!(first.len(), 2);
+        assert!(
+            first[0].contains("雪") && first[0].contains("2026-10-12"),
+            "{first:?}"
+        );
+
+        // Neither of these is registered, so a restart doesn't try them again.
+        let broken = register(vec!["broken".into()], raw).await;
+        assert!(broken.unwrap_err().to_string().contains("broken factory"));
+        let large = register(vec![], "x".repeat(MAX_FRAME_BYTES).into()).await;
+        assert!(large.unwrap_err().to_string().contains("can't send this"));
+
+        std::fs::remove_file(&seen).unwrap();
+        supervisor.abort();
+        supervisor.request(Request::Ping).await.unwrap();
+        assert_eq!(sent(), first);
         supervisor.stop();
     }
 
