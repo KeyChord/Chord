@@ -126,8 +126,8 @@ export function ChordKeysPanel({
         >
           <p>
             Chord found a chords folder from an earlier install that it hasn't been allowed to use,
-            so a new chord wouldn't run. Chords in this folder can run code on your Mac, so only
-            allow it if you recognize it.
+            so a new chord wouldn't run. Chords in this folder can run code on your computer, so
+            only allow it if you recognize it.
           </p>
           <code className="block break-all text-[11.5px]">{blockedFolder.path}</code>
           <Button

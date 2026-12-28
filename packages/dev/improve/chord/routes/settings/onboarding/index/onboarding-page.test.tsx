@@ -160,7 +160,7 @@ test("a chords folder Chord may not use explains why and offers to allow it", ()
   const html = render(<ChordKeysPanel {...keysPanel} blockedFolder={blockedFolder} />);
   expect(html).toContain("/Users/me/.chord/packages/default");
   expect(html).toContain("wouldn&#x27;t run");
-  expect(html).toContain("can run code");
+  expect(html).toContain("can run code on your computer");
   expect(html).toContain("Allow This Folder");
 });
 
