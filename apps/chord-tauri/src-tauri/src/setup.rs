@@ -163,7 +163,7 @@ pub fn setup(app: &mut tauri::App) -> Result<()> {
         log::error!("Failed to load permissions: {e}");
     }
 
-    log::info!("Pre-warming chorder UI");
+    #[cfg(target_os = "macos")]
     if let Err(e) = state.chord_mode_manager().panel.preload() {
         log::error!("Failed to preload chorder UI: {e}");
     }
@@ -177,7 +177,6 @@ pub fn setup(app: &mut tauri::App) -> Result<()> {
         check_package_updates(packages_handle).await;
     });
 
-    // Create tray
     if let Err(error) = tauri_app::tray::create_tray(handle.clone()) {
         log::error!("Failed to create tray: {error:#}");
     }

@@ -94,6 +94,23 @@ pub struct ChordModePanel {
     observable: ChordPanelObservable,
 }
 
+/// Runs `operation` on the main thread and waits for its result.
+pub(crate) fn run_on_main_thread_sync(
+    handle: &AppHandle,
+    operation: impl FnOnce() -> Result<()> + Send + 'static,
+) -> Result<()> {
+    if MainThreadMarker::new().is_some() {
+        return operation();
+    }
+
+    let (tx, rx) = mpsc::sync_channel(1);
+    handle.run_on_main_thread(move || {
+        let _ = tx.send(operation());
+    })?;
+    rx.recv()
+        .map_err(|_| anyhow::anyhow!("main-thread operation was cancelled"))?
+}
+
 impl ChordModePanel {
     fn nonactivating_style_mask() -> StyleMask {
         StyleMask::empty().borderless().nonactivating_panel()
@@ -124,22 +141,6 @@ impl ChordModePanel {
             "chord-mode panel must pass all mouse events through to underlying windows"
         );
         Ok(())
-    }
-
-    fn run_on_main_thread_sync<F>(&self, operation: F) -> Result<()>
-    where
-        F: FnOnce() -> Result<()> + Send + 'static,
-    {
-        if MainThreadMarker::new().is_some() {
-            return operation();
-        }
-
-        let (tx, rx) = mpsc::sync_channel(1);
-        self.handle.run_on_main_thread(move || {
-            let _ = tx.send(operation());
-        })?;
-        rx.recv()
-            .map_err(|_| anyhow::anyhow!("main-thread panel operation was cancelled"))?
     }
 
     pub fn init(&self) -> Result<()> {
@@ -197,7 +198,7 @@ impl ChordModePanel {
             .set_state(|prev| ChordPanelState { layout, ..prev })?;
         let panel = self.panel.load_full();
         let extent = *self.extent.lock();
-        self.run_on_main_thread_sync(move || {
+        run_on_main_thread_sync(&self.handle, move || {
             if let Some(panel) = panel.as_ref() {
                 Self::position_panel(panel, layout, extent, panel.as_panel().screen());
             }
@@ -250,6 +251,10 @@ impl ChordModePanel {
     /// big enough needs no resize. It shrinks to the card once the panel hides.
     pub fn fit_to_card(&self, extent: PanelExtent) -> Result<()> {
         *self.latest_extent.lock() = Some(extent);
+        self.resize_to_card(extent)
+    }
+
+    fn resize_to_card(&self, extent: PanelExtent) -> Result<()> {
         let applied = {
             let mut current = self.extent.lock();
             let next = match *current {
@@ -357,10 +362,6 @@ impl ChordModePanel {
     /// Must not run on the main thread, which delivers the page's answer.
     pub fn prepare_surface_before_reveal(&self) -> Result<()> {
         let window = self.get_or_create_window()?;
-        if MainThreadMarker::new().is_some() {
-            // Waiting here would block the answer it waits for.
-            return self.emit_will_show();
-        }
         let (tx, rx) = mpsc::sync_channel(1);
         let listener = window.once("chorder-surface-ready", move |_| {
             let _ = tx.send(());
@@ -398,14 +399,9 @@ impl ChordModePanel {
     pub fn preload(&self) -> Result<()> {
         log::info!("Preloading chorder panel");
 
-        if self.ensure_visible(true)? {
-            // Whatever happens while it draws, the panel must not stay ordered in.
-            let prepared = self.prepare_surface_before_reveal();
-            self.ensure_hidden()?;
-            prepared?;
-        }
-
-        Ok(())
+        self.ensure_visible(true)?;
+        // The panel must not stay ordered in.
+        self.ensure_hidden()
     }
 
     pub fn get_or_create_window(&self) -> Result<WebviewWindow> {
@@ -553,7 +549,7 @@ impl ChordModePanel {
         let extent = *self.extent.lock();
         let current = self.turn.clone();
 
-        self.run_on_main_thread_sync(move || {
+        run_on_main_thread_sync(&self.handle, move || {
             if current.load(Ordering::SeqCst) != turn {
                 return Ok(());
             }
@@ -683,7 +679,7 @@ impl ChordModePanel {
         Ok(())
     }
 
-    pub fn ensure_hidden(&self) -> Result<bool> {
+    pub fn ensure_hidden(&self) -> Result<()> {
         self.observable.set_state(|prev| ChordPanelState {
             is_visible: false,
             ..prev
@@ -695,30 +691,21 @@ impl ChordModePanel {
         // Now that no one sees it, the window shrinks to what the card needs.
         let latest = *self.latest_extent.lock();
         if let Some(latest) = latest {
-            let changed = {
-                let mut current = self.extent.lock();
-                let changed = *current != Some(latest);
-                *current = Some(latest);
-                changed
-            };
-            if changed {
-                self.apply_extent(latest)?;
-            }
+            self.resize_to_card(latest)?;
         }
-        Ok(true)
+        Ok(())
     }
 
     /// Orders the panel's window in, and returns once the main thread has.
     /// `is_hint_panel_visible` is whether the Hint Panel is drawn in it; a hidden one
     /// is a `toggle` away. A chord uses `present`, which does not wait.
-    pub fn ensure_visible(&self, is_hint_panel_visible: bool) -> Result<bool> {
+    pub fn ensure_visible(&self, is_hint_panel_visible: bool) -> Result<()> {
         self.observable.set_state(|prev| ChordPanelState {
             is_visible: is_hint_panel_visible,
             ..prev
         })?;
         self.shown.store(true, Ordering::SeqCst);
-        self.show(self.next_turn(), None)?;
-        Ok(true)
+        self.show(self.next_turn(), None)
     }
 
     /// Toggle frontend visibility without changing the native window ordering.
