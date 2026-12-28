@@ -130,6 +130,13 @@ pub fn init_app_lifecycle(handle: AppHandle) {
 fn portable_lifecycle(handle: AppHandle) {
     use crate::app::desktop_app::AppIdentity;
     use std::collections::HashMap;
+    use std::sync::OnceLock;
+
+    // Every package load asks for this, and one thread serves all packages.
+    static STARTED: OnceLock<()> = OnceLock::new();
+    if STARTED.set(()).is_err() {
+        return;
+    }
     if let Err(error) = std::thread::Builder::new()
         .name("chord-lifecycle".into())
         .spawn(move || {
