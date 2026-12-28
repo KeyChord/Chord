@@ -21,7 +21,6 @@ impl SettingsUi {
             return Ok(window);
         }
 
-        // 🔥 otherwise create it
         let window_builder = WebviewWindowBuilder::new(
             &self.handle,
             "settings",
@@ -99,23 +98,5 @@ impl SettingsUi {
         }
         self.open()?;
         Ok(window)
-    }
-
-    #[allow(dead_code)]
-    pub fn open_inspector(&self) -> Result<()> {
-        let window = self.get_or_create_window()?;
-        window.show()?;
-        window.unminimize()?;
-        window.set_focus()?;
-        #[cfg(debug_assertions)]
-        window.open_devtools();
-        Ok(())
-    }
-
-    #[allow(dead_code)]
-    pub fn hide(&self) -> Result<()> {
-        let window = self.get_or_create_window()?;
-        window.hide()?;
-        Ok(())
     }
 }

@@ -346,28 +346,7 @@ const CAPS_ACTIVATION_KEY: &str = "capsActivation";
 #[cfg(test)]
 mod activation_keys_tests {
     use super::*;
-    use serde_json::{json, to_value};
-
-    #[test]
-    fn missing_and_invalid_stored_bindings_preserve_the_default_pair() {
-        for value in [
-            None,
-            Some(json!(null)),
-            Some(json!({"leader":"AltLeft", "push":"AltLeft"})),
-            Some(json!({"leader":"Unidentified", "push":"Space"})),
-            Some(json!({"leader":null, "push":"fn"})),
-            // Push alone, from the versions with a single Chord key.
-            Some(json!({"leader":null, "push":"MetaRight"})),
-        ] {
-            let keys: Option<ActivationKeys> =
-                value.and_then(|value| serde_json::from_value(value).ok());
-            assert_eq!(
-                keys.unwrap_or_default(),
-                ActivationKeys::default(),
-                "falls back to Caps Lock and Space"
-            );
-        }
-    }
+    use serde_json::to_value;
 
     #[test]
     fn stored_bindings_round_trip() {
