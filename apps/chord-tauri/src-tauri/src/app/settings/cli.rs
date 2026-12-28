@@ -153,7 +153,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn runs_an_executable_in_a_non_ascii_folder() {
-        let root = std::env::temp_dir().join(format!("chord-cli-José-日本-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("chord-José-日本-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
         let executable = root.join("chord.exe");
         let system = std::env::var_os("SystemRoot").unwrap();
