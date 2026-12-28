@@ -83,12 +83,6 @@ impl ExecutableIdentity {
 }
 
 impl AppPermissions {
-    pub(super) fn init(&self) -> Result<()> {
-        // The input supervisor (`AppKeyboard`) polls `refresh_if_changed` and
-        // owns listener registration; nothing to subscribe to here.
-        Ok(())
-    }
-
     pub fn can_intercept_input(&self) -> bool {
         self.observable
             .get_state()

@@ -462,9 +462,8 @@ impl ChordInputManager {
         if expired.is_empty() {
             return;
         }
-        let handle = self.handle.clone();
         self.task_queue.after_queued(async move {
-            if let Err(error) = release_chord_sequences(handle, expired).await {
+            if let Err(error) = release_chord_sequences(expired).await {
                 log::error!("failed to release chord values: {error:#}");
             }
         });
@@ -626,7 +625,7 @@ impl ChordInputManager {
                 if let Some((id, plan, _)) = loop_run {
                     loops.finish(id, &execution_observable);
                     if !plan.scopes.is_empty() {
-                        tauri::async_runtime::spawn(release_chord_sequences(handle, plan.scopes));
+                        tauri::async_runtime::spawn(release_chord_sequences(plan.scopes));
                     }
                 }
             } else if let Some((id, plan, cancelled)) = loop_run {

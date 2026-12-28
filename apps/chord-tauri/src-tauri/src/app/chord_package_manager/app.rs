@@ -1,13 +1,8 @@
 use crate::app::chord_package_manager::ChordPackageManager;
-use crate::app::chord_package_manager::chord_package_registry::ChordPackageRegistry;
 use crate::app::state::AppSingleton;
-use crate::state::{
-    ChordPackageManagerObservable, FrontmostObservable, GitReposObservable, Observable,
-};
+use crate::state::{ChordPackageManagerObservable, GitReposObservable, Observable};
 use anyhow::Result;
 use nject::provider;
-use ordermap::OrderMap;
-use parking_lot::RwLock;
 use tauri::AppHandle;
 
 #[provider]

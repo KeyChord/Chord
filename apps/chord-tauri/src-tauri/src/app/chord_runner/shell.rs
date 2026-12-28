@@ -7,7 +7,6 @@ use std::fmt::Write;
 use std::path::PathBuf;
 use std::process::ExitStatus;
 use std::time::{Duration, Instant};
-use tauri::AppHandle;
 use tauri::async_runtime::JoinHandle;
 use tokio::sync::Semaphore;
 
@@ -20,9 +19,7 @@ const LOGGED_OUTPUT_BYTES: usize = 4 * 1024;
 const ERROR_OUTPUT_BYTES: usize = 200;
 
 #[injectable]
-pub struct ShellChordActionTaskRunner {
-    handle: AppHandle,
-}
+pub struct ShellChordActionTaskRunner;
 
 #[derive(Debug)]
 pub struct ShellChordActionTaskRun {

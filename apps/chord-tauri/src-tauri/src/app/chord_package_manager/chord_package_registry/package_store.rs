@@ -195,13 +195,7 @@ pub(super) fn migrate_directory(source: &Path, destination: &Path) -> Result<()>
     }
     let temporary = parent.join(format!(".migrate-{}", uuid::Uuid::new_v4()));
     let result = (|| {
-        if fs::symlink_metadata(source)?.file_type().is_symlink()
-            || cfg!(windows) && linked_target(source).is_ok()
-        {
-            ensure_link(&fs::read_link(source)?, &temporary)?;
-        } else {
-            copy_directory(source, &temporary)?;
-        }
+        copy_directory(source, &temporary)?;
         fs::rename(&temporary, destination)?;
         Ok::<_, anyhow::Error>(())
     })();
@@ -276,7 +270,7 @@ mod tests {
         let second_package = store.import_package(&second).unwrap();
         assert!(store.contains(&first_package.root));
         assert_ne!(first_package.root, second_package.root);
-        assert_eq!(first_package.dirname, "chords-app");
+        assert_eq!(first_package.package_name(), "chords-app");
         let module = first.join("js/@test/vendor/js/handler.js");
         let relative = crate::app::chord_package_manager::package_module_relative_path(
             &first_package.root,

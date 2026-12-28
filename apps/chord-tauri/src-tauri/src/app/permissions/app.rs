@@ -16,6 +16,8 @@ pub struct AppPermissionsProvider {
 
 impl AppSingleton for AppPermissions {
     fn init(&self) -> Result<()> {
-        self.init()
+        // The input supervisor (`AppKeyboard`) polls `refresh_if_changed` and
+        // owns listener registration; nothing to subscribe to here.
+        Ok(())
     }
 }

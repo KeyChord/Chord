@@ -136,18 +136,6 @@ fn protect_core_contents(
         .insert(CORE_CHORD_FILE.into(), contents);
 }
 
-pub(super) fn ensure_core_selected(
-    available: &HashMap<String, RawChordPackage>,
-    selected: &[String],
-) -> Result<()> {
-    anyhow::ensure!(
-        !available.contains_key(CORE_CHORD_PACKAGE)
-            || selected.iter().any(|name| name == CORE_CHORD_PACKAGE),
-        "Chord's core package is required and cannot be disabled"
-    );
-    Ok(())
-}
-
 pub(in crate::app::chord_package_manager) fn meta_configuration(
     package: &ChordPackage,
 ) -> Result<(Vec<MetaChordHint>, String)> {
@@ -303,15 +291,13 @@ mod tests {
     }
 
     #[test]
-    fn core_file_is_present_without_sources_and_cannot_be_overridden_or_deselected() {
+    fn core_file_is_present_without_sources_and_cannot_be_overridden() {
         let mut packages = HashMap::new();
         protect_core_contents(
             &mut packages,
             BUNDLED_BINDINGS.into(),
             Path::new("/test/packages/.core"),
         );
-        assert!(ensure_core_selected(&packages, &[]).is_err());
-        ensure_core_selected(&packages, &[CORE_CHORD_PACKAGE.into()]).unwrap();
         let core = packages.get_mut(CORE_CHORD_PACKAGE).unwrap();
         core.chords_files_contents
             .insert(CORE_CHORD_FILE.into(), "fake user settings".into());

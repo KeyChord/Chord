@@ -67,11 +67,6 @@ impl InstantModeModifier {
         self.keys().contains(key)
     }
 
-    /// A key of this modifier is among `held`.
-    pub fn is_held<'a>(self, held: impl IntoIterator<Item = &'a Key>) -> bool {
-        held.into_iter().any(|key| self.is_key(key))
-    }
-
     /// A modifier besides this one is among `held`, which makes it another combination.
     /// The other side of a one-sided Instant Mode key counts as another modifier.
     pub fn others_held<'a>(self, held: impl IntoIterator<Item = &'a Key>) -> bool {
@@ -134,17 +129,14 @@ mod tests {
     }
 
     #[test]
-    fn held_and_other_modifiers_come_from_the_held_keys() {
+    fn other_modifiers_come_from_the_held_keys() {
         use KeyMappingCode::*;
         let held = |codes: &[KeyMappingCode]| codes.iter().copied().map(Key).collect::<Vec<_>>();
         let meta = InstantModeModifier::Meta;
-        assert!(meta.is_held(&held(&[MetaRight])));
         assert!(!meta.others_held(&held(&[MetaLeft, KeyA])));
         assert!(meta.others_held(&held(&[MetaLeft, ShiftLeft])));
-        assert!(!meta.is_held(&held(&[ShiftLeft])));
         assert!(!meta.others_held(&held(&[MetaLeft, Fn])));
         let shift = InstantModeModifier::Shift;
-        assert!(shift.is_held(&held(&[ShiftRight])));
         assert!(shift.others_held(&held(&[ShiftLeft, MetaLeft])));
         assert!(shift.is_key(&Key(ShiftRight)) && !shift.is_key(&Key(MetaLeft)));
     }
@@ -155,8 +147,6 @@ mod tests {
         let held = |codes: &[KeyMappingCode]| codes.iter().copied().map(Key).collect::<Vec<_>>();
         let right = InstantModeModifier::MetaRight;
         assert!(right.is_key(&Key(MetaRight)) && !right.is_key(&Key(MetaLeft)));
-        assert!(right.is_held(&held(&[MetaRight])));
-        assert!(!right.is_held(&held(&[MetaLeft])));
         assert!(right.others_held(&held(&[MetaLeft])));
         assert!(right.others_held(&held(&[MetaRight, MetaLeft])));
         assert!(!right.others_held(&held(&[MetaRight])));

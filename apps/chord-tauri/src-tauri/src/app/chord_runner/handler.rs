@@ -9,14 +9,11 @@ use nject::injectable;
 use rbun::prelude::{Args, Object, ResultExt, Value};
 #[cfg(target_os = "macos")]
 use rbun::{Array, Ctx, Function};
-use tauri::AppHandle;
 use tauri::async_runtime::JoinHandle;
 
 #[injectable]
 #[derive(Clone)]
-pub struct HandlerChordActionTaskRunner {
-    handle: AppHandle,
-}
+pub struct HandlerChordActionTaskRunner;
 
 #[derive(Debug)]
 pub struct HandlerChordActionTaskRun {
@@ -88,11 +85,10 @@ fn sequence_values<'js>(ctx: Ctx<'js>, id: &str) -> rbun::Result<Object<'js>> {
     Ok(values)
 }
 
-pub async fn release_chord_sequences(handle: AppHandle, ids: Vec<String>) -> Result<()> {
+pub async fn release_chord_sequences(ids: Vec<String>) -> Result<()> {
     if ids.is_empty() {
         return Ok(());
     }
-    let _ = handle;
     package_worker::release_sequences(ids).await;
     Ok(())
 }
