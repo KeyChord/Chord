@@ -181,9 +181,9 @@ for (const holder of HOLDERS) {
       await Bun.sleep(80);
       await vnc.type("/er\n");
       expect(await session.waitForFile(`${MARKERS}/typed`)).toBe("aB /er\n");
-      expect(
-        (await session.guest.run(`test -e ${MARKERS}/shell`, { check: false })).exitCode,
-      ).toBe(1);
+      expect((await session.guest.run(`test -e ${MARKERS}/shell`, { check: false })).exitCode).toBe(
+        1,
+      );
     });
   });
 }

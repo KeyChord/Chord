@@ -726,7 +726,11 @@ mod tests {
     fn insert_mode_text_belongs_to_quotes_that_start_a_step() {
         for (input, quotes, expected) in [
             (r"02ab''\n''", &["X"][..], r"02ab''\n'X'"),
-            (r"02''`i5`\n'a\nb'\n''", &["X", "Y"], r"02'X'`i5`\n'a\nb'\n'Y'"),
+            (
+                r"02''`i5`\n'a\nb'\n''",
+                &["X", "Y"],
+                r"02'X'`i5`\n'a\nb'\n'Y'",
+            ),
             // Without a count or config block, the whole input is one chord.
             (r"ab\n''", &[], r"ab\n''"),
         ] {

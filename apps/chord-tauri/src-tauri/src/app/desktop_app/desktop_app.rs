@@ -15,9 +15,7 @@ pub use macos::{app_path, find_apps_metadata};
 
 /// The names and icons of the apps with these IDs, leaving out those this computer doesn't have.
 #[cfg(not(target_os = "macos"))]
-pub fn find_apps_metadata(
-    app_ids: &std::collections::BTreeSet<String>,
-) -> Vec<DesktopAppMetadata> {
+pub fn find_apps_metadata(app_ids: &std::collections::BTreeSet<String>) -> Vec<DesktopAppMetadata> {
     crate::desktop_platform::installed_apps()
         .into_iter()
         .filter(|app| app_ids.contains(&app.bundle_id))

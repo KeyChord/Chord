@@ -10,9 +10,9 @@ test("matches after a letter whose lowercase form is longer keep their place", (
     { key: "b", message: "an ERROR" },
   ];
   const text = rows.map((row) => row.message).join("\n");
-  expect(
-    find(rows, "error").map(({ start }) => text.slice(start, start + "error".length)),
-  ).toEqual(["Error", "error", "ERROR"]);
+  expect(find(rows, "error").map(({ start }) => text.slice(start, start + "error".length))).toEqual(
+    ["Error", "error", "ERROR"],
+  );
 });
 
 test("the selected match is followed as rows come and go, and is dropped with its row", () => {

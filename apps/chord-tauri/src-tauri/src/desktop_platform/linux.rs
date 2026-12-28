@@ -915,7 +915,10 @@ mod desktop_entry_tests {
     #[test]
     fn lists_symlinked_desktop_files() {
         let dirs = DataDirs::new();
-        dirs.write("app/org.example.App.desktop", "[Desktop Entry]\nName=Example\n");
+        dirs.write(
+            "app/org.example.App.desktop",
+            "[Desktop Entry]\nName=Example\n",
+        );
         let applications = dirs.0.join("system/applications");
         std::fs::create_dir_all(&applications).unwrap();
         std::os::unix::fs::symlink(

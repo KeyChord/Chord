@@ -805,14 +805,10 @@ function FileEditor({
             </span>
           ) : (
             <span>
-              <kbd>
-                {desktopPlatform === "macos" ? <KeyLabel label="⌘" /> : "Ctrl+"}S
-              </kbd>{" "}
-              saves and reloads Chord.{" "}
-              <kbd>
-                {desktopPlatform === "macos" ? <KeyLabel label="⌘" /> : "Ctrl+"}F
-              </kbd>{" "}
-              finds and replaces.
+              <kbd>{desktopPlatform === "macos" ? <KeyLabel label="⌘" /> : "Ctrl+"}S</kbd> saves and
+              reloads Chord.{" "}
+              <kbd>{desktopPlatform === "macos" ? <KeyLabel label="⌘" /> : "Ctrl+"}F</kbd> finds and
+              replaces.
             </span>
           )}
           {actions}

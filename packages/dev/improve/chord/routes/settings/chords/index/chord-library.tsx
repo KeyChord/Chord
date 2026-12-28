@@ -12,7 +12,10 @@ import type {
   ThirdPartyPackage,
 } from "@chord/dev.improve.chord.lib.typeshare";
 import { useActivationKeys } from "@chord/dev.improve.chord.lib.state";
-import { chordsFileAppId, isBundledChordsFile } from "@chord/dev.improve.chord.lib.state/chords-file";
+import {
+  chordsFileAppId,
+  isBundledChordsFile,
+} from "@chord/dev.improve.chord.lib.state/chords-file";
 import {
   activationKeysLabel,
   DEFAULT_ACTIVATION_KEYS,
@@ -156,9 +159,9 @@ export function listLibraryPackages(
       displayName: pkg.displayName,
       chords,
       placeholders: listPlaceholders([pkg]),
-      fileCount: [
-        ...new Set([...pkg.chordsFiles, ...Object.keys(pkg.compiledChordsFiles)]),
-      ].filter((pathslug) => !isBundledChordsFile(pathslug)).length,
+      fileCount: [...new Set([...pkg.chordsFiles, ...Object.keys(pkg.compiledChordsFiles)])].filter(
+        (pathslug) => !isBundledChordsFile(pathslug),
+      ).length,
       appLabels: [...new Set(chords.map((row) => row.appLabel))],
       appId: appIds.size === 1 ? chords[0]?.appId : undefined,
     };

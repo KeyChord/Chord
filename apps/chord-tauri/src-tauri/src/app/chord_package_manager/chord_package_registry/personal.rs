@@ -858,7 +858,12 @@ mod tests {
 
     #[test]
     fn inserting_a_chord_finds_the_table_however_its_header_is_written() {
-        for header in ["[chords] # mine", "[ chords ]", "  [chords]", "[\"chords\"]"] {
+        for header in [
+            "[chords] # mine",
+            "[ chords ]",
+            "  [chords]",
+            "[\"chords\"]",
+        ] {
             let contents = format!("name = \"default\"\n{header}\n");
             let updated = insert_chord(&contents, "/s", "Safari", "open").unwrap();
             assert_eq!(

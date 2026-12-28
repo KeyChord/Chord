@@ -22,7 +22,11 @@ pub async fn set_placeholder_chord_binding(
     if let Some(declared) = package
         .as_ref()
         .and_then(|package| package.compiled_chords_files.get(Path::new(&pathslug)))
-        .and_then(|file| file.placeholders.iter().find(|item| item.name == placeholder))
+        .and_then(|file| {
+            file.placeholders
+                .iter()
+                .find(|item| item.name == placeholder)
+        })
     {
         declared.validate_assigned(&sequence)?;
     }
