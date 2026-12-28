@@ -24,7 +24,6 @@ type ButtonProps = Omit<ComponentProps<typeof HeroButton>, "variant" | "size" | 
   variant?: keyof typeof variants;
   size?: keyof typeof sizes;
   disabled?: boolean;
-  title?: string;
   className?: string;
 };
 

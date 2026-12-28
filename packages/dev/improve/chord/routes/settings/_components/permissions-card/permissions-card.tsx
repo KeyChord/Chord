@@ -44,20 +44,22 @@ function PermissionsCardContent({
             </p>
           </div>
           {permissions.isAccessibilityEnabled ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label="Open Accessibility settings"
-              title="Open Accessibility settings"
-              onClick={() => {
-                openAccessibilitySettingsMutation.mutate();
-              }}
-              disabled={openAccessibilitySettingsMutation.isPending}
-            >
-              <Check className="size-4 text-foreground" />
-              <span className="text-muted-foreground">Enabled</span>
-            </Button>
+            // The shared Button drops `title`, so its wrapper carries the tooltip.
+            <span className="flex shrink-0" title="Open Accessibility settings">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label="Open Accessibility settings"
+                onClick={() => {
+                  openAccessibilitySettingsMutation.mutate();
+                }}
+                disabled={openAccessibilitySettingsMutation.isPending}
+              >
+                <Check className="size-4 text-foreground" />
+                <span className="text-muted-foreground">Enabled</span>
+              </Button>
+            </span>
           ) : (
             <Button
               type="button"
