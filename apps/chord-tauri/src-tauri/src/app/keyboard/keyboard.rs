@@ -342,14 +342,19 @@ impl AppKeyboard {
 
     fn install_caps_remap(&self) -> Result<()> {
         let store = self.caps_remap_store()?;
-        static GUARDIAN: Once = Once::new();
-        GUARDIAN.call_once(|| {
+        // Tried again with each install: what made it fail can also have made the install fail.
+        static GUARDED: AtomicBool = AtomicBool::new(false);
+        if !GUARDED.load(Ordering::Acquire) {
             let identifier = &self.handle.config().identifier;
-            if let Err(error) = caps_guardian::ensure_registered(identifier, store.path()) {
-                log::error!(
+            match caps_guardian::ensure_registered(identifier, store.path()) {
+                Ok(()) => GUARDED.store(true, Ordering::Release),
+                Err(error) => log::error!(
                     "Failed to register the Caps guardian; a crash would leave Caps Lock remapped: {error:#}"
-                );
+                ),
             }
+        }
+        static WATCHER: Once = Once::new();
+        WATCHER.call_once(|| {
             // Before the first install, so no change to the table goes unseen.
             static HANDLE: OnceLock<AppHandle> = OnceLock::new();
             let _ = HANDLE.set(self.handle.clone());
