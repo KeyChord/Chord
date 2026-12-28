@@ -793,6 +793,18 @@ mod sequence_tests {
         );
     }
 
+    #[test]
+    fn command_or_control_is_the_main_modifier_of_the_platform() {
+        let modifier = if cfg!(target_os = "macos") {
+            MetaLeft
+        } else {
+            ControlLeft
+        };
+        for name in ["cmdorctrl", "commandorcontrol"] {
+            assert_eq!(Key::from_str(name).unwrap(), Key(modifier), "{name}");
+        }
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn macos_shortcut_keys_that_rdev_cannot_name_are_sent_by_key_code() {
@@ -845,7 +857,8 @@ impl FromStr for Key {
                 "backspace" => Backspace,
                 "capslock" => CapsLock,
                 "cmd" | "command" | "meta" | "super" => MetaLeft,
-                "cmdorctrl" | "commandorcontrol" => MetaLeft,
+                "cmdorctrl" | "commandorcontrol" if cfg!(target_os = "macos") => MetaLeft,
+                "cmdorctrl" | "commandorcontrol" => ControlLeft,
                 "control" | "ctrl" => ControlLeft,
                 "delete" => Delete,
                 "down" => ArrowDown,
