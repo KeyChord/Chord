@@ -16,7 +16,7 @@ import { parseArgs } from "node:util";
 import { makeDmg } from "@chord/dev.improve.chord.configs.release.macos/make-dmg";
 import { $ } from "bun";
 import { grantAccessibility, installDmg, launch, quit } from "#chord-app";
-import { checkDownload } from "#gatekeeper";
+import { checkDownload, mustBeNotarized } from "#gatekeeper";
 import { createGolden, DEFAULT_IMAGE, GOLDEN_VM } from "#golden";
 import { Guest } from "#guest";
 import { JOURNEY_ENV, type JourneyState } from "#journey";
@@ -52,7 +52,7 @@ Commands:
 Options:
   --dmg <path>        DMG to install (default: the newest from \`vpx _tauri build\`)
   --build             Build the DMG first, as the release workflow does
-  --release <tag>     Download the DMG from a GitHub release (prod, beta, ...)
+  --release <tag>     Download the DMG from a GitHub release (v<version>, beta, ...)
   --site <url>        Website to start from (journey; default ${LIVE_SITE})
   --published         Download the published release from the website (journey)
   --intel             Take the Intel DMG through the website's Intel link, and run it under
@@ -195,7 +195,9 @@ async function resolveDmg(): Promise<string> {
  */
 async function resolveCheckedDmg(): Promise<{ dmg: string; notarized: boolean }> {
   const dmg = await resolveDmg();
-  const notarized = await checkDownload(dmg, { requireNotarized: values.release === "prod" });
+  const notarized = await checkDownload(dmg, {
+    requireNotarized: values.release !== undefined && mustBeNotarized(values.release),
+  });
   console.log(
     `${dmg}: loads only from itself and the system; ${notarized ? "notarized" : "not notarized, so Gatekeeper won't check it"}`,
   );

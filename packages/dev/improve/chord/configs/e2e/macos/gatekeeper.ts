@@ -50,6 +50,11 @@ export async function checkDownload(
   }
 }
 
+/** Whether the release workflow had to notarize the release `tag`: only a beta may go out without. */
+export function mustBeNotarized(tag: string): boolean {
+  return !/(^|-)beta$/.test(tag);
+}
+
 /** Gatekeeper's verdict in the VM, from the `spctl` every Mac has. */
 export async function guestAssessment(guest: Guest, path: string): Promise<string> {
   const kind = path.endsWith(".dmg") ? "-t open --context context:primary-signature" : "-t exec";

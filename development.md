@@ -643,7 +643,7 @@ vpx _e2e-macos setup          # once: builds the golden VM (downloads about 30 G
 vpx _e2e-macos setup --concurrency 2  # fewer parallel downloads on a shared connection
 vpx _e2e-macos test --build   # builds the DMG as the release workflow does, then tests it
 vpx _e2e-macos test           # tests the newest DMG under apps/chord-tauri/src-tauri/target
-vpx _e2e-macos test --release prod   # tests a published release
+vpx _e2e-macos test --release v0.4.8  # tests a published release
 ```
 
 `--build` produces the signed release app and DMG, with updater archives disabled so a
@@ -728,9 +728,9 @@ steps until a release includes them.
 Every command checks the DMG on the host before a VM boots (`checkDownload` in `gatekeeper.ts`). It
 fails if the app in it could load code from outside itself, which is what kept the notarized 0.2.0
 from opening (see [Releases](#releases)), and if the disk image and the app aren't either both
-notarized with tickets stapled or both not. `--release prod` must be notarized. The journey checks
-the file Safari downloaded the same way, so `--published` is covered too, and with Gatekeeper on it
-also checks in the VM:
+notarized with tickets stapled or both not. Any `--release` but a beta must be notarized. The
+journey checks the file Safari downloaded the same way, so `--published` is covered too, and with
+Gatekeeper on it also checks in the VM:
 
 - the VM's `spctl` takes the download and the installed app as notarized;
 - opening Chord brings Gatekeeper's question, not a refusal such as "Apple could not verify

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { launchProblems } from "#gatekeeper";
+import { launchProblems, mustBeNotarized } from "#gatekeeper";
 
 /** `guestVerdicts` as macOS 27.0.1 logged 0.2.0's first launch, which it refused. */
 const REFUSED_0_2_0 = `Timestamp               Ty Process[PID:TID]
@@ -44,6 +44,12 @@ const DISK_IMAGE_ONLY = `Timestamp               Ty Process[PID:TID]
     XProtectShouldTranslocateDMG = 0;
 }
 `;
+
+test("only a beta release may be published without notarization", () => {
+  expect(mustBeNotarized("v0.4.8")).toBe(true);
+  expect(mustBeNotarized("v0.4.8-beta")).toBe(false);
+  expect(mustBeNotarized("beta")).toBe(false);
+});
 
 test("0.2.0's refusal is caught by the rpath XProtect rejected and by its verdict", () => {
   expect(launchProblems(REFUSED_0_2_0)).toEqual([
