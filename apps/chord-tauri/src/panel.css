@@ -22,11 +22,9 @@ body,
 #root {
   overflow: hidden;
 }
-html,
 * {
   scrollbar-width: none;
 }
-::-webkit-scrollbar,
 *::-webkit-scrollbar {
   display: none;
   width: 0;

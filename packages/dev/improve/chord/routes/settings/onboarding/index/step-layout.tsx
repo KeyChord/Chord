@@ -29,7 +29,7 @@ export function StepLayout({
   onBack?: () => void;
 }) {
   return (
-    <div className="settings-content-surface flex h-full w-full flex-col bg-background">
+    <div className="flex h-full w-full flex-col bg-background">
       <header className="h-[46px] shrink-0" onMouseDown={handleTitleBarMouseDown} />
       <main className="min-h-0 flex-1 overflow-y-auto px-10">
         <div className="mx-auto flex min-h-full w-full max-w-[600px] flex-col justify-center gap-5 pb-4">

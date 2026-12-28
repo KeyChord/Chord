@@ -4,8 +4,6 @@
 @import "@heroui/styles/components/alert-dialog.css" layer(components);
 @import "@heroui/styles/components/button.css" layer(components);
 @import "@heroui/styles/components/card.css" layer(components);
-@import "@heroui/styles/components/checkbox.css" layer(components);
-@import "@heroui/styles/components/chip.css" layer(components);
 @import "@heroui/styles/components/close-button.css" layer(components);
 @import "@heroui/styles/components/description.css" layer(components);
 @import "@heroui/styles/components/disclosure.css" layer(components);
@@ -14,22 +12,14 @@
 @import "@heroui/styles/components/input.css" layer(components);
 @import "@heroui/styles/components/kbd.css" layer(components);
 @import "@heroui/styles/components/label.css" layer(components);
-@import "@heroui/styles/components/list-box.css" layer(components);
 @import "@heroui/styles/components/menu.css" layer(components);
 @import "@heroui/styles/components/menu-item.css" layer(components);
-@import "@heroui/styles/components/menu-section.css" layer(components);
 @import "@heroui/styles/components/modal.css" layer(components);
-@import "@heroui/styles/components/popover.css" layer(components);
 @import "@heroui/styles/components/progress-bar.css" layer(components);
-@import "@heroui/styles/components/select.css" layer(components);
 @import "@heroui/styles/components/separator.css" layer(components);
 @import "@heroui/styles/components/spinner.css" layer(components);
 @import "@heroui/styles/components/switch.css" layer(components);
-@import "@heroui/styles/components/tabs.css" layer(components);
-@import "@heroui/styles/components/textarea.css" layer(components);
 @import "@heroui/styles/components/toast.css" layer(components);
-@import "@heroui/styles/components/toggle-button.css" layer(components);
-@import "@heroui/styles/components/toggle-button-group.css" layer(components);
 @import "@heroui/styles/components/tooltip.css" layer(components);
 @import "@heroui/styles/utilities";
 @import "@heroui/styles/variants";
@@ -72,8 +62,6 @@ html {
  * taller), tracking gives its text width, and weights give its stroke darkness under macOS font smoothing.
  */
 :root {
-  --settings-title-font: 620 12.6px/16px "Inter Variable", sans-serif;
-  --settings-title-tracking: 0.24px;
   --settings-header-font: 510 12.6px/16px "Inter Variable", sans-serif;
   --settings-header-tracking: 0.16px;
   --settings-label-font: 405 12.6px/16px "Inter Variable", sans-serif;
@@ -84,18 +72,8 @@ html {
 }
 
 .settings-window-shell {
-  --background: #f2f2f2;
-  --foreground: #292929;
-  --surface: #fff;
-  --surface-foreground: #292929;
-  --card: var(--surface);
   --muted: #696969;
   --muted-foreground: var(--muted);
-  --primary: var(--accent);
-  --primary-foreground: var(--accent-foreground);
-  --border: #e5e5e5;
-  --focus: var(--accent);
-  --ring: var(--focus);
   /* Text, groups and keys use the same colors as Superwhisper's settings. */
   --settings-label: rgb(0 0 0 / 70%);
   --settings-description: rgb(0 0 0 / 63%);
@@ -104,8 +82,6 @@ html {
   --settings-group-edge: #fff;
   --settings-key: rgb(0 0 0 / 10%);
   --settings-key-foreground: rgb(0 0 0 / 80%);
-  background: transparent;
-  color: var(--foreground);
   font-family: "Inter Variable", sans-serif;
 }
 
@@ -115,21 +91,12 @@ html {
   backdrop-filter: saturate(0) blur(24px);
 }
 
-.settings-content-surface {
-  background: var(--background);
-}
 .settings-page-content [data-slot="card"] {
-  --card-spacing: 20px;
   gap: 14px;
   border-radius: 22px;
   padding: 20px;
   background: var(--card);
   box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
-  --tw-ring-shadow: 0 0 #0000;
-}
-.settings-page-content [data-slot="card-header"],
-.settings-page-content [data-slot="card-content"] {
-  padding: 0;
 }
 .settings-page-content [data-slot="card-title"] {
   font-size: 15px;
@@ -139,12 +106,6 @@ html {
 .settings-page-content [data-slot="card-description"] {
   font-size: 12px;
   line-height: 1.5;
-}
-.settings-page-content [data-slot="card-footer"] {
-  margin: 0;
-  border: 0;
-  padding: 0;
-  background: transparent;
 }
 
 /* Section labels sit above the white preference groups, like macOS settings. */
@@ -164,19 +125,14 @@ html {
   letter-spacing: var(--settings-header-tracking);
   color: var(--settings-label);
 }
-.preferences-page [data-slot="card-description"] {
-  display: none;
-}
 .preferences-page .preference-group {
+  row-gap: 0;
   overflow: hidden;
   border-radius: 18px;
   background: var(--settings-group);
   box-shadow:
     inset 0 0 0 1px var(--settings-group-edge),
     0 1px 0 rgb(0 0 0 / 4%);
-}
-.preferences-page .preference-group {
-  row-gap: 0;
 }
 .preference-row {
   display: flex;
@@ -294,14 +250,8 @@ html {
 }
 
 .dark .settings-window-shell {
-  --background: #252525;
-  --foreground: #ededed;
-  --surface: #303030;
-  --surface-foreground: #ededed;
-  --card: var(--surface);
   --muted: #a0a0a0;
   --muted-foreground: var(--muted);
-  --border: #414141;
   --settings-label: rgb(255 255 255 / 70%);
   --settings-description: rgb(255 255 255 / 63%);
   --settings-separator: rgb(255 255 255 / 10%);
@@ -331,55 +281,40 @@ html {
 
 /*
  * macOS building blocks for the Chords page: a segmented control, inset grouped lists like System
- * Settings, a pop-up button, a warning callout, and the toolbar of a pushed detail view. They use
- * the system font, so on a Mac they render in SF Pro at the sizes AppKit uses.
+ * Settings, and a pop-up button.
  */
 :root {
   --mac-font: "Inter Variable", sans-serif;
   --mac-list: #fff;
-  --mac-list-edge: rgb(0 0 0 / 7%);
   --mac-row-hover: rgb(0 0 0 / 3.5%);
-  --mac-row-active: rgb(0 0 0 / 6%);
   --mac-separator: rgb(0 0 0 / 9%);
   --mac-label: rgb(0 0 0 / 85%);
   --mac-secondary: rgb(0 0 0 / 62%);
   --mac-tertiary: rgb(0 0 0 / 26%);
   --mac-control: rgb(0 0 0 / 6%);
   --mac-control-selected: #fff;
-  --mac-keycap: rgb(0 0 0 / 6%);
-  --mac-keycap-edge: rgb(0 0 0 / 10%);
   --mac-warning-bg: #fff6d6;
   --mac-warning-edge: #f0d47a;
   --mac-warning-fg: #6b4b00;
   --mac-warning-icon: #c98a00;
-  --mac-nested: rgb(0 0 0 / 3.5%);
   --mac-card-edge: rgb(0 0 0 / 9%);
-  --mac-circle-on: rgb(0 0 0 / 15%);
-  --mac-box: rgb(0 0 0 / 2%);
   --mac-keycap-fill: rgb(0 0 0 / 4%);
   --mac-keycap-border: rgb(0 0 0 / 11%);
 }
 .dark {
   --mac-list: rgb(255 255 255 / 5%);
-  --mac-list-edge: rgb(255 255 255 / 7%);
   --mac-row-hover: rgb(255 255 255 / 4%);
-  --mac-row-active: rgb(255 255 255 / 7%);
   --mac-separator: rgb(255 255 255 / 8%);
   --mac-label: rgb(255 255 255 / 88%);
   --mac-secondary: rgb(255 255 255 / 52%);
   --mac-tertiary: rgb(255 255 255 / 25%);
   --mac-control: rgb(255 255 255 / 8%);
   --mac-control-selected: rgb(255 255 255 / 20%);
-  --mac-keycap: rgb(255 255 255 / 8%);
-  --mac-keycap-edge: rgb(255 255 255 / 10%);
   --mac-warning-bg: rgb(255 196 0 / 12%);
   --mac-warning-edge: rgb(255 196 0 / 32%);
   --mac-warning-fg: #f5dc93;
   --mac-warning-icon: #ffc93d;
-  --mac-nested: rgb(255 255 255 / 4.5%);
   --mac-card-edge: rgb(255 255 255 / 10%);
-  --mac-circle-on: rgb(255 255 255 / 22%);
-  --mac-box: rgb(255 255 255 / 3%);
   --mac-keycap-fill: rgb(255 255 255 / 8%);
   --mac-keycap-border: rgb(255 255 255 / 12%);
 }
@@ -461,7 +396,8 @@ html {
 .mac-segment:hover {
   color: var(--mac-label);
 }
-.mac-segment[aria-selected="true"] {
+.mac-segment[aria-selected="true"],
+.mac-segment[aria-checked="true"] {
   font-weight: 560;
   color: var(--mac-label);
 }
@@ -484,8 +420,9 @@ html {
 
 .mac-search {
   display: flex;
-  width: 200px;
+  width: 100%;
   min-width: 0;
+  max-width: 200px;
   height: 28px;
   align-items: center;
   gap: 6px;
@@ -520,7 +457,6 @@ html {
 /* A section: bold header, then an inset grouped list, then an optional footnote. */
 /* Cards stand apart with space, not lines. */
 .mac-section + .mac-section,
-.mac-section + section > .mac-section:first-of-type,
 section + .mac-section {
   margin-top: 20px;
 }
@@ -551,11 +487,6 @@ section + .mac-section {
 }
 .other-sources[open] .other-sources-chevron {
   transform: rotate(90deg);
-}
-.mac-section-subtitle {
-  font: var(--settings-description-font);
-  letter-spacing: var(--settings-description-tracking);
-  color: var(--settings-description);
 }
 /* These rules sit in a layer where utilities on the same element, such as font-mono, override them. */
 @layer components {
@@ -591,12 +522,7 @@ section + .mac-section {
     outline: none;
   }
 }
-.mac-row[data-compact] {
-  min-height: 38px;
-  padding-block: 7px;
-}
-button.mac-row,
-a.mac-row {
+button.mac-row {
   cursor: default;
 }
 .mac-row:focus-visible {
@@ -817,33 +743,6 @@ a.mac-row {
 .mac-handle:focus-visible {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 45%, transparent);
 }
-.mac-list[data-dragging],
-.mac-list[data-dragging] * {
-  cursor: grabbing !important;
-  user-select: none;
-}
-.mac-row[data-dragging] {
-  background: var(--mac-row-active);
-}
-.mac-row[data-dragging] > * {
-  opacity: 0.55;
-}
-.mac-row[data-drop]::after {
-  content: "";
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--focus);
-  pointer-events: none;
-}
-.mac-row[data-drop="before"]::after {
-  top: -1px;
-}
-.mac-row[data-drop="after"]::after {
-  bottom: -1px;
-}
 
 .mac-editor-status {
   display: flex;
@@ -906,9 +805,6 @@ a.mac-row {
   }
 }
 
-.mac-row[data-chord] {
-  min-height: 44px;
-}
 .mac-row-muted {
   color: var(--settings-description);
 }
@@ -918,7 +814,6 @@ a.mac-row {
   letter-spacing: var(--settings-description-tracking);
   color: var(--settings-description);
 }
-/* A file's editor, disclosed under its row. */
 .mac-editor-alert {
   margin-bottom: 8px;
   font: var(--settings-description-font);
@@ -932,15 +827,13 @@ a.mac-row {
   margin-left: auto;
 }
 
-/*
- * A card whose header sits inside it. The hairline under the header
- * is the card's only divider; rows below it are set apart by spacing.
- */
+/* A card whose header sits inside it. */
 .mac-group {
   padding: 0;
 }
 /* The header shares the card's fill; the inset box below sets the contents apart. */
 .mac-group-bar {
+  position: relative;
   display: flex;
   align-items: center;
 }
@@ -980,36 +873,16 @@ a.mac-row {
   gap: 8px;
   padding-right: 16px;
 }
-.mac-group-list {
-  padding: 6px 0;
-}
-/*
- * Cards: a fill a step off the window with a thin visible border, and a
- * hairline under the header as the only divider.
- */
-/* Groups like the General page's: no border, and hairlines inset on both sides between rows. */
-.mac-group {
-  background: var(--settings-group);
-  box-shadow:
-    inset 0 0 0 1px var(--settings-group-edge),
-    0 1px 0 rgb(0 0 0 / 4%);
-}
-.mac-group-bar {
-  position: relative;
-}
-.mac-group[data-open] > .mac-group-bar::after,
+/* Hairlines inset on both sides between rows. */
 .mac-group-list > li + li > .mac-row:first-child::before,
 .mac-group-list > [role="listitem"] + [role="listitem"]::before {
   content: "";
   position: absolute;
-  right: 16px;
-  left: 16px;
+  right: 14px;
+  left: 14px;
   height: 0.5px;
   background: var(--settings-separator);
   pointer-events: none;
-}
-.mac-group[data-open] > .mac-group-bar::after {
-  bottom: 0;
 }
 .mac-group-list > li + li > .mac-row:first-child::before {
   top: 0;
@@ -1036,7 +909,6 @@ a.mac-row {
 }
 .mac-page .mac-row-detail {
   font: 400 12.5px/16px var(--mac-font);
-  color: var(--mac-secondary);
 }
 
 /* Small headings inside a card, such as Placeholders or the app a group of chords is for. */
@@ -1046,11 +918,6 @@ a.mac-row {
   font: 600 11px/14px var(--mac-font);
   letter-spacing: 0.02em;
   color: var(--mac-secondary);
-}
-/* Rows in a package's card: title and kind, keys at the end. */
-.mac-group-list .mac-row[data-chord] {
-  min-height: 46px;
-  padding-block: 6px;
 }
 /* While reordering: the card you hold lifts above the others and follows the pointer. */
 .mac-card-list {
@@ -1074,36 +941,9 @@ a.mac-row {
   user-select: none;
 }
 
-/* A control before a card's header, such as a checkbox, in the icon column. */
-.mac-group-leading {
-  display: flex;
-  width: 20px;
-  flex-shrink: 0;
-  justify-content: center;
-  margin-left: 16px;
-  margin-right: -4px;
-}
-
 /* The toolbar's trailing item: search. */
-.mac-toolbar > .mac-search {
-  width: 100%;
-  max-width: 200px;
-}
 .mac-toolbar > .mac-segmented + .mac-search {
   margin-left: auto;
-}
-/* Spacing around stacks of cards. */
-.mac-card-list + .mac-card-list {
-  margin-top: 20px;
-}
-.mac-card-list + .mac-section {
-  margin-top: 10px;
-}
-.mac-card-list + .mac-list-actions {
-  margin-top: 20px;
-}
-.mac-card-list:empty {
-  display: none;
 }
 
 /* A shortcut you click and then press keys to change, like macOS's shortcut recorders. */
@@ -1271,23 +1111,7 @@ a.mac-row {
   margin: 0 16px;
   padding: 9px 0;
   font: var(--settings-description-font);
-  font-size: 11px;
-  line-height: 15px;
   color: var(--settings-description);
-}
-
-/*
- * A folder's files sit indented under its name, like a Finder outline, so they read as
- * inside it. Their dividers start at the same edge.
- */
-ul.mac-group-list > li > .mac-row {
-  padding-left: 48px;
-}
-ul.mac-group-list > li + li > .mac-row:first-child::before {
-  left: 48px;
-}
-.mac-group:has(> ul.mac-group-list)[data-open] > .mac-group-bar::after {
-  left: 48px;
 }
 
 /* A package card's actions: Open, Update and the menu, right-aligned in one width. */
@@ -1306,13 +1130,10 @@ ul.mac-group-list > li + li > .mac-row:first-child::before {
 
 /*
  * A card's contents sit in a tinted box inset under its header, so they read as inside it,
- * like nested sections. The box replaces the line under the header.
+ * like nested sections.
  */
-.mac-group[data-open] > .mac-group-bar::after {
-  display: none;
-}
 .mac-group > .mac-group-list {
-  margin: 0 10px 10px;
+  margin: 2px 10px 10px;
   overflow: hidden;
   border-radius: 12px;
   padding: 4px 0;
@@ -1321,19 +1142,8 @@ ul.mac-group-list > li + li > .mac-row:first-child::before {
 .mac-group > .mac-group-list:empty {
   display: none;
 }
-ul.mac-group-list > li > .mac-row {
-  padding-left: 14px;
-}
-ul.mac-group-list > li + li > .mac-row:first-child::before {
-  left: 14px;
-}
 .mac-group-list .mac-row {
   padding-inline: 14px;
-}
-.mac-group-list > li + li > .mac-row:first-child::before,
-.mac-group-list > [role="listitem"] + [role="listitem"]::before {
-  right: 14px;
-  left: 14px;
 }
 :root {
   --mac-nest: rgb(0 0 0 / 3.5%);
@@ -1342,20 +1152,7 @@ ul.mac-group-list > li + li > .mac-row:first-child::before {
   --mac-nest: rgb(255 255 255 / 4.5%);
 }
 
-/* A card's inset box sets its contents apart on its own: no line under the header. */
-.mac-group[data-open] > .mac-group-bar::after {
-  display: none;
-}
-.mac-group > .mac-group-list {
-  margin-top: 2px;
-}
-
-/* Checkboxes and labels in a card's header, and the third-party install note. */
-.mac-group-actions .checkbox,
-.mac-group-actions label:not(.mac-search) {
-  font: var(--settings-label-font);
-  color: var(--mac-secondary);
-}
+/* The third-party install note. */
 .mac-install-row {
   align-items: flex-start;
   font-size: 11.5px;
@@ -1367,10 +1164,6 @@ ul.mac-group-list > li + li > .mac-row:first-child::before {
   min-width: 64px;
   height: 22px;
   padding: 0 12px;
-}
-.mac-segment[aria-checked="true"] {
-  font-weight: 560;
-  color: var(--mac-label);
 }
 
 /* A package awaiting approval is yellow throughout, header and rows, as a trust warning. */
@@ -1389,11 +1182,4 @@ ul.mac-group-list > li + li > .mac-row:first-child::before {
 }
 .dark .mac-group-warning > .mac-group-list {
   background: rgb(0 0 0 / 18%);
-}
-
-/* Select all in a card's header, at the header's text size. */
-.mac-group-actions .label,
-.mac-group-actions [data-slot="label"] {
-  font: 400 12.5px/16px var(--mac-font) !important;
-  color: var(--mac-secondary) !important;
 }

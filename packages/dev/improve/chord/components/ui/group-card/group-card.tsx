@@ -4,10 +4,9 @@ import { useId, useState, type HTMLAttributes, type ReactNode } from "react";
 /**
  * A group of rows in one rounded card: the header sits inside the
  * card, with an optional icon, a title and subtitle, a count, actions, and a disclosure chevron
- * that collapses the rows. A single hairline under the header is the card's only divider.
+ * that collapses the rows.
  */
 export function GroupCard({
-  leading,
   edge,
   icon,
   title,
@@ -19,15 +18,12 @@ export function GroupCard({
   as: List = "div",
   dragging,
   open: controlledOpen,
-  defaultOpen = true,
   onOpenChange,
   headerLabel,
   rootProps,
   className,
   children,
 }: {
-  /** A control before the header, such as a selection checkbox. */
-  leading?: ReactNode;
   /** A control over the card's left edge, shown while the pointer is there, such as a drag handle. */
   edge?: ReactNode;
   icon?: ReactNode;
@@ -36,7 +32,7 @@ export function GroupCard({
   count?: ReactNode;
   /** `down` points down when closed and up when open, beside the count; the default turns from right to down. */
   chevron?: "right" | "down";
-  /** Buttons beside the disclosure button, such as Edit Order or a menu. */
+  /** Buttons beside the disclosure button, such as Approve or a menu. */
   actions?: ReactNode;
   listLabel?: string;
   /** `ul` when the rows are `li` elements. */
@@ -44,7 +40,6 @@ export function GroupCard({
   dragging?: boolean;
   /** Controls whether the rows show; leave unset for the card to keep its own state. */
   open?: boolean;
-  defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   /** An accessible name for the disclosure button, when the title alone isn't enough. */
   headerLabel?: string;
@@ -55,7 +50,7 @@ export function GroupCard({
   /** Leave out for a card that is only its header, with nothing to disclose. */
   children?: ReactNode;
 }) {
-  const [ownOpen, setOwnOpen] = useState(defaultOpen);
+  const [ownOpen, setOwnOpen] = useState(true);
   const open = controlledOpen ?? ownOpen;
   const setOpen = (next: boolean) => {
     setOwnOpen(next);
@@ -86,7 +81,6 @@ export function GroupCard({
     >
       <div className="mac-group-bar">
         {edge && <div className="mac-group-edge">{edge}</div>}
-        {leading && <div className="mac-group-leading">{leading}</div>}
         <h3 className="min-w-0 flex-1">
           {disclosable ? (
             <button

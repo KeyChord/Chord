@@ -51,8 +51,7 @@ export function OnboardingPage() {
     stepCount: NUMBERED_STEPS.length,
   });
 
-  if (info.isPending)
-    return <div className="settings-content-surface h-full w-full bg-background" />;
+  if (info.isPending) return <div className="h-full w-full bg-background" />;
   if (info.data?.needsMoveToApplications && !movePostponed) {
     return <MoveStep onSkip={() => setMovePostponed(true)} />;
   }
@@ -67,7 +66,7 @@ export function OnboardingPage() {
     case "permission":
       if (desktopPlatform === "linux") {
         return (
-          <div className="settings-content-surface m-auto max-w-lg space-y-4 p-8">
+          <div className="m-auto max-w-lg space-y-4 bg-background p-8">
             <h1 className="text-xl font-semibold">Enable Chord keyboard input</h1>
             <p>
               Use an X11 session and give your account access to the keyboard devices and

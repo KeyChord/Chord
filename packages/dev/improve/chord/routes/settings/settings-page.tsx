@@ -412,7 +412,7 @@ function SettingsLayout({
           />
 
           <ResizablePanel id="settings-main" minSize={MAIN_MIN_WIDTH} className="h-full">
-            <main className="settings-content-surface flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
+            <main className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
               <header
                 data-sidebar-collapsed={isSidebarCollapsed || undefined}
                 className="flex h-[62px] shrink-0 items-center justify-between gap-3 px-4 data-sidebar-collapsed:pl-[120px]"
