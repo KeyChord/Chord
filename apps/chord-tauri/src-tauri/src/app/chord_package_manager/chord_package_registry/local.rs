@@ -87,6 +87,22 @@ mod package_read_tests {
         assert!(read_package_source(&root.join("js/healthy.js"), &mut remaining).is_err());
         fs::remove_dir_all(root).unwrap();
     }
+
+    #[test]
+    fn reads_only_toml_files_as_chords_files() {
+        let root =
+            std::env::temp_dir().join(format!("chord-package-read-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("chords")).unwrap();
+        fs::write(root.join("chords/macos.toml"), "name = 'Fixture'").unwrap();
+        fs::write(root.join("chords/README.md"), "# Fixture").unwrap();
+        fs::write(root.join("chords/screenshot.png"), b"\x89PNG").unwrap();
+        let package = LocalPackageRegistry::import_from_local_folder(&root).unwrap();
+        assert_eq!(
+            package.chords_files_contents.keys().collect::<Vec<_>>(),
+            [Path::new("chords/macos.toml")]
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[derive(Serialize, Type)]
@@ -287,20 +303,14 @@ pub(super) fn read_package(root: &Path) -> anyhow::Result<RawChordPackage> {
                 continue;
             }
 
-            let relpath = path.strip_prefix(root)?;
-
-            match dir {
-                "chords" => {
-                    let content = read_package_source(path, &mut remaining)?;
-                    chords_files_contents.insert(relpath.to_path_buf(), content);
-                }
-                "js" => {
-                    if path.extension().is_some_and(|ext| ext == "js") {
-                        let content = read_package_source(path, &mut remaining)?;
-                        js_files_contents.insert(relpath.to_path_buf(), content);
-                    }
-                }
-                _ => {}
+            // Other files, such as a readme or an image, are not package sources.
+            let (extension, sources) = match dir {
+                "chords" => ("toml", &mut chords_files_contents),
+                _ => ("js", &mut js_files_contents),
+            };
+            if path.extension().is_some_and(|ext| ext == extension) {
+                let content = read_package_source(path, &mut remaining)?;
+                sources.insert(path.strip_prefix(root)?.to_path_buf(), content);
             }
         }
     }
