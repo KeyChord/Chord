@@ -352,7 +352,7 @@ fn hint_panel_packages(
 }
 
 /// The app of a chords file's folder, whatever the file is called, as the Hint Panel's
-/// page reads it: `chords/com/apple/Safari/macos.toml` is `com.apple.Safari`, and a root
+/// page reads it and handlers get it: `chords/com/apple/Safari/macos.toml` is `com.apple.Safari`, and a root
 /// file is the empty string.
 fn chords_folder_app_id(pathslug: &Path) -> Option<String> {
     let folder = pathslug.parent()?.strip_prefix("chords").ok()?;
@@ -1205,12 +1205,6 @@ impl ChordPackageManager {
                 .to_str()
                 .context("failed to get pathslug as str")?
                 .to_string();
-            let bundle_id = pathslug
-                .parent()
-                .and_then(|p| p.strip_prefix("chords").ok())
-                .map(|p| p.to_str())
-                .context("failed to get pathslug as str")?
-                .map(|p| p.to_string().replace("/", "."));
             let Some(js_package) = js_package else {
                 anyhow::bail!(
                     "handler {event}: a JS package (js/ directory) must be present when defining a JS handler"
@@ -1228,7 +1222,7 @@ impl ChordPackageManager {
                     module: module_path.to_string_lossy().into_owned(),
                     raw,
                     pathslug: pathslug_string,
-                    app_id: bundle_id,
+                    app_id: chords_folder_app_id(&pathslug),
                     args: build_args,
                 },
             )
