@@ -116,6 +116,11 @@ fn main() {
     }
     let cli = Cli::parse();
 
+    #[cfg(target_os = "linux")]
+    if cli.command.is_some() {
+        exit_on_error(return_to_caller_directory());
+    }
+
     // macOS holds back whatever a launch agent runs, so that process hands over to an
     // application and is done.
     #[cfg(target_os = "macos")]
@@ -193,6 +198,18 @@ fn main() {
         },
         None => chords_lib::run_app(),
     }
+}
+
+/// An AppImage starts Chord in the `usr` folder of its mount and names the folder it was run from
+/// in `OWD`. Anywhere else, the variables are inherited from the AppImage of a parent process.
+#[cfg(target_os = "linux")]
+fn return_to_caller_directory() -> anyhow::Result<()> {
+    if let (Some(mount), Some(caller)) = (std::env::var_os("APPDIR"), std::env::var_os("OWD"))
+        && std::env::current_dir().is_ok_and(|current| current == PathBuf::from(mount).join("usr"))
+    {
+        std::env::set_current_dir(caller)?;
+    }
+    Ok(())
 }
 
 fn dispatch_chord(sequence: String) -> anyhow::Result<()> {
