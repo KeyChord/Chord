@@ -1,8 +1,7 @@
 use crate::state::{AppPermissionsObservable, AppPermissionsState, Observable};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use nject::injectable;
-use std::sync::mpsc;
-use tauri::{AppHandle, Runtime};
+use tauri::AppHandle;
 use tauri_plugin_autostart::ManagerExt;
 
 #[injectable]
@@ -138,18 +137,13 @@ impl AppPermissions {
         };
         if is_autostart_enabled {
             self.handle.autolaunch().disable()?;
-            self.observable.set_state(|prev| AppPermissionsState {
-                is_autostart_enabled: Some(false),
-                ..prev
-            })?;
         } else {
             self.handle.autolaunch().enable()?;
-            self.observable.set_state(|prev| AppPermissionsState {
-                is_autostart_enabled: Some(true),
-                ..prev
-            })?;
         }
-        Ok(())
+        self.observable.set_state(|prev| AppPermissionsState {
+            is_autostart_enabled: Some(!is_autostart_enabled),
+            ..prev
+        })
     }
 }
 
@@ -160,36 +154,21 @@ pub fn open_system_settings(_url: &str, _permission_name: &str) {
     }
 }
 
-fn run_on_main_thread_sync<R: Runtime, F>(handle: &AppHandle<R>, f: F) -> Result<()>
-where
-    F: FnOnce() + Send + 'static,
-{
-    let (tx, rx) = mpsc::sync_channel(0);
-    handle
-        .run_on_main_thread(move || {
-            f();
-            let _ = tx.send(());
-        })
-        .context("schedule main-thread dispatch")?;
-    rx.recv()
-        .context("main thread finished without signaling (channel closed)")?;
-    Ok(())
-}
-
 /// `AXIsProcessTrustedWithOptions` must run on the main thread; otherwise the prompt can appear but
 /// TCC may not associate the app correctly with the bundle UI in System Settings.
 #[cfg(target_os = "macos")]
-pub fn request_accessibility_prompt_sync<R: Runtime>(handle: &AppHandle<R>) -> Result<()> {
+pub fn request_accessibility_prompt_sync(handle: &AppHandle) -> Result<()> {
     log::info!(
         "Requesting accessibility trust for executable {:?}",
         std::env::current_exe().ok()
     );
-    run_on_main_thread_sync(handle, || {
+    crate::app::chord_mode_manager::run_on_main_thread_sync(handle, || {
         macos_accessibility_client::accessibility::application_is_trusted_with_prompt();
+        Ok(())
     })
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn request_accessibility_prompt_sync<R: Runtime>(_handle: &AppHandle<R>) -> Result<()> {
+pub fn request_accessibility_prompt_sync(_handle: &AppHandle) -> Result<()> {
     Ok(())
 }
