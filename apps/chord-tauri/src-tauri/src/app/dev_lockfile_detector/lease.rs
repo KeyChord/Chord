@@ -53,6 +53,26 @@ impl InputLease {
         })
     }
 
+    /// A development instance holds `development.lock` shared for as long as it wants input.
+    /// Another production instance holds it exclusively for a moment, while it checks this.
+    fn development_wants_input(&self) -> io::Result<bool> {
+        if try_lock(&self.development, false)? {
+            self.development.unlock()?;
+            return Ok(false);
+        }
+        if !try_lock(&self.development, true)? {
+            // Held exclusively, so no development instance holds it.
+            return Ok(false);
+        }
+        self.development.unlock()?;
+        // Shared, or another instance's check ended between the two attempts.
+        if try_lock(&self.development, false)? {
+            self.development.unlock()?;
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
     /// `changed(false)` quiesces input before unlock. All eligible dev instances
     /// share the priority lock, but only one instance can own input.
     /// Returns whether this process owns input after the refresh.
@@ -68,11 +88,8 @@ impl InputLease {
                 self.announced_development = try_lock(&self.development, true)?;
             }
             self.announced_development
-        } else if try_lock(&self.development, false)? {
-            self.development.unlock()?;
-            true
         } else {
-            false
+            !self.development_wants_input()?
         };
         if self.owns_input && !wants_input {
             changed(false);
@@ -181,6 +198,15 @@ mod tests {
         assert!(refresh(&mut second, true).is_empty());
         drop(first);
         assert_eq!(refresh(&mut second, true), [true]);
+    }
+    #[test]
+    fn another_production_instance_checking_priority_does_not_end_ownership() {
+        let dir = Directory::new();
+        let mut owner = dir.lease(false);
+        let checking = dir.lease(false);
+        assert_eq!(refresh(&mut owner, true), [true]);
+        assert!(try_lock(&checking.development, false).unwrap());
+        assert!(refresh(&mut owner, true).is_empty());
     }
     #[test]
     fn priority_uses_runtime_identity_including_isolated_dev_channels() {

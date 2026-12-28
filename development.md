@@ -305,7 +305,7 @@ An instance must have Accessibility enabled and its event tap running before
 requesting ownership. Standby instances forward keyboard
 events untouched and leave the Caps key to macOS. On handoff, Chord drains in-flight
 input processing, exits chord mode, clears held-key state, and rejects queued
-input from the previous ownership generation. Ownership is checked every 25 ms;
+input from the previous ownership generation. Ownership is checked every 250 ms;
 a handoff also waits for any current input handler to finish.
 
 Lease files live in the user's application-support directory under
