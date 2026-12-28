@@ -390,16 +390,8 @@ impl ChordSequence {
         });
         // All initializers precede the keyboard/input callbacks for this buffer snapshot.
         for (package, reference) in contexts {
-            if !reference
-                .chord
-                .actions
-                .iter()
-                .any(|a| matches!(a, ChordAction::Emit(_)))
-            {
-                continue;
-            }
             let identity = ChordIdentity::new(reference, event);
-            if !self.active.contains_key(&identity) {
+            if matching.contains(&identity) && !self.active.contains_key(&identity) {
                 let id = uuid::Uuid::new_v4().to_string();
                 self.active.insert(identity, id.clone());
                 Self::append_tasks(
@@ -410,7 +402,6 @@ impl ChordSequence {
                     ChordEventTrigger::Init,
                     &id,
                     keyboard_event,
-                    1,
                 )?;
             }
         }
@@ -433,7 +424,6 @@ impl ChordSequence {
                             keyboard_event.cloned(),
                         )? {
                             dispatch.input_event = Some(event.clone());
-                            dispatch.description = Some(reference.chord.description(&event.input));
                             dispatch.tasks.push(task);
                         } else if matches!(action, ChordAction::Emit(_)) {
                             dispatch.error = Some(HANDLER_NOT_LOADED.into());
@@ -450,7 +440,6 @@ impl ChordSequence {
                         trigger,
                         id,
                         keyboard_event,
-                        1,
                     )?;
                 }
             }
@@ -466,7 +455,6 @@ impl ChordSequence {
         trigger: ChordEventTrigger,
         id: &str,
         keyboard_event: Option<&ChordKeyboardEvent>,
-        num_times: u32,
     ) -> Result<()> {
         let keyboard_event = keyboard_event.cloned().map(|mut event| {
             if trigger == ChordEventTrigger::Keypress {
@@ -484,7 +472,7 @@ impl ChordSequence {
                 event.clone(),
                 reference,
                 action,
-                num_times,
+                1,
                 Some(id.to_string()),
                 keyboard_event.clone(),
             )? {
@@ -641,8 +629,7 @@ impl ChordTaskQueue {
 mod tests {
     use super::*;
     use crate::models::{
-        ChordTaskAction, CompiledChordsFile, CompiledChordsFileHandler, Key, KeyEvent,
-        ParsedChordsFile,
+        CompiledChordsFile, CompiledChordsFileHandler, KeyEvent, ParsedChordsFile,
     };
     use keycode::KeyMappingCode;
     use tokio::sync::oneshot;
@@ -705,12 +692,12 @@ mod tests {
         package
             .matching_app_chords(event)
             .into_iter()
+            .chain(package.matching_global_chords(event))
             .map(|r| (Arc::new(package.clone()), r))
             .collect()
     }
 
     fn core_fixture(source: &str) -> ChordPackage {
-        use crate::models::{CORE_CHORD_FILE, CORE_CHORD_PACKAGE};
         let mut core = fixture("name = 'fixture'");
         core.name = CORE_CHORD_PACKAGE.into();
         core.global_chords = ParsedChordsFile::parse_core(source)
@@ -729,10 +716,7 @@ mod tests {
     fn save_macro(sequence: &mut ChordSequence, core: &ChordPackage, input: &str) {
         let dispatch = sequence
             .dispatch_command(event(input), &[ChordEventTrigger::Input], None, |e| {
-                core.matching_global_chords(e)
-                    .into_iter()
-                    .map(|r| (Arc::new(core.clone()), r))
-                    .collect()
+                contexts(core, e)
             })
             .unwrap();
         assert_eq!(dispatch.input_event, Some(event(input)));
@@ -801,7 +785,9 @@ name = "Instagram"
 "#,
         );
         let mut sequence = ChordSequence::default();
-        sequence.macros.set(ChordMacroName::Buffer(1), "hsr34".into());
+        sequence
+            .macros
+            .set(ChordMacroName::Buffer(1), "hsr34".into());
         for (input, description) in [
             ("hsr34", "Reply to story 34"),
             ("012hsr34", "Repeat 12 times · Reply to story 34"),
@@ -826,10 +812,7 @@ name = "Instagram"
         )));
         let dispatch = sequence
             .dispatch_command(event("0h12"), &[ChordEventTrigger::Input], None, |e| {
-                core.matching_global_chords(e)
-                    .into_iter()
-                    .map(|r| (Arc::new(core.clone()), r))
-                    .collect()
+                contexts(&core, e)
             })
             .unwrap();
         assert_eq!(dispatch.description.as_deref(), Some("Halt loop #12"));
@@ -1298,10 +1281,7 @@ name = "fixture"
         )));
         let meta = sequence
             .dispatch_command(event("0unknown"), &[ChordEventTrigger::Input], None, |e| {
-                core.matching_global_chords(e)
-                    .into_iter()
-                    .map(|r| (Arc::new(core.clone()), r))
-                    .collect()
+                contexts(&core, e)
             })
             .unwrap();
         assert_eq!(meta.error.as_deref(), Some("No chord found"));
@@ -1485,11 +1465,7 @@ name = "fixture"
             let dispatch = sequence
                 .dispatch_command(event(input), &[ChordEventTrigger::Input], None, |e| {
                     let mut matches = contexts(&other, e);
-                    matches.extend(
-                        core.matching_global_chords(e)
-                            .into_iter()
-                            .map(|r| (Arc::new(core.clone()), r)),
-                    );
+                    matches.extend(contexts(&core, e));
                     matches
                 })
                 .unwrap();
@@ -1501,12 +1477,7 @@ name = "fixture"
             event("0h4294967296"),
             &[ChordEventTrigger::Input],
             None,
-            |e| {
-                core.matching_global_chords(e)
-                    .into_iter()
-                    .map(|r| (Arc::new(core.clone()), r))
-                    .collect()
-            },
+            |e| contexts(&core, e),
         );
         assert!(overflow.is_err());
     }
@@ -1593,10 +1564,7 @@ name = "fixture"
         ] {
             let dispatch = sequence
                 .dispatch_command(input, &[ChordEventTrigger::Input], None, |e| {
-                    core.matching_global_chords(e)
-                        .into_iter()
-                        .map(|r| (Arc::new(core.clone()), r))
-                        .collect()
+                    contexts(&core, e)
                 })
                 .unwrap();
             assert_eq!(dispatch.meta_command, Some(expected));
@@ -1627,10 +1595,7 @@ name = "fixture"
         for input in ["0b0ab", "0b", "0=", "0==ab"] {
             let dispatch = sequence
                 .dispatch_command(event(input), &[ChordEventTrigger::Input], None, |e| {
-                    core.matching_global_chords(e)
-                        .into_iter()
-                        .map(|r| (Arc::new(core.clone()), r))
-                        .collect()
+                    contexts(&core, e)
                 })
                 .unwrap();
             assert!(

@@ -18,7 +18,6 @@ pub struct HandlerChordActionTaskRunner;
 #[derive(Debug)]
 pub struct HandlerChordActionTaskRun {
     join_handle: JoinHandle<Result<()>>,
-    handler_id: String,
 }
 
 impl HandlerChordActionTaskRunner {
@@ -27,35 +26,16 @@ impl HandlerChordActionTaskRunner {
         task: &ChordActionTask,
         action: &HandlerChordAction,
     ) -> Result<HandlerChordActionTaskRun> {
-        Ok(HandlerChordActionTaskRun {
-            join_handle: self.start_js(task, action),
-            handler_id: action.handler_id.clone(),
-        })
-    }
-
-    fn start_js(
-        &self,
-        task: &ChordActionTask,
-        action: &HandlerChordAction,
-    ) -> JoinHandle<Result<()>> {
-        let action = action.clone();
-        let num_times = task.num_times;
-        let frontmost_id = task.event.application_id.clone();
-
-        tauri::async_runtime::spawn(async move {
-            package_worker::invoke(action, frontmost_id, num_times).await
-        })
+        let join_handle = tauri::async_runtime::spawn(package_worker::invoke(
+            action.clone(),
+            task.event.application_id.clone(),
+            task.num_times,
+        ));
+        Ok(HandlerChordActionTaskRun { join_handle })
     }
 
     pub async fn end(&self, task_run: &mut HandlerChordActionTaskRun) -> Result<()> {
         (&mut task_run.join_handle).await?
-    }
-
-    #[allow(dead_code)]
-    pub fn abort(&self, task_run: HandlerChordActionTaskRun) -> Result<()> {
-        package_worker::abort(&task_run.handler_id);
-        task_run.join_handle.abort();
-        Ok(())
     }
 }
 
@@ -114,19 +94,13 @@ fn resolve_event_argument<'js>(
         .and_then(|s| s.strip_prefix('$'))
         .filter(|s| crate::models::is_event_identifier(s))
     {
-        let Some(scope) = scope else {
-            return Err(rbun::Exception::throw_reference(
+        return match scope {
+            Some(scope) if scope.contains_key(identifier)? => scope.get(identifier),
+            _ => Err(rbun::Exception::throw_reference(
                 &ctx,
                 &format!("${identifier} has not been assigned for this chord's matching interval"),
-            ));
+            )),
         };
-        if !scope.contains_key(identifier)? {
-            return Err(rbun::Exception::throw_reference(
-                &ctx,
-                &format!("${identifier} has not been assigned for this chord's matching interval"),
-            ));
-        }
-        return scope.get(identifier);
     }
     match value {
         toml::Value::Array(values) => {

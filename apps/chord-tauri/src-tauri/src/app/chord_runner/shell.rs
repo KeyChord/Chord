@@ -4,7 +4,6 @@ use crate::process::{COMMAND_OUTPUT_LIMIT, COMMAND_TIMEOUT, ChildPriority, bound
 use anyhow::{Context, Result, bail};
 use nject::injectable;
 use std::fmt::Write;
-use std::path::PathBuf;
 use std::process::ExitStatus;
 use std::time::{Duration, Instant};
 use tauri::async_runtime::JoinHandle;
@@ -36,7 +35,7 @@ impl ShellChordActionTaskRunner {
         let num_times = task.num_times;
         let join_handle = tauri::async_runtime::spawn(async move {
             for _ in 0..num_times {
-                run_shell_command(&command, None).await?;
+                run_shell_command(&command).await?;
             }
             Ok(())
         });
@@ -49,21 +48,17 @@ impl ShellChordActionTaskRunner {
         Ok(())
     }
 
-    #[allow(dead_code)]
     pub fn abort(&self, task_run: ShellChordActionTaskRun) -> Result<()> {
         task_run.join_handle.abort();
         Ok(())
     }
 }
 
-pub(crate) async fn run_shell_command(shell: &str, current_dir: Option<PathBuf>) -> Result<()> {
+pub(crate) async fn run_shell_command(shell: &str) -> Result<()> {
     let _permit = SHELL_COMMAND_SLOTS
         .try_acquire()
         .context("too many shell commands are already running")?;
     let mut command = crate::process::shell_command(shell);
-    if let Some(current_dir) = current_dir {
-        command.current_dir(current_dir);
-    }
     log::debug!("Running shell command: {:?}", command);
 
     let started = Instant::now();
@@ -202,7 +197,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_missing_command_explains_itself() {
-        let error = run_shell_command("chord-test-missing-command-7f3a", None)
+        let error = run_shell_command("chord-test-missing-command-7f3a")
             .await
             .unwrap_err();
         let message = error.to_string();
