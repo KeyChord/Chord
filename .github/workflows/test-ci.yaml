@@ -1,0 +1,172 @@
+name: test-ci
+run-name: test-ci ${{ inputs.id }}
+
+# Runs tests of a checkout on Leon's Mac, when the Mac is overloaded. Only
+# `bun packages/dev/improve/chord/configs/dev/_test-ci.ts` starts this, after Leon has approved
+# that run: see "Running tests on GitHub" in development.md.
+#
+# It is always started as it is on trunk, with the commit to test as an input. So it works for
+# checkouts that are older than this file, and its caches serve all later runs.
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: The approval ID, by which the command finds this run
+        required: true
+      ref:
+        description: The commit to test
+        required: true
+      suites:
+        description: JSON array with the jobs to run
+        required: true
+      tests:
+        description: Paths or names of tests, one per line. Empty runs all.
+        default: ""
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: Chord
+
+env:
+  TESTS: ${{ inputs.tests }}
+  LOG: /tmp/test-ci.log
+  NO_COLOR: "1"
+  CARGO_TERM_COLOR: never
+
+jobs:
+  bun:
+    if: contains(fromJSON(inputs.suites), 'bun')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps: &bun-steps
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.ref }}
+          path: Chord
+          persist-credentials: false
+
+      - &bun-pin
+        name: Read pinned bun version
+        id: tools
+        run: |
+          v="$(sed -n 's/^bun[[:space:]]*=[[:space:]]*"\(.*\)"$/\1/p' .prototools)"
+          test -n "$v" || { echo "::error::no bun pin in .prototools"; exit 1; }
+          echo "bun=$v" >> "$GITHUB_OUTPUT"
+
+      - &setup-bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ steps.tools.outputs.bun }}
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Test
+        run: |
+          args=()
+          while IFS= read -r test; do
+            [ -z "$test" ] && continue
+            # A path needs the ./, or else bun takes it for a part of a name.
+            if [ -e "$test" ]; then args+=("./$test"); else args+=("$test"); fi
+          done <<< "$TESTS"
+          bun test ${args[@]+"${args[@]}"} 2>&1 | tee "$LOG"
+
+      # A filter that matches nothing, or only skipped tests, must not look like a pass.
+      - &count
+        name: Check that a test ran
+        run: |
+          passed="$(sed -nE 's/^ *([0-9]+) pass$/\1/p; s/^test result: .* ([0-9]+) passed.*/\1/p' "$LOG" | awk '{ n += $1 } END { print n + 0 }')"
+          echo "$passed tests passed"
+          [ "$passed" -gt 0 ] || { echo "::error::no test ran"; exit 1; }
+
+  bun-macos:
+    if: contains(fromJSON(inputs.suites), 'bun-macos')
+    # Free for public repositories only; the command refuses to start it for a private one.
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps: *bun-steps
+
+  instant-mode:
+    if: contains(fromJSON(inputs.suites), 'instant-mode')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+
+      - name: Setup rust
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: Chord/apps/chord-tauri/src-tauri/tests/instant-mode -> target
+
+      - name: Test
+        run: |
+          args=()
+          while IFS= read -r test; do [ -z "$test" ] || args+=("$test"); done <<< "$TESTS"
+          cargo test --locked --manifest-path apps/chord-tauri/src-tauri/tests/instant-mode/Cargo.toml \
+            -- ${args[@]+"${args[@]}"} 2>&1 | tee "$LOG"
+
+      - *count
+
+  rust:
+    if: contains(fromJSON(inputs.suites), 'rust')
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - *checkout
+
+      # Chord builds against the sibling rbun checkout. release.yaml holds the pin.
+      - name: Read pinned rbun commit
+        id: rbun
+        run: |
+          pin="$(grep -A4 'repository: KeyChord/rbun' .github/workflows/release.yaml | sed -nE 's/^ *ref: ([0-9a-f]{40})$/\1/p' | sort -u)"
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::release.yaml names no single commit of rbun"; exit 1; }
+          echo "ref=$pin" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: KeyChord/rbun
+          ref: ${{ steps.rbun.outputs.ref }}
+          path: rbun
+          persist-credentials: false
+
+      - *bun-pin
+      - *setup-bun
+
+      - name: Setup rust
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: Chord/apps/chord-tauri/src-tauri -> target
+
+      # Where rbun's own build leaves it, which is where Cargo and tauri.conf.json look.
+      - name: Download libbun_embed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(jq -er .rbun.releaseTag ../rbun/npm/rbun/package.json)"
+          asset="libbun_embed-aarch64-apple-darwin.dylib"
+          dir="../rbun/packages/com/github/oven-sh/bun/dist/build/release"
+          mkdir -p "$dir"
+          gh release download "$tag" -R KeyChord/rbun --pattern "$asset" --pattern "$asset.sha256" --dir "$dir"
+          cd "$dir"
+          shasum -a 256 -c "$asset.sha256"
+          mv "$asset" libbun_embed.dylib
+
+      - name: Test
+        run: |
+          args=()
+          while IFS= read -r test; do [ -z "$test" ] || args+=("$test"); done <<< "$TESTS"
+          mkdir -p apps/chord-tauri/dist
+          cargo test --locked --manifest-path apps/chord-tauri/src-tauri/Cargo.toml --lib \
+            -- ${args[@]+"${args[@]}"} 2>&1 | tee "$LOG"
+
+      - *count

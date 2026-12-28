@@ -592,6 +592,46 @@ apps/chord-tauri/src-tauri/target/debug/chord bun ./script.ts
 apps/chord-tauri/src-tauri/target/debug/chord run ./script.ts export-name arg1 arg2
 ```
 
+## Running tests on GitHub
+
+When the Mac is too busy to test, [`test-ci.yaml`](.github/workflows/test-ci.yaml) runs tests on GitHub's standard
+runners. They are free, because this repository is public. The command needs only Bun and a signed-in `gh`, and
+works from any checkout or worktree, without installed dependencies:
+
+```sh
+bun packages/dev/improve/chord/configs/dev/_test-ci.ts --dry-run                           # all suites
+bun packages/dev/improve/chord/configs/dev/_test-ci.ts --dry-run --suite rust              # one suite
+bun packages/dev/improve/chord/configs/dev/_test-ci.ts --dry-run --suite rust json_store   # tests by name
+bun packages/dev/improve/chord/configs/dev/_test-ci.ts --dry-run packages/dev/improve/chord/lib/state/drafts.test.tsx
+```
+
+- `bun`: the TypeScript tests, on Linux. Tests that need macOS are skipped.
+- `bun-macos`: the TypeScript tests on macOS.
+- `instant-mode`: the portable Rust tests of Instant Mode, on Linux.
+- `rust`: `cargo test --lib` of the app, on macOS. It links the published Bun library of the rbun commit that
+  `release.yaml` pins, not a local rbun checkout.
+
+It sends the tracked files as they are on disk, unpushed commits and uncommitted changes included, as one commit on a
+temporary branch `test-ci/<id>`, and deletes the branch after the run. It leaves the working copy, index, stash and
+branch alone. Ignored files are never sent. Untracked files are listed and left out; `--add <path>` sends one. It
+sends nothing if a changed file looks like it has a secret in it. It then waits, prints the failed tests with their
+messages and the link, and exits with an error unless every chosen suite ran and passed. After `--timeout` minutes
+(60 by default) or Ctrl-C it cancels the run. If it is killed outright, delete the branch by hand.
+
+**Everything it sends is public.** Anyone can see the code and the logs, and may keep them after the branch is gone.
+
+Leon approves every run. `--dry-run` sends nothing, and prints what would be sent and an approval ID. The command only
+starts with `--leon-approved <id>`, and refuses an ID that is for other code or tests, or that was used before. This is
+a reminder, not a lock: an agent that has Leon's GitHub login can pass the flag, or start the workflow, without asking.
+
+It cannot run the [end-to-end tests](#end-to-end-tests) (`*.e2e.ts` and `journey`), which need Tart virtual machines:
+GitHub's macOS runners are virtual machines themselves and cannot start others. The checks under
+`src-tauri/tests` that need a signed app, a permission or a person also stay local, as do tests of Linux- and
+Windows-only code.
+
+The workflow always runs as it is on `trunk`, so changes to it count only once they are there. A failed run therefore
+shows up as a failed check on the latest commit of `trunk`, though it tested other code.
+
 ## End-to-end tests
 
 End-to-end tests run the production app in a macOS virtual machine, so they can type real

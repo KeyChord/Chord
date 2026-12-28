@@ -453,6 +453,7 @@
       "version": "0.0.0",
       "bin": {
         "_dev": "./_dev.ts",
+        "_test-ci": "./_test-ci.ts",
       },
       "devDependencies": {
         "@types/bun": "^1.4.3",

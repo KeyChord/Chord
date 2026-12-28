@@ -3,11 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "bin": {
-    "_dev": "./_dev.ts"
+    "_dev": "./_dev.ts",
+    "_test-ci": "./_test-ci.ts"
   },
   "type": "module",
   "imports": {
-    "#dev-session": "./dev-session.ts"
+    "#dev-session": "./dev-session.ts",
+    "#test-ci": "./test-ci.ts"
   },
   "exports": {
     ".": "./+.ts"
