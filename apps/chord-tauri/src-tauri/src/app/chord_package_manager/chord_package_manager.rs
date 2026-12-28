@@ -1356,8 +1356,10 @@ fn rank_packages(
     }
 
     let in_library = |name: &String| name == CORE_CHORD_PACKAGE || !personal.contains(name);
+    // The built-in ones all at once, also those still downloading: which arrives first must not
+    // decide which wins.
     let mut new = names
-        .iter()
+        .union(builtins)
         .filter(|name| in_library(name) && !order.contains(name))
         .cloned()
         .collect::<Vec<_>>();
@@ -1680,6 +1682,18 @@ mod package_rank_tests {
         );
         assert_eq!(again, order, "a saved order is stable");
         assert_eq!(ranked_again, ranked);
+    }
+
+    #[test]
+    fn built_ins_rank_the_same_whichever_downloads_first() {
+        let builtins = ["finder", "menu", "spotlight"];
+        let all = [CORE_CHORD_PACKAGE, "finder", "menu", "spotlight"];
+        let (ranked, order) = rank(&all, &[], &[], &builtins);
+        for first in builtins {
+            let (_, early) = rank(&[CORE_CHORD_PACKAGE, first], &[], &[], &builtins);
+            let early = early.iter().map(String::as_str).collect::<Vec<_>>();
+            assert_eq!(rank(&all, &[], &early, &builtins), (ranked.clone(), order.clone()));
+        }
     }
 
     #[test]
