@@ -89,26 +89,22 @@ export type Result<T, E> = {
 	ok: T,
 	err: E,
 };
-const ARGS_MAP = {"":{"addAppChord":["sequence","name","bundle_id"],"addGitRepo":["repo"],"addLocalChordFolder":["path"],"checkChordsFile":["contents"],"checkPackageUpdates":[],"createPersonalPackage":["dirname"],"deletePersonalChordsFile":["dirname","pathslug"],"getAppLogs":[],"getCurrentStates":[],"getOnboardingInfo":[],"getStates":["ids"],"installCli":[],"installUpdate":[],"listGlobalShortcutMappings":[],"listInstalledApps":[],"listLocalChordFolders":[],"listPersonalPackages":[],"moveToApplications":[],"openAccessibilitySettings":[],"openPersonalPackage":["dirname"],"openVoiceOverUtility":[],"pickLocalChordFolder":[],"quitApp":[],"readPersonalChordsFile":["dirname","pathslug"],"refreshCliInstallation":[],"refreshPermissions":[],"relaunchApp":["bundle_id"],"reloadChords":[],"removeChordMacro":["target"],"removeGitRepo":["repo"],"removeGlobalShortcutMapping":["shortcut"],"removeLocalChordFolder":["path"],"removePlaceholderChordBinding":["package_name","pathslug","placeholder"],"requestAccessibilityAccess":[],"resetDefaultChords":[],"runChordCommand":["command"],"savePersonalChordsFile":["dirname","pathslug","contents","expected"],"setActivationKeys":["leader","push"],"setBetaUpdatesEnabled":["enabled"],"setCapsActivation":["mode","window_ms"],"setChordMacro":["target","sequence","previous_target"],"setControlSpaceEnabled":["enabled"],"setDefaultGlobalPrefixForPlaceholders":["symbol"],"setGitRepoPreRelease":["repo","pre_release"],"setHintPanelLayout":["layout"],"setInstantModeModifier":["modifier"],"setOnboardingComplete":["complete"],"setPackageApprovals":["identities","approved"],"setPackageOrder":["order"],"setPlaceholderChordBinding":["package_name","pathslug","placeholder","sequence"],"setSettingsSidebarCollapsed":["collapsed"],"setTypingSoundsEnabled":["enabled"],"syncGitRepo":["repo"],"toggleAutostart":[],"toggleDockIcon":[],"toggleHideHintPanelByDefault":[],"toggleMenuBarIcon":[],"updateGlobalShortcutMapping":["old_shortcut","new_shortcut"],"voiceOverUsesCapsLock":[]}};
+const ARGS_MAP = {"":{"addAppChord":["sequence","name","bundle_id"],"addLocalChordFolder":["path"],"checkChordsFile":["contents"],"createPersonalPackage":["dirname"],"deletePersonalChordsFile":["dirname","pathslug"],"getAppLogs":[],"getOnboardingInfo":[],"getStates":["ids"],"installCli":[],"installUpdate":[],"listGlobalShortcutMappings":[],"listInstalledApps":[],"listLocalChordFolders":[],"listPersonalPackages":[],"moveToApplications":[],"openAccessibilitySettings":[],"openPersonalPackage":["dirname"],"openVoiceOverUtility":[],"pickLocalChordFolder":[],"quitApp":[],"readPersonalChordsFile":["dirname","pathslug"],"refreshCliInstallation":[],"refreshPermissions":[],"relaunchApp":["bundle_id"],"removeChordMacro":["target"],"removeGitRepo":["repo"],"removeGlobalShortcutMapping":["shortcut"],"removeLocalChordFolder":["path"],"removePlaceholderChordBinding":["package_name","pathslug","placeholder"],"requestAccessibilityAccess":[],"resetDefaultChords":[],"runChordCommand":["command"],"savePersonalChordsFile":["dirname","pathslug","contents","expected"],"setActivationKeys":["leader","push"],"setBetaUpdatesEnabled":["enabled"],"setCapsActivation":["mode","window_ms"],"setChordMacro":["target","sequence","previous_target"],"setControlSpaceEnabled":["enabled"],"setDefaultGlobalPrefixForPlaceholders":["symbol"],"setGitRepoPreRelease":["repo","pre_release"],"setHintPanelLayout":["layout"],"setInstantModeModifier":["modifier"],"setOnboardingComplete":["complete"],"setPackageApprovals":["identities","approved"],"setPackageOrder":["order"],"setPlaceholderChordBinding":["package_name","pathslug","placeholder","sequence"],"setSettingsSidebarCollapsed":["collapsed"],"setTypingSoundsEnabled":["enabled"],"toggleAutostart":[],"toggleDockIcon":[],"toggleHideHintPanelByDefault":[],"toggleMenuBarIcon":[],"updateGlobalShortcutMapping":["old_shortcut","new_shortcut"],"voiceOverUsesCapsLock":[]}};
 
-const RESULT_MAP = {"":{"addAppChord":true,"addGitRepo":true,"addLocalChordFolder":true,"checkChordsFile":true,"checkPackageUpdates":true,"createPersonalPackage":true,"deletePersonalChordsFile":true,"getAppLogs":true,"getCurrentStates":true,"getOnboardingInfo":true,"getStates":true,"installCli":true,"installUpdate":true,"listGlobalShortcutMappings":true,"listInstalledApps":true,"listLocalChordFolders":true,"listPersonalPackages":true,"moveToApplications":true,"openAccessibilitySettings":false,"openPersonalPackage":true,"openVoiceOverUtility":false,"pickLocalChordFolder":true,"quitApp":true,"readPersonalChordsFile":true,"refreshCliInstallation":true,"refreshPermissions":true,"relaunchApp":true,"reloadChords":true,"removeChordMacro":true,"removeGitRepo":true,"removeGlobalShortcutMapping":true,"removeLocalChordFolder":true,"removePlaceholderChordBinding":true,"requestAccessibilityAccess":false,"resetDefaultChords":true,"runChordCommand":true,"savePersonalChordsFile":true,"setActivationKeys":true,"setBetaUpdatesEnabled":true,"setCapsActivation":true,"setChordMacro":true,"setControlSpaceEnabled":true,"setDefaultGlobalPrefixForPlaceholders":true,"setGitRepoPreRelease":true,"setHintPanelLayout":true,"setInstantModeModifier":true,"setOnboardingComplete":true,"setPackageApprovals":true,"setPackageOrder":true,"setPlaceholderChordBinding":true,"setSettingsSidebarCollapsed":true,"setTypingSoundsEnabled":true,"syncGitRepo":true,"toggleAutostart":true,"toggleDockIcon":true,"toggleHideHintPanelByDefault":true,"toggleMenuBarIcon":true,"updateGlobalShortcutMapping":true,"voiceOverUsesCapsLock":false}};
+const RESULT_MAP = {"":{"addAppChord":true,"addLocalChordFolder":true,"checkChordsFile":true,"createPersonalPackage":true,"deletePersonalChordsFile":true,"getAppLogs":true,"getOnboardingInfo":true,"getStates":true,"installCli":true,"installUpdate":true,"listGlobalShortcutMappings":true,"listInstalledApps":true,"listLocalChordFolders":true,"listPersonalPackages":true,"moveToApplications":true,"openAccessibilitySettings":false,"openPersonalPackage":true,"openVoiceOverUtility":false,"pickLocalChordFolder":true,"quitApp":true,"readPersonalChordsFile":true,"refreshCliInstallation":true,"refreshPermissions":true,"relaunchApp":true,"removeChordMacro":true,"removeGitRepo":true,"removeGlobalShortcutMapping":true,"removeLocalChordFolder":true,"removePlaceholderChordBinding":true,"requestAccessibilityAccess":false,"resetDefaultChords":true,"runChordCommand":true,"savePersonalChordsFile":true,"setActivationKeys":true,"setBetaUpdatesEnabled":true,"setCapsActivation":true,"setChordMacro":true,"setControlSpaceEnabled":true,"setDefaultGlobalPrefixForPlaceholders":true,"setGitRepoPreRelease":true,"setHintPanelLayout":true,"setInstantModeModifier":true,"setOnboardingComplete":true,"setPackageApprovals":true,"setPackageOrder":true,"setPlaceholderChordBinding":true,"setSettingsSidebarCollapsed":true,"setTypingSoundsEnabled":true,"toggleAutostart":true,"toggleDockIcon":true,"toggleHideHintPanelByDefault":true,"toggleMenuBarIcon":true,"updateGlobalShortcutMapping":true,"voiceOverUsesCapsLock":false}};
 
 export type Router = {
 	"": {
 		addAppChord: (sequence: string, name: string, bundleId: string) => Promise<null>,
-		addGitRepo: (repo: string) => Promise<GitRepo>,
 		addLocalChordFolder: (path: string) => Promise<LocalChordPackage>,
 		checkChordsFile: (contents: string) => Promise<{
 	message: string,
 	from: number | null,
 	to: number | null,
 } | null>,
-		/**  Installs the installed packages' newest releases now instead of at the next hourly check. */
-		checkPackageUpdates: () => Promise<null>,
 		createPersonalPackage: (dirname: string) => Promise<null>,
 		deletePersonalChordsFile: (dirname: string, pathslug: string) => Promise<null>,
 		getAppLogs: () => Promise<AppLogEntry[]>,
-		getCurrentStates: () => Promise<string>,
 		getOnboardingInfo: () => Promise<OnboardingInfo>,
 		/**  Only these states, by observable ID, as JSON. */
 		getStates: (ids: string[]) => Promise<string>,
@@ -128,7 +124,6 @@ export type Router = {
 		refreshCliInstallation: () => Promise<null>,
 		refreshPermissions: () => Promise<boolean>,
 		relaunchApp: (bundleId: string) => Promise<null>,
-		reloadChords: () => Promise<null>,
 		removeChordMacro: (target: ChordMacroName) => Promise<null>,
 		removeGitRepo: (repo: string) => Promise<null>,
 		removeGlobalShortcutMapping: (shortcut: string) => Promise<null>,
@@ -155,7 +150,6 @@ export type Router = {
 		setPlaceholderChordBinding: (packageName: string, pathslug: string, placeholder: string, sequence: string) => Promise<null>,
 		setSettingsSidebarCollapsed: (collapsed: boolean) => Promise<null>,
 		setTypingSoundsEnabled: (enabled: boolean) => Promise<null>,
-		syncGitRepo: (repo: string) => Promise<GitRepo>,
 		toggleAutostart: () => Promise<null>,
 		toggleDockIcon: () => Promise<null>,
 		toggleHideHintPanelByDefault: () => Promise<null>,

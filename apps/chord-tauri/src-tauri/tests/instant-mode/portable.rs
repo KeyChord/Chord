@@ -34,7 +34,6 @@ pub use models::*;
 #[path = "../../src/state/observables/chord_input.rs"]
 mod chord_input;
 mod state {
-    pub struct KeyboardObservable;
     pub use crate::chord_input::*;
 }
 #[cfg(test)]

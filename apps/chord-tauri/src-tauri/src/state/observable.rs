@@ -14,7 +14,6 @@ pub type UpdateLock = parking_lot::ReentrantMutex<()>;
 pub trait Observable: Sized + Send + Sync + 'static {
     type State: Clone + Default + serde::Serialize + Send + Sync + 'static;
 
-    const ID: &'static str;
     const EVENT: &'static str;
 
     fn new(app: &mut tauri::App) -> Result<Self>;
@@ -36,22 +35,12 @@ pub trait Observable: Sized + Send + Sync + 'static {
     ) -> Result<observable_property::ObserverId>;
 }
 
-/// The states with these IDs, as `get_all_observable_states` gives them.
+/// The states with these IDs, as JSON.
 pub fn get_observable_states(ids: &[String]) -> Result<HashMap<String, serde_json::Value>> {
     let observables = OBSERVABLES.lock().expect("poisoned");
 
     observables.iter()
         .filter(|(id, _)| ids.iter().any(|wanted| wanted == id))
-        .map(|(id, produce_json)| {
-            produce_json().map(|json| (id.to_string(), json))
-        })
-        .collect()
-}
-
-pub fn get_all_observable_states() -> Result<HashMap<String, serde_json::Value>> {
-    let observables = OBSERVABLES.lock().expect("poisoned");
-
-    observables.iter()
         .map(|(id, produce_json)| {
             produce_json().map(|json| (id.to_string(), json))
         })
@@ -82,6 +71,7 @@ macro_rules! define_observable {
         }
 
         impl $name {
+            #[allow(dead_code)]
             pub fn provide(&self) -> Self {
                 Self {
                     state: self.state.clone(),
@@ -93,7 +83,6 @@ macro_rules! define_observable {
         impl $crate::state::Observable for $name {
             type State = $state;
 
-            const ID: &'static str = $id;
             const EVENT: &'static str = ::std::concat!("state:", $id);
 
             /// We intentionally take &mut tauri::App so that Observables can only be initialized
@@ -159,15 +148,6 @@ macro_rules! define_observable {
             ) -> ::anyhow::Result<observable_property::ObserverId> {
                 Ok(self.state.subscribe(observer)?)
             }
-        }
-
-        impl $name {
-            #[allow(dead_code)]
-            pub const ID: &'static str =
-                <$name as $crate::state::Observable>::ID;
-
-            pub const EVENT: &'static str =
-                <$name as $crate::state::Observable>::EVENT;
         }
     };
 }

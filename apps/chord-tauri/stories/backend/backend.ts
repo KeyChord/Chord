@@ -54,7 +54,6 @@ function updateSettings(changes: Partial<BackendStates['settings']>) {
 
 /** Answers that make the backend behave like the app for clicks in a story. */
 const defaults: ProcedureHandlers = {
-	getCurrentStates: () => JSON.stringify(states),
 	getStates: ids => JSON.stringify(Object.fromEntries(ids.map(id => [id, states[id as keyof BackendStates]]))),
 	getOnboardingInfo: () => ({ needsMoveToApplications: false, accessibilityPaneName: 'Privacy & Security' }),
 	getAppLogs: () => [
@@ -103,10 +102,6 @@ const defaults: ProcedureHandlers = {
 		setState('chord-panel', { ...states['chord-panel'], layout: layout as ChordLayout });
 		return null;
 	},
-	setPackageOrder: (order) => {
-		setState('chord-package-store', { order });
-		return null;
-	},
 	setChordMacro: (target, sequence, previousTarget) => {
 		const sameTarget = (other: typeof target) => other.type === target.type && other.value === target.value;
 		const replaced = previousTarget ?? target;
@@ -132,7 +127,7 @@ function handle(command: string, payload: Record<string, unknown> = {}): unknown
 		const name = command.slice(TAURPC_PREFIX.length) as ProcedureName;
 		// TauRPC sends the arguments as an object in parameter order.
 		const args = Object.values(payload);
-		if (name !== 'getCurrentStates' && name !== 'getStates') {
+		if (name !== 'getStates') {
 			logCall(name, ...args);
 		}
 		const handler = (overrides[name] ?? defaults[name]) as ((...args: unknown[]) => unknown) | undefined;
@@ -164,8 +159,4 @@ export function loadBackend({ states: stateOverrides, procedures }: BackendParam
 	}
 	states = mergeStates(defaultStates(), stateOverrides);
 	overrides = procedures ?? {};
-}
-
-export function currentStates() {
-	return states;
 }

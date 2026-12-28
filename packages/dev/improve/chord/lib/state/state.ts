@@ -7,12 +7,10 @@ import type {
   ChordExecutionState,
   ChordMacrosState,
   ChordPackageManagerState,
-  ChordPackageStoreState,
   ChordPanelState,
   DesktopAppManagerState,
   FrontmostState,
   GitReposState,
-  KeyboardState,
 } from "@chord/dev.improve.chord.lib.typeshare";
 import { useQuery, useQueryClient } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
@@ -23,7 +21,6 @@ import { createStateQuery } from "#state-query";
 export interface TauriStates {
   "app-mode": AppModeState;
   "app-update": AppUpdateState;
-  keyboard: KeyboardState;
   "chord-panel": ChordPanelState;
   "chord-input": ChordInputState;
   "chord-execution": ChordExecutionState;
@@ -34,7 +31,6 @@ export interface TauriStates {
   frontmost: FrontmostState;
   "chord-package-manager": ChordPackageManagerState;
   "desktop-app-manager": DesktopAppManagerState;
-  "chord-package-store": ChordPackageStoreState;
 }
 
 /** The query that holds one state, as `{ [stateId]: state }`. */
@@ -62,7 +58,6 @@ function createUseTauriState<K extends keyof TauriStates>(stateId: K) {
 }
 
 export const useAppUpdateState = createUseTauriState("app-update");
-export const useKeyboardState = createUseTauriState("keyboard");
 export const useChordPanelState = createUseTauriState("chord-panel");
 export const useChordInputState = createUseTauriState("chord-input");
 export const useChordExecutionState = createUseTauriState("chord-execution");
@@ -73,7 +68,6 @@ export const useGitRepoStoreState = createUseTauriState("git-repos");
 export const useFrontmostState = createUseTauriState("frontmost");
 export const useChordPackageManagerState = createUseTauriState("chord-package-manager");
 export const useDesktopAppManagerState = createUseTauriState("desktop-app-manager");
-export const useChordPackageStoreState = createUseTauriState("chord-package-store");
 
 export function useActivationKeys() {
   return useSettingsState().data?.activationKeys ?? DEFAULT_ACTIVATION_KEYS;

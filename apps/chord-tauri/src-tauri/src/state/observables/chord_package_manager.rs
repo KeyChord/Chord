@@ -5,11 +5,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use typeshare::typeshare;
 
-#[allow(dead_code)]
-struct ChordPackageInfo {
-    name: String,
-}
-
 #[typeshare]
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]

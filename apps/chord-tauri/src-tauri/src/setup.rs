@@ -17,9 +17,8 @@ use crate::app::{AppHandleExt, AppSingleton};
 use crate::state::{
     AppModeObservable, AppPermissionsObservable, AppSettingsObservable, AppUpdateObservable,
     ChordExecutionObservable, ChordInputObservable, ChordMacrosObservable,
-    ChordPackageManagerObservable, ChordPackageStoreObservable, ChordPanelObservable,
-    DesktopAppManagerObservable, FrontmostObservable, GitRepo, GitReposObservable,
-    HintPanelObservable, KeyboardObservable, Observable,
+    ChordPackageManagerObservable, ChordPanelObservable, DesktopAppManagerObservable,
+    FrontmostObservable, GitReposObservable, HintPanelObservable, Observable,
 };
 use crate::tauri_app;
 use anyhow::Result;
@@ -36,12 +35,10 @@ pub fn setup(app: &mut tauri::App) -> Result<()> {
     let chord_execution_observable = ChordExecutionObservable::new(app)?;
     let chord_macros_observable = ChordMacrosObservable::new(app)?;
     let chord_panel_observable = ChordPanelObservable::new(app)?;
-    let chord_package_store_observable = ChordPackageStoreObservable::new(app)?;
     let desktop_app_manager_observable = DesktopAppManagerObservable::new(app)?;
     let chord_package_manager_observable = ChordPackageManagerObservable::new(app)?;
     let git_repos_observable = GitReposObservable::new(app)?;
     let frontmost_observable = FrontmostObservable::new(app)?;
-    let keyboard_observable = KeyboardObservable::new(app)?;
     crate::app::chord_mode_manager::feed_hint_panel(
         &handle,
         HintPanelObservable::new(app)?,
@@ -80,7 +77,6 @@ pub fn setup(app: &mut tauri::App) -> Result<()> {
         .add(
             ChordPackageStoreProvider {
                 handle: handle.clone(),
-                chord_package_store_observable,
             }
             .provide::<ChordPackageStore>(),
         )
@@ -154,7 +150,6 @@ pub fn setup(app: &mut tauri::App) -> Result<()> {
         .add(
             AppKeyboardProvider {
                 handle: handle.clone(),
-                keyboard_observable,
             }
             .provide::<AppKeyboard>(),
         )

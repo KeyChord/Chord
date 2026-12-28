@@ -18,7 +18,6 @@ export function defaultStates(): BackendStates {
 	return {
 		'app-mode': AppModeState.Idle,
 		'app-update': { status: 'idle' },
-		'keyboard': { isCapsPressed: false, isShiftPressed: false },
 		'chord-panel': { isVisible: true, layout: ChordLayout.SidebarLeft },
 		'chord-input': { input: [], quotes: [], inserting: false, blocks: [], openBlock: false },
 		'chord-execution': { loops: [], metaCommands: [], haltLoopTemplate: '0h{id}' },
@@ -29,7 +28,6 @@ export function defaultStates(): BackendStates {
 			],
 		},
 		'settings': {
-			bundleIdsNeedingRelaunch: [],
 			cliCommand: 'chord',
 			isCliInstalled: true,
 			showMenuBarIcon: true,
@@ -76,7 +74,6 @@ export function defaultStates(): BackendStates {
 				'com.apple.finder': { bundleId: 'com.apple.finder', displayName: 'Finder' },
 			},
 		},
-		'chord-package-store': { order: samplePackages.map(({ name }) => name) },
 		'hint-panel': { packages: samplePackages.map(hintPanelPackage) },
 	};
 }

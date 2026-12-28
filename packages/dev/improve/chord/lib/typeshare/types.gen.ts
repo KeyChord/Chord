@@ -64,7 +64,6 @@ export enum InstantModeModifier {
 }
 
 export interface AppSettingsState {
-	bundleIdsNeedingRelaunch: string[];
 	cliCommand: string;
 	isCliInstalled: boolean;
 	showMenuBarIcon: boolean;
@@ -346,11 +345,6 @@ export interface ChordPackageManagerState {
 	packageRepos: Record<string, string>;
 }
 
-export interface ChordPackageStoreState {
-	/** The user's ranking of packages in the Chord library, by name, highest first. */
-	order: string[];
-}
-
 export enum ChordLayout {
 	SidebarLeft = "sidebar-left",
 	FloatingBottom = "floating-bottom",
@@ -473,11 +467,6 @@ export interface HintPanelPackage {
 export interface HintPanelState {
 	/** Loaded packages in rank order, as in `ChordPackageManagerState::packages`. */
 	packages: HintPanelPackage[];
-}
-
-export interface KeyboardState {
-	isCapsPressed: boolean;
-	isShiftPressed: boolean;
 }
 
 export interface RawChordsFile {

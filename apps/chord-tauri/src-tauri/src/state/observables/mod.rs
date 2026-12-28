@@ -1,4 +1,3 @@
-#![allow(unused)]
 mod app_mode;
 pub use app_mode::*;
 mod app_update;
@@ -11,8 +10,6 @@ mod chord_macros;
 pub use chord_macros::*;
 mod chord_package_manager;
 pub use chord_package_manager::*;
-mod chord_package_registry;
-pub use chord_package_registry::*;
 mod chord_panel;
 pub use chord_panel::*;
 mod desktop_app_manager;
@@ -26,7 +23,4 @@ pub use git_repos::*;
 mod permissions;
 pub use permissions::*;
 mod settings;
-mod keyboard;
-pub use keyboard::*;
-
 pub use settings::*;

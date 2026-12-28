@@ -1,5 +1,4 @@
 use crate::json_store::{JsonStore, JsonStoreExt};
-use crate::state::{ChordPackageStoreObservable, ChordPackageStoreState, Observable};
 use anyhow::Result;
 use nject::injectable;
 use std::sync::Arc;
@@ -11,7 +10,6 @@ const ORDER_KEY: &str = "order";
 #[injectable]
 pub struct ChordPackageStore {
     handle: AppHandle,
-    observable: ChordPackageStoreObservable,
 }
 
 impl ChordPackageStore {
@@ -34,16 +32,6 @@ impl ChordPackageStore {
         if order == self.order()? {
             return Ok(());
         }
-        self.store()?.set(ORDER_KEY, &order)?;
-        self.observable
-            .set_state(|_| ChordPackageStoreState { order })?;
-        Ok(())
-    }
-
-    pub(super) fn publish(&self) -> Result<()> {
-        let order = self.order()?;
-        self.observable
-            .set_state(|_| ChordPackageStoreState { order })?;
-        Ok(())
+        self.store()?.set(ORDER_KEY, &order)
     }
 }

@@ -2,8 +2,7 @@ use crate::models::{
     ActivationKeys, CapsActivation, CapsActivationMode, CapturedKeyEvent, InstantModeModifier, Key,
     KeyEvent, KeyEventAction,
 };
-use crate::state::KeyboardObservable;
-use keycode::KeyMappingCode::{Backspace, CapsLock, Equal, Quote, ShiftLeft, ShiftRight, Tab};
+use keycode::KeyMappingCode::{Backspace, CapsLock, Equal, Quote, Tab};
 use nject::injectable;
 use parking_lot::{Mutex, MutexGuard};
 use std::collections::HashMap;
@@ -606,7 +605,6 @@ pub(crate) fn uses_caps(keys: ActivationKeys) -> bool {
 pub struct AppKeyboardState {
     #[inject(Mutex::new(PhysicalKeyboard::default()))]
     physical: Mutex<PhysicalKeyboard>,
-    observable: KeyboardObservable,
 }
 
 impl AppKeyboardState {
@@ -616,15 +614,6 @@ impl AppKeyboardState {
 
     pub fn reset(&self) {
         self.physical().reset();
-    }
-
-    pub fn is_caps_pressed(&self) -> bool {
-        self.physical().held.contains_key(&Key(CapsLock))
-    }
-
-    pub fn is_shift_pressed(&self) -> bool {
-        let state = self.physical();
-        state.held.contains_key(&Key(ShiftLeft)) || state.held.contains_key(&Key(ShiftRight))
     }
 }
 

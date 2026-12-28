@@ -156,30 +156,6 @@ impl GitReposStore {
         }
     }
 
-    /// Moves a repository to its newest release, or, when it has no release branches, to the
-    /// newest commit on its default branch.
-    pub fn sync_repo(&self, repo_ref: GitHubRepoRef) -> Result<GitRepo> {
-        let slug = repo_ref.slug();
-        let installed = self.installed(&slug)?;
-        let branches = crate::git::remote_ref_shas(
-            &installed.local_abspath,
-            &installed.url,
-            &RELEASE_BRANCHES,
-        )?;
-        let moved = if let Some(rev) = super::release_revision(&branches, installed.pre_release) {
-            self.move_to_revision(&installed, rev)?
-        } else {
-            anyhow::ensure!(
-                installed.pinned_rev.is_none(),
-                "Pinned repository {slug} cannot be synced to HEAD"
-            );
-            let mut repo = materialize_repo_head(&repo_ref, &self.github_repos_dir()?)?;
-            repo.pre_release = installed.pre_release;
-            self.commit(|repos| Ok(replace_unchanged(repos, &installed, repo)))?
-        };
-        moved.with_context(|| format!("{slug} changed while it was updating. Try again."))
-    }
-
     /// Switches a repository between releases and pre-releases, and moves it to the newest one
     /// of those. Returns the repository and whether it moved.
     pub fn set_pre_release(&self, slug: &str, pre_release: bool) -> Result<(GitRepo, bool)> {

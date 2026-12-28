@@ -1,6 +1,5 @@
 use crate::define_observable;
 use serde::Serialize;
-use tauri::AppHandle;
 use typeshare::typeshare;
 
 #[typeshare]

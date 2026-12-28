@@ -1,31 +1,7 @@
 use convert_case::{Case, Casing};
 use proc_macro::TokenStream;
-use proc_macro2::Span;
 use quote::quote;
-use syn::{
-    Attribute, FnArg, ItemTrait, LitStr, Pat, TraitItem, TraitItemFn, parse_macro_input,
-    parse_quote,
-};
-
-fn has_taurpc_attr(attrs: &[Attribute]) -> bool {
-    attrs.iter().any(|attr| attr.path().is_ident("taurpc"))
-}
-
-fn has_taurpc_skip(attrs: &[Attribute]) -> bool {
-    attrs
-        .iter()
-        .filter(|attr| attr.path().is_ident("taurpc"))
-        .any(|attr| {
-            let mut skip = false;
-            let _ = attr.parse_nested_meta(|meta| {
-                if meta.path.is_ident("skip") {
-                    skip = true;
-                }
-                Ok(())
-            });
-            skip
-        })
-}
+use syn::{FnArg, ItemTrait, Pat, TraitItem, TraitItemFn, parse_macro_input, parse_quote};
 
 fn extract_arg_idents(method: &TraitItemFn) -> syn::Result<Vec<syn::Ident>> {
     let mut idents = Vec::new();
@@ -53,41 +29,8 @@ fn extract_arg_idents(method: &TraitItemFn) -> syn::Result<Vec<syn::Ident>> {
     Ok(idents)
 }
 
-fn parse_module_ident(lit: &LitStr) -> syn::Result<syn::Ident> {
-    syn::parse_str::<syn::Ident>(&lit.value()).map_err(|_| {
-        syn::Error::new_spanned(
-            lit,
-            "`mod` must be a valid Rust identifier string, for example \"resolvers\"",
-        )
-    })
-}
-
 #[proc_macro_attribute]
-pub fn taurpc_api(attr: TokenStream, item: TokenStream) -> TokenStream {
-    let mut resolver_mod_name: Option<LitStr> = None;
-
-    let parser = syn::meta::parser(|meta| {
-        if meta.path.is_ident("mod") {
-            let value: LitStr = meta.value()?.parse()?;
-            if resolver_mod_name.replace(value).is_some() {
-                return Err(meta.error("duplicate `mod` argument"));
-            }
-            return Ok(());
-        }
-
-        Err(meta.error("unsupported argument; expected `mod = \"...\"`"))
-    });
-
-    parse_macro_input!(attr with parser);
-
-    let resolver_mod_ident = match resolver_mod_name {
-        Some(lit) => match parse_module_ident(&lit) {
-            Ok(ident) => ident,
-            Err(error) => return error.to_compile_error().into(),
-        },
-        None => syn::Ident::new("resolvers", Span::call_site()),
-    };
-
+pub fn taurpc_api(_attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut item_trait = parse_macro_input!(item as ItemTrait);
     let trait_ident = item_trait.ident.clone();
 
@@ -99,19 +42,10 @@ pub fn taurpc_api(attr: TokenStream, item: TokenStream) -> TokenStream {
             continue;
         };
 
-        let is_skipped = has_taurpc_skip(&method.attrs);
-
-        if !has_taurpc_attr(&method.attrs) {
-            let alias = method.sig.ident.to_string().to_case(Case::Camel);
-            let alias_attr: syn::Attribute = parse_quote! {
-                #[taurpc(alias = #alias)]
-            };
-            method.attrs.push(alias_attr);
-        }
-
-        if is_skipped {
-            continue;
-        }
+        let alias = method.sig.ident.to_string().to_case(Case::Camel);
+        method.attrs.push(parse_quote! {
+            #[taurpc(alias = #alias)]
+        });
 
         let name = method.sig.ident.clone();
 
@@ -129,7 +63,7 @@ pub fn taurpc_api(attr: TokenStream, item: TokenStream) -> TokenStream {
 
         impl_methods.push(quote! {
             #impl_sig {
-                self::#resolver_mod_ident::#name::#name(self, #(#arg_idents),*).await
+                self::resolvers::#name::#name(self, #(#arg_idents),*).await
             }
         });
     }
@@ -138,7 +72,7 @@ pub fn taurpc_api(attr: TokenStream, item: TokenStream) -> TokenStream {
         #[taurpc::procedures]
         #item_trait
 
-        pub mod #resolver_mod_ident {
+        pub mod resolvers {
             #(#resolver_mod_items)*
         }
 

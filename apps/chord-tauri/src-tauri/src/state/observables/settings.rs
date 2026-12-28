@@ -9,7 +9,6 @@ use typeshare::typeshare;
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettingsState {
-    pub bundle_ids_needing_relaunch: Vec<String>,
     pub cli_command: String,
     pub is_cli_installed: bool,
     pub show_menu_bar_icon: bool,
@@ -32,7 +31,6 @@ pub struct AppSettingsState {
 impl Default for AppSettingsState {
     fn default() -> Self {
         Self {
-            bundle_ids_needing_relaunch: vec![],
             cli_command: if cfg!(debug_assertions) {
                 "chordd"
             } else {

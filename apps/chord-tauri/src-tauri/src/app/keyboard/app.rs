@@ -1,15 +1,11 @@
 use crate::app::AppSingleton;
 use crate::app::keyboard::AppKeyboard;
-use crate::state::KeyboardObservable;
 use anyhow::Result;
 use nject::provider;
 use tauri::AppHandle;
 
 #[provider]
 pub struct AppKeyboardProvider {
-    #[provide(KeyboardObservable, |v| v.provide())]
-    pub keyboard_observable: KeyboardObservable,
-
     #[provide(AppHandle, |h| h.clone())]
     pub handle: AppHandle,
 }

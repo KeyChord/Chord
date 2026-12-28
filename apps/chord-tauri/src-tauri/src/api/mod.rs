@@ -11,8 +11,6 @@ use serde::Serialize;
 use specta::Type;
 use taurpc_macros::taurpc_api;
 
-pub use crate::api::ApiImpl;
-
 mod api;
 pub use api::*;
 mod error;
@@ -46,7 +44,7 @@ pub struct InstalledApp {
     pub in_dock: bool,
 }
 
-#[taurpc_api(mod = "resolvers")]
+#[taurpc_api]
 pub trait Api {
     async fn open_accessibility_settings();
     async fn request_accessibility_access();
@@ -58,15 +56,10 @@ pub trait Api {
     async fn refresh_permissions() -> AppResult<bool>;
     async fn voice_over_uses_caps_lock() -> bool;
     async fn open_voice_over_utility();
-    async fn add_git_repo(repo: String) -> AppResult<GitRepo>;
     async fn reset_default_chords() -> AppResult<()>;
     async fn remove_git_repo(repo: String) -> AppResult<()>;
-    async fn sync_git_repo(repo: String) -> AppResult<GitRepo>;
-    /// Installs the installed packages' newest releases now instead of at the next hourly check.
-    async fn check_package_updates() -> AppResult<()>;
     /// Makes a repository (slug) follow pre-releases or releases, and installs the newest one.
     async fn set_git_repo_pre_release(repo: String, pre_release: bool) -> AppResult<GitRepo>;
-    async fn reload_chords() -> AppResult<()>;
     async fn set_package_approvals(identities: Vec<String>, approved: bool) -> AppResult<()>;
     // Ranks installed and built-in packages by name, highest first. Installed packages still
     // rank above built-in ones, and Chord's core and personal packages keep their places.
@@ -129,7 +122,6 @@ pub trait Api {
     async fn set_settings_sidebar_collapsed(collapsed: bool) -> AppResult<()>;
     async fn quit_app() -> AppResult<()>;
     async fn install_update() -> AppResult<()>;
-    async fn get_current_states() -> AppResult<String>;
     /// Only these states, by observable ID, as JSON.
     async fn get_states(ids: Vec<String>) -> AppResult<String>;
     async fn get_app_logs() -> AppResult<Vec<AppLogEntry>>;
