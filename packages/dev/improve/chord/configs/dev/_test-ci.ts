@@ -21,7 +21,7 @@ await testCi({
     },
     rust: {
       runner: "macos-15",
-      minutes: 15,
+      minutes: 8,
       description: "the app's Rust tests, cargo test --lib",
     },
   },
