@@ -202,8 +202,27 @@ async fn load_chord_packages(handle: AppHandle) -> anyhow::Result<()> {
     if has_packages {
         tauri_app::scripting::mark_chord_packages_ready(&handle);
     }
-    let (changed, installed) =
-        with_repos_store(&handle, |store| Ok(store.reconcile_default_repos())).await?;
+    let arrived = std::sync::Arc::new(tokio::sync::Notify::new());
+    let on_install = {
+        let arrived = arrived.clone();
+        move || arrived.notify_one()
+    };
+    let mut install = std::pin::pin!(with_repos_store(&handle, move |store| {
+        Ok(store.reconcile_default_repos(&on_install))
+    }));
+    let (changed, installed) = loop {
+        tokio::select! {
+            biased;
+            done = &mut install => break done?,
+            // Their chords work without waiting for the slowest download. Packages that arrive
+            // during a reload share the next one.
+            () = arrived.notified() => {
+                if let Err(error) = manager.reload_all().await {
+                    log::error!("Failed to load new built-in packages: {error:#}");
+                }
+            }
+        }
+    };
     if let Err(error) = installed {
         // Offline, say: the next launch tries again.
         log::error!("Failed to install every built-in package: {error:#}");

@@ -68,9 +68,9 @@ const defaults: ProcedureHandlers = {
 		{ shortcut: 'Control+Option+Command+F1', bundleId: 'com.apple.Safari', hotkeyId: 'safari.reader' },
 	],
 	listInstalledApps: () => [
-		{ bundleId: 'com.apple.Safari', name: 'Safari', iconDataUrl: null, inDock: true },
-		{ bundleId: 'com.apple.finder', name: 'Finder', iconDataUrl: null, inDock: true },
-		{ bundleId: 'com.apple.Notes', name: 'Notes', iconDataUrl: null, inDock: false },
+		{ bundleId: 'com.apple.Safari', name: 'Safari', inDock: true },
+		{ bundleId: 'com.apple.finder', name: 'Finder', inDock: true },
+		{ bundleId: 'com.apple.Notes', name: 'Notes', inDock: false },
 	],
 	listLocalChordFolders: () => [],
 	listPersonalPackages: () => ({

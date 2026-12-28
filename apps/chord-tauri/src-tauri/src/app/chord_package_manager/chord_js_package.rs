@@ -3,6 +3,7 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
+use std::sync::LazyLock;
 use tauri::AppHandle;
 use typeshare::typeshare;
 
@@ -21,6 +22,10 @@ pub struct ChordJsPackage {
     #[serde(skip)]
     #[typeshare(skip)]
     root: PathBuf,
+    /// Whether a handler might read `this.focusedWindowId` (see `may_read_window`).
+    #[serde(skip)]
+    #[typeshare(skip)]
+    pub reads_window: bool,
 }
 
 pub struct ChordJsPackageBuilder {
@@ -53,7 +58,12 @@ impl ChordJsPackage {
 
     #[cfg(test)]
     pub(super) fn fake(name: String, files: HashSet<FilePathslug>, root: PathBuf) -> Self {
-        Self { name, files, root }
+        Self {
+            name,
+            files,
+            root,
+            reads_window: true,
+        }
     }
 
     /// The package directory on disk.
@@ -151,8 +161,93 @@ pub fn resolve_logical_package_path(module_relpath: &Path, relative: &Path) -> R
         .join(parts.as_path()))
 }
 
+/// Whether a handler of a package with these JS files might read `this.focusedWindowId`.
+/// Finding that window waits for the frontmost app, so runs that can't use it skip that.
+///
+/// False only if no file names the property, every `this` is followed by the name of another
+/// property (so it is never passed on, copied or indexed), and all code comes from these files
+/// or built-in modules. Comments and strings count as code, which errs towards true.
+/// A native add-on function returned as the handler itself, with no JS around it, isn't seen.
+pub(super) fn may_read_window(files: &HashMap<FilePathslug, String>) -> bool {
+    static TOKENS: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"\b(this|import|from|require|createRequire|eval|Function)\b")
+            .expect("the pattern is valid")
+    });
+    files.iter().any(|(file, source)| {
+        let known = |module: &str| is_known_module(files, file, module);
+        source.contains("focusedWindowId")
+            || TOKENS.find_iter(source).any(|token| {
+                let rest = source[token.end()..].trim_start();
+                match token.as_str() {
+                    "this" => !reads_other_property(rest),
+                    // A comment that the native add-on loaders share quotes `require`.
+                    "require" | "createRequire" => !rest.starts_with('`'),
+                    "eval" | "Function" => rest.starts_with('('),
+                    // `import(…)`, with nothing but the module's name.
+                    "import" if rest.starts_with('(') => !quoted(rest[1..].trim_start())
+                        .is_some_and(|(module, after)| {
+                            known(module) && after.trim_start().starts_with(')')
+                        }),
+                    // `import "…"` or `from "…"`. A comment might hide the name.
+                    _ => {
+                        rest.starts_with('/')
+                            || quoted(rest).is_some_and(|(module, _)| !known(module))
+                    }
+                }
+            })
+    })
+}
+
+/// Whether `rest`, the code after a `this`, reads one named property of it.
+fn reads_other_property(rest: &str) -> bool {
+    let Some(rest) = rest.strip_prefix("?.").or_else(|| rest.strip_prefix('.')) else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    let end = rest
+        .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '$' | '#')))
+        .unwrap_or(rest.len());
+    // `valueOf()` returns `this`, and a `\u` escape can spell any name.
+    !matches!(&rest[..end], "" | "valueOf") && !rest[end..].starts_with('\\')
+}
+
+/// The contents of the string literal that `source` starts with, and what follows it.
+fn quoted(source: &str) -> Option<(&str, &str)> {
+    let quote = source
+        .chars()
+        .next()
+        .filter(|c| matches!(c, '"' | '\'' | '`'))?;
+    source[1..].split_once(quote)
+}
+
+/// Whether `module`, imported by `importer`, is built in or one of `files`.
+fn is_known_module(files: &HashMap<FilePathslug, String>, importer: &Path, module: &str) -> bool {
+    if module.starts_with("./") || module.starts_with("../") {
+        let mut path = importer.parent().unwrap_or(Path::new("")).to_path_buf();
+        for component in Path::new(module).components() {
+            match component {
+                Component::CurDir => {}
+                Component::ParentDir if path.pop() => {}
+                Component::Normal(name) => path.push(name),
+                _ => return false,
+            }
+        }
+        return files.contains_key(&path);
+    }
+    // These two can load or make code from elsewhere.
+    let loads_code = matches!(module, "node:module" | "node:vm");
+    matches!(module, "chord" | "bun")
+        || module.starts_with("bun:")
+        || (module.starts_with("node:") && !loads_code)
+}
+
 impl ChordJsPackageBuilder {
-    pub async fn load(self, files: HashMap<FilePathslug, String>) -> Result<ChordJsPackage> {
+    /// `pinned`: the files on disk can't change until the next load.
+    pub async fn load(
+        self,
+        files: HashMap<FilePathslug, String>,
+        pinned: bool,
+    ) -> Result<ChordJsPackage> {
         crate::bun_js::package_worker::reset_package(
             self.handle.clone(),
             self.name.clone(),
@@ -162,6 +257,8 @@ impl ChordJsPackageBuilder {
 
         Ok(ChordJsPackage {
             name: self.name,
+            // A worker that restarts imports files as they are by then, edits included.
+            reads_window: !pinned || may_read_window(&files),
             files: files.into_keys().collect(),
             root: self.root,
         })
@@ -171,6 +268,91 @@ impl ChordJsPackageBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn reads_window(source: &str) -> bool {
+        may_read_window(&HashMap::from([
+            ("js/run.js".into(), source.into()),
+            ("js/lib/chunk.js".into(), String::new()),
+        ]))
+    }
+
+    #[test]
+    fn handlers_that_cannot_read_the_window_are_recognized() {
+        for source in [
+            "export default () => () => {}",
+            "export default () => function () { return run(this.focusedAppId, this?.input) }",
+            "class A { #a = 1; b() { return this.#a + this\n  .c } }",
+            r#"import { tap } from "chord"; import "bun:ffi"; import { join } from 'node:path'"#,
+            r#"import { a } from "./lib/chunk.js"; const b = () => import("../js/lib/chunk.js")"#,
+            "/* `process.dlopen`, not `require` */ new URL('./a.node', import.meta.url)",
+        ] {
+            assert!(!reads_window(source), "{source}");
+        }
+    }
+
+    #[test]
+    fn any_other_way_to_the_window_counts_as_reading_it() {
+        for source in [
+            "this.focusedWindowId",
+            "const { focusedWindowId } = context",
+            // The context goes somewhere that can read any of it.
+            "helper(this)",
+            "handler.call(this, 1)",
+            "JSON.stringify({ ...this })",
+            "const self = this;",
+            "this[name]",
+            "this?.[name]",
+            "this /* a */ [name]",
+            "this.valueOf()",
+            r"this.focused\u0057indowId",
+            // Code that isn't in the package's js folder.
+            r#"import { wrap } from "helpers""#,
+            r#"import wrap from "../src/wrap.js""#,
+            r#"import wrap from "../../elsewhere/js/run.js""#,
+            r#"import wrap from "./lib/chunk""#,
+            r#"import wrap from /* a */ "helpers""#,
+            r#"import "/opt/wrap.js""#,
+            r##"export * from "#wrap""##,
+            r#"import { createRequire } from "node:module""#,
+            "import(path)",
+            "import(`./${name}.js`)",
+            r#"import("./lib/chunk.js" + suffix)"#,
+            r#"import.meta.require("helpers")"#,
+            r#"require("helpers")"#,
+            "eval(code)",
+            "new Function(code)",
+        ] {
+            assert!(reads_window(source), "{source}");
+        }
+    }
+
+    /// Lists the packages in `CHORD_PACKAGES`, a folder of packages, that count as reading it.
+    #[test]
+    #[ignore = "needs CHORD_PACKAGES"]
+    fn survey_packages_that_may_read_the_window() {
+        let folder = std::env::var_os("CHORD_PACKAGES").expect("set CHORD_PACKAGES");
+        let packages: Vec<_> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|root| root.join("package.json").exists())
+            .map(|root| {
+                super::super::LocalPackageRegistry::import_from_local_folder(&root).unwrap()
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let mut reading: Vec<_> = packages
+            .iter()
+            .filter(|package| may_read_window(&package.js_files_contents))
+            .map(|package| package.package_name())
+            .collect();
+        println!(
+            "{} packages checked in {:?}",
+            packages.len(),
+            started.elapsed()
+        );
+        reading.sort();
+        println!("{} may read it: {reading:#?}", reading.len());
+    }
 
     #[test]
     fn logical_paths_of_the_package_itself_are_unchanged() {

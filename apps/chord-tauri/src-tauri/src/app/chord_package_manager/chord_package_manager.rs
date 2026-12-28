@@ -171,11 +171,13 @@ fn can_keep_loaded_package(
     pinned_sources: Option<&Path>,
     worker_running: bool,
 ) -> bool {
-    worker_running
-        && previous_root == Some(root)
-        && source
-            .zip(pinned_sources)
-            .is_some_and(|(source, sources)| source.starts_with(sources))
+    worker_running && previous_root == Some(root) && is_pinned_source(source, pinned_sources)
+}
+
+fn is_pinned_source(source: Option<&Path>, pinned_sources: Option<&Path>) -> bool {
+    source
+        .zip(pinned_sources)
+        .is_some_and(|(source, sources)| source.starts_with(sources))
 }
 
 #[cfg(test)]
@@ -900,6 +902,7 @@ impl ChordPackageManager {
                 default_global_prefix,
                 assigned: assignments.remove(&package_name).unwrap_or_default(),
             };
+            let source = std::fs::canonicalize(&raw_chord_package.root).ok();
             // Adding one pack used to restart every package's worker, which takes a while for
             // each under Rosetta.
             let kept = previous_packages.get(&package_name).filter(|_| {
@@ -909,9 +912,7 @@ impl ChordPackageManager {
                     && can_keep_loaded_package(
                         &raw_chord_package.root,
                         previous_roots.get(&package_name).map(PathBuf::as_path),
-                        std::fs::canonicalize(&raw_chord_package.root)
-                            .ok()
-                            .as_deref(),
+                        source.as_deref(),
                         pinned_sources.as_deref(),
                         crate::bun_js::package_worker::is_running(&package_name),
                     )
@@ -927,6 +928,7 @@ impl ChordPackageManager {
                 chord_packages.insert(package.name.clone(), package.clone());
                 continue;
             }
+            let pinned = is_pinned_source(source.as_deref(), pinned_sources.as_deref());
             let handle = self.handle.clone();
             let slots = slots.clone();
             loading.spawn(async move {
@@ -939,7 +941,7 @@ impl ChordPackageManager {
                 let loaded = handle
                     .app_state()
                     .chord_package_manager()
-                    .load_package(raw_chord_package, &placeholder_settings, handlers)
+                    .load_package(raw_chord_package, &placeholder_settings, handlers, pinned)
                     .await;
                 (package_name, placeholder_settings, loaded)
             });
@@ -1147,6 +1149,7 @@ impl ChordPackageManager {
         mut raw_chord_package: RawChordPackage,
         placeholder_settings: &PackagePlaceholderSettings,
         handlers: Handlers,
+        pinned: bool,
     ) -> Result<(ChordPackage, Vec<String>, ParsedPackage)> {
         let name = raw_chord_package.package_name();
         log::debug!("loading package {}", name);
@@ -1156,7 +1159,7 @@ impl ChordPackageManager {
             "Package {name} must load from ~/.chord/packages"
         );
         let js_files = std::mem::take(&mut raw_chord_package.js_files_contents);
-        let js_package = self.load_js_package(&name, root, js_files).await?;
+        let js_package = self.load_js_package(&name, root, js_files, pinned).await?;
         let parsed = Self::parse_package(raw_chord_package, js_package, placeholder_settings);
         let (package, errors) = Self::compile_package(&parsed, handlers).await;
         Ok((package, errors, parsed))
@@ -1327,6 +1330,7 @@ impl ChordPackageManager {
         package_name: &str,
         root: PathBuf,
         files: HashMap<FilePathslug, String>,
+        pinned: bool,
     ) -> Result<Option<ChordJsPackage>> {
         log::debug!("loading JS package {}", package_name);
 
@@ -1336,7 +1340,7 @@ impl ChordPackageManager {
         }
 
         let package = ChordJsPackage::builder(self.handle.clone(), package_name, root)
-            .load(files)
+            .load(files, pinned)
             .await?;
         Ok(Some(package))
     }
@@ -1548,8 +1552,10 @@ fn rank_packages(
     }
 
     let in_library = |name: &String| name == CORE_CHORD_PACKAGE || !personal.contains(name);
+    // The built-in ones all at once, also those still downloading: which arrives first must not
+    // decide which wins.
     let mut new = names
-        .iter()
+        .union(builtins)
         .filter(|name| in_library(name) && !order.contains(name))
         .cloned()
         .collect::<Vec<_>>();
@@ -1873,6 +1879,18 @@ mod package_rank_tests {
         );
         assert_eq!(again, order, "a saved order is stable");
         assert_eq!(ranked_again, ranked);
+    }
+
+    #[test]
+    fn built_ins_rank_the_same_whichever_downloads_first() {
+        let builtins = ["finder", "menu", "spotlight"];
+        let all = [CORE_CHORD_PACKAGE, "finder", "menu", "spotlight"];
+        let (ranked, order) = rank(&all, &[], &[], &builtins);
+        for first in builtins {
+            let (_, early) = rank(&[CORE_CHORD_PACKAGE, first], &[], &[], &builtins);
+            let early = early.iter().map(String::as_str).collect::<Vec<_>>();
+            assert_eq!(rank(&all, &[], &early, &builtins), (ranked.clone(), order.clone()));
+        }
     }
 
     #[test]

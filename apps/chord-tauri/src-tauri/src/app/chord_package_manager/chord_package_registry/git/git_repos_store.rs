@@ -11,9 +11,10 @@ use nject::injectable;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 use tauri::AppHandle;
+use tokio::sync::Semaphore;
 
 #[injectable]
 pub struct GitReposStore {
@@ -34,6 +35,9 @@ const OFFERED_KEY: &str = "offered";
 
 /// How long a check waits for one package's repository.
 const REMOTE_HEAD_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How many packages download at once, so that one slow repository doesn't hold up the others.
+const DOWNLOADS: usize = 6;
 
 impl GitReposStore {
     pub(in super::super) fn init(&self) -> Result<()> {
@@ -97,6 +101,11 @@ impl GitReposStore {
         let id = slug.trim();
         anyhow::ensure!(!id.is_empty(), "Repository cannot be empty");
         ensure_repo_removable(id)?;
+        // First, so that a built-in package is never gone without Chord knowing it was here.
+        if crate::default_packages::is_default_package(id)? {
+            let store = self.handle.json_store(BUILTIN_PACKAGES_STORE)?;
+            record_offered(&store, id)?;
+        }
         let removed = self.commit(|repos| {
             repos
                 .remove(id)
@@ -193,13 +202,16 @@ impl GitReposStore {
         })
     }
 
-    /// Installs these, each as soon as it is downloaded, so one that fails, or quitting halfway,
-    /// doesn't cost the others. The error names every one that failed.
-    pub fn ensure_pinned_repos(&self, specs: Vec<PinnedGitRepoSpec>) -> Result<()> {
-        let mut failed = Vec::new();
-        for spec in specs {
-            let slug = spec.repo_ref.slug();
-            let installed = self.download_pinned(spec).and_then(|mut repo| {
+    /// Installs these, a few at a time and each as soon as it is downloaded, so one that fails, or
+    /// quitting halfway, doesn't cost the others. Calls `on_install` after each, from the thread
+    /// that downloaded it. The error names every one that failed.
+    pub fn ensure_pinned_repos(
+        &self,
+        specs: Vec<PinnedGitRepoSpec>,
+        on_install: &(dyn Fn() + Sync),
+    ) -> Result<()> {
+        let results = map_parallel(&specs, DOWNLOADS, |spec| {
+            let installed = self.download_pinned(spec.clone()).and_then(|mut repo| {
                 self.commit(|repos| {
                     repo.pre_release = repos
                         .get(&repo.slug)
@@ -208,10 +220,14 @@ impl GitReposStore {
                     Ok(())
                 })
             });
-            if let Err(error) = installed {
-                failed.push(format!("{slug}: {error:#}"));
-            }
-        }
+            installed
+                .map(|()| on_install())
+                .map_err(|error| format!("{}: {error:#}", spec.repo_ref.slug()))
+        });
+        let failed = results
+            .into_iter()
+            .filter_map(Result::err)
+            .collect::<Vec<_>>();
         anyhow::ensure!(
             failed.is_empty(),
             "Couldn't install {}",
@@ -231,25 +247,36 @@ impl GitReposStore {
 
     /// Installs the built-in packages this install hasn't had yet, and removes the ones Chord
     /// no longer ships that are still at the commit it installed. Every other installed package
-    /// moves only to its repository's releases (see `check_updates`). Returns whether the
-    /// installed packages changed, even if some couldn't be downloaded.
-    pub fn reconcile_default_repos(&self) -> (bool, Result<()>) {
+    /// moves only to its repository's releases (see `check_updates`). Calls `on_install` after
+    /// each one it installs. Returns whether the installed packages changed, even if some couldn't
+    /// be downloaded.
+    pub fn reconcile_default_repos(&self, on_install: &(dyn Fn() + Sync)) -> (bool, Result<()>) {
         let before = self.repos().unwrap_or_default();
-        let result = self.install_missing_defaults(&before);
+        let result = self.install_missing_defaults(&before, on_install);
         let changed = self.repos().is_ok_and(|repos| {
             repos.len() != before.len() || repos.keys().any(|slug| !before.contains_key(slug))
         });
         (changed, result)
     }
 
-    fn install_missing_defaults(&self, installed: &HashMap<String, GitRepo>) -> Result<()> {
+    fn install_missing_defaults(
+        &self,
+        installed: &HashMap<String, GitRepo>,
+        on_install: &(dyn Fn() + Sync),
+    ) -> Result<()> {
         let store = self.handle.json_store(BUILTIN_PACKAGES_STORE)?;
-        let offered = offered_packages(installed.is_empty(), store.read(OFFERED_KEY));
+        let saved = store.read::<Vec<String>>(OFFERED_KEY);
+        let offered = offered_packages(installed.is_empty(), saved.clone());
         let installed = installed
             .values()
             .map(|repo| (repo.slug.clone(), repo.pinned_rev.clone()))
             .collect::<Vec<_>>();
         let plan = crate::default_packages::plan_default_packages(&installed, offered.as_deref())?;
+        // Saved before the downloads. Without it the next launch would take the ones that fail, or
+        // that quitting cuts off, for ones the user removed. That launch adds those installed now.
+        if saved.as_ref() != Some(&plan.offered) {
+            store.set(OFFERED_KEY, &plan.offered)?;
+        }
         if !plan.install.is_empty() || !plan.remove.is_empty() {
             log::info!(
                 "Installing the new built-in packages {:?}, removing {:?}",
@@ -261,14 +288,10 @@ impl GitReposStore {
             );
         }
         if !plan.install.is_empty() {
-            self.ensure_pinned_repos(plan.install)?;
+            self.ensure_pinned_repos(plan.install, on_install)?;
         }
         for slug in &plan.remove {
             self.remove_repo(slug)?;
-        }
-        // Saved last, so a launch that couldn't download a new package tries again.
-        if offered.as_ref() != Some(&plan.offered) {
-            store.set(OFFERED_KEY, &plan.offered)?;
         }
         Ok(())
     }
@@ -291,58 +314,23 @@ impl GitReposStore {
 
     async fn run_update_check(&self) -> Result<Vec<String>> {
         let candidates = super::plan_update_check(&self.observable.get_state()?.repos);
-        let lookups = candidates
+        let downloads = Arc::new(Semaphore::new(DOWNLOADS));
+        // Each package updates as soon as its own repository has answered.
+        let updates = candidates
             .into_iter()
             .map(|candidate| {
-                let checkout = candidate.checkout.clone();
-                let url = candidate.url.clone();
-                let lookup = tauri::async_runtime::spawn_blocking(move || {
-                    crate::git::remote_ref_shas(&checkout, &url, &RELEASE_BRANCHES)
-                });
-                (candidate, lookup)
+                let slug = candidate.slug.clone();
+                let update = update_package(self.handle.clone(), candidate, downloads.clone());
+                (slug, tauri::async_runtime::spawn(update))
             })
             .collect::<Vec<_>>();
-        let mut releases = Vec::<(UpdateCandidate, String)>::new();
-        for (candidate, lookup) in lookups {
-            let branches = match tokio::time::timeout(REMOTE_HEAD_TIMEOUT, lookup).await {
-                Ok(Ok(branches)) => branches,
-                Ok(Err(error)) => Err(anyhow::anyhow!("{error}")),
-                Err(_) => Err(anyhow::anyhow!("No answer within {REMOTE_HEAD_TIMEOUT:?}")),
-            };
-            match branches {
-                Ok(branches) => {
-                    if let Some(rev) = candidate.update_to(&branches) {
-                        releases.push((candidate, rev));
-                    }
-                }
-                Err(error) => {
-                    log::warn!("Couldn't check {} for updates: {error:#}", candidate.slug);
-                }
-            }
-        }
         let mut moved = Vec::new();
-        for (candidate, rev) in releases {
-            let Some(current) = self.repos()?.remove(&candidate.slug) else {
-                continue;
-            };
-            // Moved or switched channel while the check ran.
-            if current.pre_release != candidate.pre_release
-                || installed_revision(&current).as_deref() != Some(candidate.installed_rev.as_str())
-            {
-                continue;
-            }
-            let install = with_repos_store(&self.handle, {
-                let rev = rev.clone();
-                move |store| store.move_to_revision(&current, &rev)
-            });
-            match install.await {
-                Ok(Some(repo)) if repo.local_abspath != candidate.checkout => {
-                    log::info!("Updated {} to {rev}", candidate.slug);
-                    moved.push(candidate.slug);
-                }
-                Ok(_) => {}
+        for (slug, update) in updates {
+            match update.await.unwrap_or_else(|error| Err(error.into())) {
+                Ok(true) => moved.push(slug),
+                Ok(false) => {}
                 Err(error) => {
-                    log::warn!("Couldn't update {} to {rev}: {error:#}", candidate.slug);
+                    log::warn!("Couldn't update {slug}: {error:#}");
                 }
             }
         }
@@ -369,6 +357,20 @@ impl GitReposStore {
     }
 }
 
+/// Adds a package to the saved built-in packages an install has had. Until a launch has saved
+/// some there is nothing to add to: `plan_default_packages` works out which it has had.
+fn record_offered(store: &JsonStore, slug: &str) -> Result<()> {
+    store.update(|values| {
+        if let Some(offered) = values.get_mut(OFFERED_KEY).and_then(|v| v.as_array_mut()) {
+            let slug = serde_json::Value::from(slug.to_ascii_lowercase());
+            if !offered.contains(&slug) {
+                offered.push(slug);
+            }
+        }
+        Ok(())
+    })
+}
+
 /// The built-in packages an install has had, from the ones it saved. Without any package
 /// installed or saved, this is its first launch, or it was offline until now. Chord's own package,
 /// which only the macOS defaults include, can't be removed: if it was saved but nothing is
@@ -379,6 +381,74 @@ fn offered_packages(none_installed: bool, saved: Option<Vec<String>>) -> Option<
     }
     let removed = saved.filter(|slugs| slugs.iter().all(|slug| ensure_repo_removable(slug).is_ok()));
     Some(removed.unwrap_or_default())
+}
+
+/// Moves a package to its newest release if its repository has one other than the installed
+/// commit. Returns whether it moved.
+async fn update_package(
+    handle: AppHandle,
+    candidate: UpdateCandidate,
+    downloads: Arc<Semaphore>,
+) -> Result<bool> {
+    let checkout = candidate.checkout.clone();
+    let url = candidate.url.clone();
+    let lookup = tauri::async_runtime::spawn_blocking(move || {
+        crate::git::remote_ref_shas(&checkout, &url, &RELEASE_BRANCHES)
+    });
+    let branches = tokio::time::timeout(REMOTE_HEAD_TIMEOUT, lookup)
+        .await
+        .with_context(|| format!("No answer within {REMOTE_HEAD_TIMEOUT:?}"))???;
+    let Some(rev) = candidate.update_to(&branches) else {
+        return Ok(false);
+    };
+    let _download = downloads.acquire_owned().await?;
+    with_repos_store(&handle, move |store| {
+        let Some(current) = store.repos()?.remove(&candidate.slug) else {
+            return Ok(false);
+        };
+        // Moved or switched channel while the check ran.
+        if current.pre_release != candidate.pre_release
+            || installed_revision(&current).as_deref() != Some(candidate.installed_rev.as_str())
+        {
+            return Ok(false);
+        }
+        let moved = store
+            .move_to_revision(&current, &rev)
+            .with_context(|| format!("Couldn't move it to {rev}"))?
+            .is_some_and(|repo| repo.local_abspath != candidate.checkout);
+        if moved {
+            log::info!("Updated {} to {rev}", candidate.slug);
+        }
+        Ok(moved)
+    })
+    .await
+}
+
+/// `work` done for each item, on up to `workers` threads. The results keep the items' order.
+fn map_parallel<T: Sync, R: Send>(
+    items: &[T],
+    workers: usize,
+    work: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let done = parking_lot::Mutex::new(Vec::with_capacity(items.len()));
+    std::thread::scope(|scope| {
+        for _ in 0..workers.min(items.len()) {
+            scope.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(index) else {
+                        break;
+                    };
+                    let result = work(item);
+                    done.lock().push((index, result));
+                }
+            });
+        }
+    });
+    let mut done = done.into_inner();
+    done.sort_by_key(|(index, _)| *index);
+    done.into_iter().map(|(_, result)| result).collect()
 }
 
 /// Runs git work, which blocks for as long as the network takes, away from the async threads.
@@ -504,6 +574,22 @@ mod core_protection_tests {
     }
 
     #[test]
+    fn a_package_is_recorded_once_and_only_after_a_launch_saved_some() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = JsonStore::open(dir.path().join(BUILTIN_PACKAGES_STORE)).unwrap();
+        record_offered(&store, "KeyChord/chords-menu").unwrap();
+        assert!(!store.exists());
+        store.set(OFFERED_KEY, ["keychord/chords-chord"]).unwrap();
+        for _ in 0..2 {
+            record_offered(&store, "KeyChord/chords-menu").unwrap();
+        }
+        assert_eq!(
+            store.read::<Vec<String>>(OFFERED_KEY).unwrap(),
+            ["keychord/chords-chord", "keychord/chords-menu"]
+        );
+    }
+
+    #[test]
     fn core_repo_cannot_be_removed_but_other_pinned_repos_can() {
         for slug in [
             "KeyChord/chords-chord",
@@ -558,6 +644,23 @@ mod commit_tests {
             "preRelease": pre_release,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_stuck_item_holds_up_only_itself_and_results_keep_their_order() {
+        let others = std::sync::Barrier::new(2);
+        let left = AtomicUsize::new(8);
+        let results = map_parallel(&(0..9).collect::<Vec<_>>(), 2, |item| {
+            if *item == 0 {
+                // Returns only once every other one is done.
+                others.wait();
+            } else if left.fetch_sub(1, Ordering::SeqCst) == 1 {
+                others.wait();
+            }
+            item * 10
+        });
+        assert_eq!(results, (0..9).map(|item| item * 10).collect::<Vec<_>>());
+        assert!(map_parallel(&[] as &[u8], 4, |item| *item).is_empty());
     }
 
     #[test]

@@ -9,7 +9,7 @@ pub use desktop_app::*;
 
 mod installed_apps;
 #[cfg(not(target_os = "macos"))]
-pub(crate) use crate::desktop_platform::installed_apps;
+pub(crate) use crate::desktop_platform::{app_icon, installed_apps};
 #[cfg(target_os = "macos")]
 pub use installed_apps::*;
 

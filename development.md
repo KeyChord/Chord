@@ -444,9 +444,12 @@ Finder bindings. The Finder package must be installed or linked into `~/.chord/p
 
 An Accessibility observer listens for window/sheet creation, focus changes and
 destruction. Workspace activation/lifecycle notifications maintain observers for
-the foreground app and Open/Save panel services. Each event refreshes cached
-context; keyboard dispatch reads that cache without querying Accessibility or
-running a polling timer. Initial attachment also recognizes an already-open panel.
+the foreground app and Open/Save panel services. macOS sends no launch notification
+for those services, so key-value observing of `NSWorkspace.runningApplications` keeps
+their PIDs; all running apps are scanned only at start, on wake and after an unclear
+change. Debug builds also scan on every refresh and warn if the two differ. Each
+event refreshes cached context; keyboard dispatch reads that cache without querying
+Accessibility or running a polling timer. Initial attachment also recognizes an already-open panel.
 Revoking Accessibility access releases the observers and clears the context;
 granting it attaches them again.
 
@@ -461,7 +464,8 @@ Finder chords. Custom file browsers without those identifiers are not recognized
 Finder bindings that explicitly launch or script Finder retain that behavior.
 
 See the [native fixture](apps/chord-tauri/src-tauri/tests/file-picker/README.md)
-for listener validation and `cargo test --lib file_picker_tests` for scope tests.
+for listener validation, `cargo test --lib file_picker_tests` for scope tests and
+`cargo test --lib file_picker::native` for the panel services' PIDs.
 
 ## Editing an installed package locally
 
@@ -840,7 +844,8 @@ updated. Promoting the same version from beta to production is allowed. To try
 an update without releasing, start a release build with `CHORD_UPDATE_ENDPOINT` set to another
 `latest.json`; what it lists must still carry this repository's updater signature.
 
-Chord installs the packages pinned in `apps/chord-tauri/data/default-packages.toml` on first launch.
+Chord installs the packages pinned in `apps/chord-tauri/data/default-packages.toml` on first launch,
+a few at a time, and loads each one's chords as it arrives.
 
 ### Package releases
 
@@ -863,7 +868,8 @@ In `KeyChord/chords`, `trunk` is development: the Sync workflow mirrors each pac
 
 When the defaults gain a package, an existing install gets it once, on its first launch after the
 update; `builtin-packages.json` in the app data folder records which built-in packages it has had,
-so one the user removed stays removed. When you change the set, keep the one it replaces in the
+so one the user removed stays removed. A package counts once it's installed, so the next launch
+tries one that failed again. When you change the set, keep the one it replaces in the
 file's `[[previous]]` list. A package the defaults drop is removed while it's still at a revision
 listed there, and the list tells Chord which set an install from before `builtin-packages.json`
 was set up with. Keep a package's pin when its contents haven't changed. The mirror sync keeps an unchanged package's mirror commit for the same

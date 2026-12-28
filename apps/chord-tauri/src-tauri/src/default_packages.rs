@@ -27,8 +27,9 @@ pub struct DefaultPackagePlan {
     pub install: Vec<PinnedGitRepoSpec>,
     /// Packages that are no longer built in, still at a commit Chord installed.
     pub remove: Vec<String>,
-    /// Every built-in package the install has now had, as lowercase slugs. Saved, so that one the
-    /// user removes stays removed.
+    /// The built-in packages the install has had, as lowercase slugs. Saved, so that one the user
+    /// removes stays removed. The ones in `install` don't count until they're installed, so that
+    /// one that fails is tried again.
     pub offered: Vec<String>,
 }
 
@@ -73,6 +74,13 @@ pub fn load_default_packages() -> anyhow::Result<Vec<PinnedGitRepoSpec>> {
 /// every package the user installed, wherever it came from.
 pub fn builtin_package_names() -> anyhow::Result<Vec<String>> {
     Ok(default_packages_file()?.packages.into_keys().collect())
+}
+
+/// Whether a repository (slug) is one of Chord's current defaults.
+pub fn is_default_package(slug: &str) -> anyhow::Result<bool> {
+    Ok(load_default_packages()?
+        .iter()
+        .any(|spec| spec.repo_ref.slug().eq_ignore_ascii_case(slug)))
 }
 
 /// The plan for an install whose repositories are these `(slug, pinned revision)` pairs, and that
@@ -143,7 +151,11 @@ fn plan(
     plan.remove.sort();
     plan.offered = offered
         .into_iter()
-        .chain(current_by_slug.into_keys())
+        .chain(
+            current_by_slug
+                .into_keys()
+                .filter(|slug| installed_slugs.contains(slug)),
+        )
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
@@ -190,7 +202,7 @@ mod tests {
                 .any(|package| package.repo_ref.slug() == "KeyChord/chords-navigation")
         );
         assert!(plan.install.iter().all(|package| package.rev.len() == 40));
-        assert_eq!(plan.offered.len(), plan.install.len());
+        assert!(plan.offered.is_empty());
     }
 
     fn spec(name: &str, rev: &str) -> PinnedGitRepoSpec {
@@ -272,7 +284,21 @@ mod tests {
             ]
         );
         assert!(plan.remove.is_empty());
-        assert_eq!(plan.offered, slugs(ALL));
+        assert!(plan.offered.is_empty());
+    }
+
+    #[test]
+    fn a_default_that_failed_to_install_is_tried_again_and_a_removed_one_is_not() {
+        let (current, previous) = fixture();
+        // Finder failed, or quitting cut it off. Safari was installed, and removed since.
+        let mut offered = plan(&[], Some(&[]), &current, &previous).offered;
+        offered.push("keychord/chords-com.apple.safari".into());
+        // At their pins, and once updated.
+        for (core, menu) in [(Some("c3"), Some("m3")), (None, None)] {
+            let now = installed(&[("chords-chord", core), ("chords-menu", menu)]);
+            let next = plan(&now, Some(&offered), &current, &previous);
+            assert_eq!(names(&next.install), ["chords-com.apple.finder@f3"]);
+        }
     }
 
     #[test]
@@ -297,13 +323,7 @@ mod tests {
         assert_eq!(plan.remove, ["KeyChord/chords-os"]);
         assert_eq!(
             plan.offered,
-            slugs(&[
-                "chords-chord",
-                "chords-com.apple.finder",
-                "chords-com.apple.Safari",
-                "chords-menu",
-                "chords-os"
-            ])
+            slugs(&["chords-chord", "chords-menu", "chords-os"])
         );
     }
 
@@ -341,14 +361,13 @@ mod tests {
             &previous,
         );
         assert_eq!(names(&plan.install), ["chords-com.apple.Spotlight@p1"]);
-        assert!(
-            plan.offered
-                .contains(&"keychord/chords-com.apple.spotlight".to_string())
-        );
+        assert_eq!(plan.offered, slugs(ALL));
         // Removed after that, it isn't installed again.
+        let mut offered = plan.offered;
+        offered.push("keychord/chords-com.apple.spotlight".into());
         let again = super::plan(
             &installed(&[("chords-chord", Some("c2"))]),
-            Some(&plan.offered),
+            Some(&offered),
             &current,
             &previous,
         );

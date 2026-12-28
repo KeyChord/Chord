@@ -20,9 +20,9 @@ pub fn find_apps_metadata(app_ids: &std::collections::BTreeSet<String>) -> Vec<D
         .into_iter()
         .filter(|app| app_ids.contains(&app.bundle_id))
         .map(|app| DesktopAppMetadata {
+            icon_data_url: crate::desktop_platform::app_icon(&app.bundle_id),
             bundle_id: app.bundle_id,
             display_name: Some(app.name),
-            icon_data_url: app.icon_data_url,
         })
         .collect()
 }

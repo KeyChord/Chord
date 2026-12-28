@@ -19,6 +19,7 @@ const {
   listLibraryChords,
   listLibraryPackages,
   movePackage,
+  PackageContents,
   packageTitle,
   searchPackages,
 } = await import("#chord-library");
@@ -145,6 +146,49 @@ test("Local Chords remains editable when no external packages are installed", ()
   expect(html).toContain("Your package library is empty");
   expect(html).toMatch(/role="tab"[^>]*>Local Chords</);
   expect(html).toContain('aria-label="Edit chords/macos.toml"');
+});
+
+test("a large package opens with its first chords and leaves room for the rest", () => {
+  const open = (counts: number[]) => {
+    const source = pkg("@keychord/large");
+    const file = source.compiledChordsFiles["chords/macos.toml"]!;
+    source.compiledChordsFiles = Object.fromEntries(
+      counts.map((count, app) => {
+        const pathslug = `chords/com/example/app${app}/macos.toml`;
+        const chords = Array.from({ length: count }, (_, index) => ({
+          ...file.chords[0]!,
+          index,
+          name: `App ${app} chord ${index}`,
+        }));
+        return [pathslug, { ...file, pathslug, chords }];
+      }),
+    );
+    const [entry] = listLibraryPackages([source], {});
+    const html = renderToString(
+      <QueryClientProvider client={new QueryClient()}>
+        <PackageContents entry={entry!} apps={{}} />
+      </QueryClientProvider>,
+    );
+    return {
+      rows: html.match(/<tr data-chord/g)?.length ?? 0,
+      heights: Array.from(
+        html.matchAll(/<tr aria-hidden="true" style="height:(\d+)px"/g),
+        (match) => Number(match[1]),
+      ),
+      html,
+    };
+  };
+
+  // Up to 200 chords, every row is there at once.
+  expect(open([150, 50])).toMatchObject({ rows: 200, heights: [] });
+
+  // Above that, the page is as tall as with every row: 46 pixels each.
+  const large = open([60, 215]);
+  expect(large.html).toContain('title="App 0 chord 59"');
+  expect(large.html).toContain('title="App 1 chord 0"');
+  expect(large.html).not.toContain('title="App 1 chord 214"');
+  expect(large.heights.reduce((sum, height) => sum + height, 0)).toBe((275 - large.rows) * 46);
+  expect(large.rows).toBeLessThan(150);
 });
 
 test("an empty personal package stays editable in Local Chords", () => {

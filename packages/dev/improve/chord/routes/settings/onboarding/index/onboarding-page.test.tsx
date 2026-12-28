@@ -11,7 +11,7 @@ const { PracticeView } = await import("#step-practice");
 const { WelcomeStep } = await import("#step-welcome");
 const { DoneStep } = await import("#step-done");
 const { MoveStep } = await import("#step-move");
-const { ChordKeysPanel } = await import("#step-first-chord");
+const { AppTile, ChordKeysPanel, loadAppIcon } = await import("#step-first-chord");
 
 function render(node: React.ReactNode, activationKeys?: ActivationKeys) {
   const client = new QueryClient();
@@ -141,6 +141,52 @@ test("a chords folder Chord may not use explains why and offers to allow it", ()
   expect(html).toContain("wouldn&#x27;t run");
   expect(html).toContain("can run code on your computer");
   expect(html).toContain("Allow This Folder");
+});
+
+test("an app keeps its place with a placeholder until its icon arrives", () => {
+  const app = { bundleId: "com.apple.Safari", name: "Safari", inDock: true };
+  const tile = (icon?: string | null) => {
+    const client = new QueryClient();
+    if (icon !== undefined) client.setQueryData(["app-icon", app.bundleId], icon);
+    return renderToString(
+      <QueryClientProvider client={client}>
+        <AppTile app={app} selected={false} onSelect={() => {}} />
+      </QueryClientProvider>,
+    );
+  };
+  expect(tile()).toMatch(/<div class="size-10 /);
+  expect(tile("data:image/png;base64,AA==")).toMatch(/<img src="data:image[^>]*class="size-10 /);
+  // Linux, Windows, and an app that was removed after the list was made.
+  expect(tile(null)).toBe(tile());
+});
+
+test("icons are asked for one at a time, and not once they are no longer shown", async () => {
+  const asked: string[] = [];
+  let active = 0;
+  let mostAtOnce = 0;
+  Object.assign(globalThis.window, {
+    __TAURI_INTERNALS__: {
+      invoke: async (_command: string, args: Record<string, unknown>) => {
+        const [bundleId] = Object.values(args);
+        asked.push(String(bundleId));
+        mostAtOnce = Math.max(mostAtOnce, ++active);
+        await Promise.resolve();
+        active--;
+        return `icon of ${String(bundleId)}`;
+      },
+    },
+  });
+  const shown = new AbortController();
+  const searchedAway = new AbortController();
+  const first = loadAppIcon("first", shown.signal);
+  const second = loadAppIcon("second", searchedAway.signal);
+  const third = loadAppIcon("third", shown.signal);
+  searchedAway.abort();
+  await expect(second).rejects.toThrow();
+  expect(await first).toBe("icon of first");
+  expect(await third).toBe("icon of third");
+  expect(asked).toEqual(["first", "third"]);
+  expect(mostAtOnce).toBe(1);
 });
 
 test("practice celebrates the chord running", () => {
