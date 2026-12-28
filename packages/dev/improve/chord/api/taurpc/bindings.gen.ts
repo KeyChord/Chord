@@ -71,7 +71,10 @@ export type OnboardingInfo = {
 export type PersonalPackageFiles = {
 	dirname: string,
 	path: string,
-	/**  Chords files relative to the package root (`chords/…`), sorted. */
+	/**
+	 *  Chords files relative to the package root (`chords/…`), sorted, with `/` separators on
+	 *  every platform.
+	 */
 	files: string[],
 };
 
