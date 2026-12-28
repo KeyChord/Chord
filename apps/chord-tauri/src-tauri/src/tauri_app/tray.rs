@@ -115,10 +115,14 @@ fn build_menu(handle: &AppHandle, update: &AppUpdateState) -> tauri::Result<Menu
 
     #[cfg(debug_assertions)]
     {
-        let inspector_text = if handle
-            .get_webview_window("chords")
-            .is_some_and(|w| w.is_visible().unwrap_or(false))
-        {
+        let inspector_text = if handle.get_webview_window("chords").is_some_and(|w| {
+            // What `toggle_inspector` switches on each platform.
+            if cfg!(target_os = "macos") {
+                w.is_visible().unwrap_or(false)
+            } else {
+                w.is_devtools_open()
+            }
+        }) {
             "Close Inspector"
         } else {
             "Open Inspector"
@@ -164,25 +168,12 @@ pub fn create_tray(handle: AppHandle) -> tauri::Result<()> {
             #[cfg(debug_assertions)]
             OPEN_INSPECTOR_MENU_ID => {
                 let chord_mode_manager = handle.app_state().chord_mode_manager();
-                match chord_mode_manager.panel.toggle_inspector() {
-                    Ok(is_open) => {
-                        let Some(menu) = handle.menu() else {
-                            log::error!("Failed to update inspector menu item: no menu set");
-                            return;
-                        };
-                        if let Some(item) = menu.get(OPEN_INSPECTOR_MENU_ID) {
-                            if let Some(text_item) = item.as_menuitem() {
-                                let _ = text_item.set_text(if is_open {
-                                    "Close Inspector"
-                                } else {
-                                    "Open Inspector"
-                                });
-                            }
-                        }
-                    }
-                    Err(error) => {
-                        log::error!("Failed to toggle inspector: {error}");
-                    }
+                if let Err(error) = chord_mode_manager.panel.toggle_inspector() {
+                    log::error!("Failed to toggle inspector: {error}");
+                    return;
+                }
+                if let Err(error) = handle.app_state().app_updater().refresh_tray() {
+                    log::error!("Failed to update inspector menu item: {error:#}");
                 }
             }
             QUIT_MENU_ID => {
