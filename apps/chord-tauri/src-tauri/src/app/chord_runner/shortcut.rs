@@ -16,13 +16,17 @@ pub struct ShortcutChordActionTaskRunner {
 }
 
 #[cfg(target_os = "macos")]
+#[derive(Clone, Copy, PartialEq)]
 enum ShortcutStep {
-    Key(rdev::EventType, bool),
+    Key(rdev::Key, bool),
     Media(MediaKey, NSEventModifierFlags, bool),
 }
 
+/// The steps with whether each presses or releases.
 #[cfg(target_os = "macos")]
-fn macos_shortcut_steps(actions: Vec<SimulatedShortcutAction>) -> Result<Vec<ShortcutStep>> {
+fn macos_shortcut_steps(
+    actions: Vec<SimulatedShortcutAction>,
+) -> Result<Vec<(ShortcutStep, bool)>> {
     let mut steps = Vec::with_capacity(actions.len());
     // Quartz may process the posted modifier events after we construct the media event.
     let mut held = Vec::new();
@@ -39,7 +43,7 @@ fn macos_shortcut_steps(actions: Vec<SimulatedShortcutAction>) -> Result<Vec<Sho
                     .fold(NSEventModifierFlags::empty(), |flags, (_, flag)| {
                         flags | *flag
                     });
-                steps.push(ShortcutStep::Media(media, flags, suppress_shift));
+                steps.push((ShortcutStep::Media(media, flags, suppress_shift), true));
             }
             continue;
         }
@@ -49,15 +53,39 @@ fn macos_shortcut_steps(actions: Vec<SimulatedShortcutAction>) -> Result<Vec<Sho
                 held.push((key.0, flag));
             }
         }
-        let key = key.try_into()?;
-        let event = if pressed {
-            rdev::EventType::KeyPress(key)
-        } else {
-            rdev::EventType::KeyRelease(key)
-        };
-        steps.push(ShortcutStep::Key(event, suppress_shift));
+        steps.push((ShortcutStep::Key(key.try_into()?, suppress_shift), pressed));
     }
     Ok(steps)
+}
+
+/// Injects the steps in order. After a failure nothing more is pressed, but every key that
+/// is down still comes up: the releases that follow run, and so do releases for the keys
+/// pressed here. Returns the first error.
+fn inject_steps<K: Copy + PartialEq>(
+    steps: impl IntoIterator<Item = (K, bool)>,
+    mut inject: impl FnMut(K, bool) -> Result<()>,
+) -> Result<()> {
+    let mut result: Result<()> = Ok(());
+    let mut pressed: Vec<K> = Vec::new();
+    for (key, down) in steps {
+        if !down {
+            pressed.retain(|held| *held != key);
+            result = result.and(inject(key, false));
+        } else if result.is_ok() {
+            result = inject(key, true);
+            if result.is_ok() {
+                pressed.push(key);
+            }
+        } else {
+            break;
+        }
+    }
+    if result.is_err() {
+        for key in pressed.into_iter().rev() {
+            let _ = inject(key, false);
+        }
+    }
+    result
 }
 
 /// Windows and X11 apply the keyboard's logical modifier state to injected keys.
@@ -74,7 +102,7 @@ pub(crate) fn simulate_with_modifiers(
         .iter()
         .any(|action| matches!(action, Press(_, true) | Release(_, true)));
     let mut released = Vec::new();
-    let mut result = (|| {
+    let suppressed = (|| -> Result<()> {
         for &key in held {
             let press = physical(key);
             // A swallowed physical Push has no down to restore in the target application.
@@ -88,20 +116,28 @@ pub(crate) fn simulate_with_modifiers(
                 released.push((key, press.is_some()));
             }
         }
-        actions.iter().try_for_each(|action| match *action {
-            Press(key, _) => inject(key, true),
-            // An explicit release must not lift a modifier still held by the user.
-            // Temporarily suppressed keys get their physical state back below.
-            Release(key, _)
-                if held.contains(&key)
-                    && !released.iter().any(|(released, _)| *released == key)
-                    && physical(key).is_some_and(|press| press.forwarded()) =>
-            {
-                Ok(())
-            }
-            Release(key, _) => inject(key, false),
-        })
+        Ok(())
     })();
+    let steps = actions
+        .iter()
+        .map(|action| match *action {
+            Press(key, _) => (key, true),
+            Release(key, _) => (key, false),
+        })
+        .take_while(|(_, down)| suppressed.is_ok() || !down);
+    let injected = inject_steps(steps, |key, down| {
+        // An explicit release must not lift a modifier still held by the user.
+        // Temporarily suppressed keys get their physical state back below.
+        if !down
+            && held.contains(&key)
+            && !released.iter().any(|(released, _)| *released == key)
+            && physical(key).is_some_and(|press| press.forwarded())
+        {
+            return Ok(());
+        }
+        inject(key, down)
+    });
+    let mut result = suppressed.and(injected);
     for (key, tracked) in released {
         let physically_down = || !tracked || physical(key).is_some_and(|press| press.forwarded());
         if physically_down() {
@@ -139,27 +175,26 @@ impl ShortcutChordActionTaskRunner {
         // propagate to the task runner and trigger user feedback.
         let (result_tx, result_rx) = std::sync::mpsc::sync_channel(1);
         self.handle.run_on_main_thread(move || {
-            let mut result = Ok(());
-            for step in steps {
-                let outcome = match step {
-                    ShortcutStep::Key(event, suppress_shift) => {
-                        rdev::simulate(&event, suppress_shift)
-                            .map_err(|e| anyhow!("error simulating keypress: {e}"))
-                    }
-                    ShortcutStep::Media(key, flags, suppress_shift) => media_key::press(
-                        key,
-                        flags,
-                        suppress_shift,
-                        handle.app_state().keyboard().state(),
-                        instant_key,
-                    )
-                    .map_err(|e| anyhow!("error pressing media key {key:?}: {e:#}")),
-                };
-                if let Err(error) = outcome {
-                    result = Err(error);
-                    break;
+            let result = inject_steps(steps, |step, down| match step {
+                ShortcutStep::Key(key, suppress_shift) => {
+                    let event = if down {
+                        rdev::EventType::KeyPress(key)
+                    } else {
+                        rdev::EventType::KeyRelease(key)
+                    };
+                    rdev::simulate(&event, suppress_shift)
+                        .map_err(|e| anyhow!("error simulating keypress: {e}"))
                 }
-            }
+                ShortcutStep::Media(..) if !down => Ok(()),
+                ShortcutStep::Media(key, flags, suppress_shift) => media_key::press(
+                    key,
+                    flags,
+                    suppress_shift,
+                    handle.app_state().keyboard().state(),
+                    instant_key,
+                )
+                .map_err(|e| anyhow!("error pressing media key {key:?}: {e:#}")),
+            });
             let _ = result_tx.send(result);
         })?;
 
@@ -454,6 +489,37 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_key_that_cannot_be_injected_leaves_no_modifier_held() {
+        use KeyMappingCode::*;
+        use SimulatedShortcutAction::{Press, Release};
+        let (control, bad) = (Key(ControlLeft), Key(BrightnessUp));
+        let run = |actions: &[SimulatedShortcutAction]| {
+            let mut events = Vec::new();
+            let result = simulate_with_modifiers(
+                actions,
+                &[],
+                |_| None,
+                |key, down| {
+                    anyhow::ensure!(key != bad, "unsupported key");
+                    events.push((key, down));
+                    Ok(())
+                },
+            );
+            assert!(result.is_err());
+            events
+        };
+        assert_eq!(
+            run(&[Press(control, false), Press(bad, false)]),
+            [(control, true), (control, false)]
+        );
+        // The end of a shortcut whose keys an earlier call pressed.
+        assert_eq!(
+            run(&[Release(bad, false), Release(control, false)]),
+            [(control, false)]
+        );
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn shortcut_steps_carry_modifiers_to_media_keys_until_release() {
@@ -471,7 +537,7 @@ mod tests {
         .unwrap();
         let media: Vec<_> = steps
             .into_iter()
-            .filter_map(|step| match step {
+            .filter_map(|(step, _)| match step {
                 ShortcutStep::Media(key, flags, suppress_shift) => {
                     Some((key, flags, suppress_shift))
                 }
