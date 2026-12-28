@@ -78,6 +78,9 @@ export function findBlockedChordsFolder({
 }: Pick<ChordPackageManagerState, "personalPackages" | "thirdPartyPackages">) {
   const folder = personalPackages.find(({ dirname }) => dirname === CHORDS_FOLDER);
   return thirdPartyPackages.find(
-    (pkg) => !pkg.approved && pkg.name === folder?.name && pkg.path.endsWith(`/${CHORDS_FOLDER}`),
+    (pkg) =>
+      !pkg.approved &&
+      pkg.name === folder?.name &&
+      pkg.path.split(/[\\/]/).at(-1) === CHORDS_FOLDER,
   );
 }

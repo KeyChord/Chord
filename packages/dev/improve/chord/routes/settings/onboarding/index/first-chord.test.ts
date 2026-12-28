@@ -80,6 +80,11 @@ test("notices when the folder for new chords is not allowed to load", () => {
   );
 });
 
+test("notices a blocked folder on Windows", () => {
+  const folder = { ...defaultFolder, path: "C:\\Users\\me\\.chord\\packages\\default" };
+  expect(findBlockedChordsFolder({ personalPackages, thirdPartyPackages: [folder] })).toBe(folder);
+});
+
 test("a folder that is already allowed needs nothing", () => {
   expect(
     findBlockedChordsFolder({
