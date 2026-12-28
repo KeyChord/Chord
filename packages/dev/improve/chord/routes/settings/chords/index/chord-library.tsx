@@ -27,6 +27,8 @@ import { GripVertical, Keyboard, Package, ShieldAlert } from "lucide-react";
 import { ApproveDialog, displayPackagePath } from "#package-approvals";
 import { PackageActions } from "#package-actions";
 import {
+  memo,
+  startTransition,
   useEffect,
   useId,
   useLayoutEffect,
@@ -337,8 +339,87 @@ function ChordLabel({ entry }: { entry: LibraryChord }) {
   );
 }
 
-function ChordTable({ chords, resolve }: { chords: LibraryChord[]; resolve: PlaceholderKeys }) {
+/** A card with more chords than this draws them in steps; any other draws them all at once. */
+const LARGE_CARD_CHORDS = 200;
+const CHORDS_PER_STEP = 40;
+/** Each step lays the whole card out again, so thousands of chords take longer steps, not more. */
+const MAX_STEPS = 25;
+/** What a large card draws as it opens: more rows than a window shows. */
+const FIRST_CHORDS = 80;
+/** Every row is this tall: its text never wraps, and its line heights are fixed. */
+const CHORD_ROW_HEIGHT = 46;
+
+/**
+ * Some of a table's rows. Until `drawn`, one empty row holds their place, unless they come near
+ * the visible part of the page first.
+ */
+const ChordRows = memo(function ChordRows({
+  chords,
+  resolve,
+  activationKeys,
+  drawn,
+}: {
+  chords: LibraryChord[];
+  resolve: PlaceholderKeys;
+  activationKeys: ActivationKeys;
+  drawn: boolean;
+}) {
+  const placeRef = useRef<HTMLTableRowElement>(null);
+  const [near, setNear] = useState(false);
+  const shows = drawn || near;
+  useEffect(() => {
+    const place = placeRef.current;
+    if (shows || !place) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+      },
+      { root: scrollParent(place), rootMargin: "100% 0px" },
+    );
+    observer.observe(place);
+    return () => observer.disconnect();
+  }, [shows]);
+  if (!shows) {
+    return (
+      <tr ref={placeRef} aria-hidden="true" style={{ height: chords.length * CHORD_ROW_HEIGHT }}>
+        <td colSpan={2} />
+      </tr>
+    );
+  }
+  return chords.map((entry) => (
+    <tr key={entry.id} data-chord className="h-[46px]">
+      <td className="w-full max-w-0 py-1.5 pl-3.5">
+        <ChordLabel entry={entry} />
+      </td>
+      <td className="whitespace-nowrap py-1.5 pl-3 pr-3.5 text-right">
+        <ChordKeys
+          activationKeys={activationKeys}
+          sequence={entry.chord.rawTrigger}
+          resolve={(name) => resolve(entry.pathslug, name)}
+        />
+      </td>
+    </tr>
+  ));
+});
+
+function ChordTable({
+  chords,
+  resolve,
+  drawn,
+}: {
+  chords: LibraryChord[];
+  resolve: PlaceholderKeys;
+  /** How many of the chords to draw now; the rest follow. */
+  drawn: number;
+}) {
   const activationKeys = useActivationKeys();
+  const steps = useMemo(
+    () =>
+      Array.from({ length: Math.ceil(chords.length / CHORDS_PER_STEP) }, (_, step) =>
+        chords.slice(step * CHORDS_PER_STEP, (step + 1) * CHORDS_PER_STEP),
+      ),
+    [chords],
+  );
   return (
     <table className="w-full" aria-label={`${chords[0]!.appLabel} chords`}>
       <thead className="sr-only">
@@ -348,19 +429,14 @@ function ChordTable({ chords, resolve }: { chords: LibraryChord[]; resolve: Plac
         </tr>
       </thead>
       <tbody>
-        {chords.map((entry) => (
-          <tr key={entry.id} data-chord className="h-[46px]">
-            <td className="w-full max-w-0 py-1.5 pl-3.5">
-              <ChordLabel entry={entry} />
-            </td>
-            <td className="whitespace-nowrap py-1.5 pl-3 pr-3.5 text-right">
-              <ChordKeys
-                activationKeys={activationKeys}
-                sequence={entry.chord.rawTrigger}
-                resolve={(name) => resolve(entry.pathslug, name)}
-              />
-            </td>
-          </tr>
+        {steps.map((rows, step) => (
+          <ChordRows
+            key={step}
+            chords={rows}
+            resolve={resolve}
+            activationKeys={activationKeys}
+            drawn={step * CHORDS_PER_STEP < drawn}
+          />
         ))}
       </tbody>
     </table>
@@ -399,8 +475,23 @@ export function PackageContents({
       if (group) group.push(row);
       else byApp.set(row.appId, [row]);
     }
-    return [...byApp];
+    let before = 0;
+    return [...byApp].map(([appId, chords]) => {
+      const group = { appId, chords, before };
+      before += chords.length;
+      return group;
+    });
   }, [shown]);
+  // Drawing thousands of rows at once would hold up the window. Each step waits for the one
+  // before it, and gives way to clicks, typing and scrolling.
+  const [drawn, setDrawn] = useState(
+    shown.length > LARGE_CARD_CHORDS ? FIRST_CHORDS : Number.POSITIVE_INFINITY,
+  );
+  useEffect(() => {
+    if (drawn >= shown.length) return;
+    const step = Math.max(CHORDS_PER_STEP, Math.ceil(shown.length / MAX_STEPS));
+    startTransition(() => setDrawn(drawn + step));
+  }, [drawn, shown.length]);
   const resolve = useMemo(() => placeholderKeys(entry.placeholders), [entry.placeholders]);
   return (
     <>
@@ -412,14 +503,14 @@ export function PackageContents({
           <PackagePlaceholders entries={entry.placeholders} apps={apps} inline />
         </>
       )}
-      {groups.map(([appId, chords]) => (
+      {groups.map(({ appId, chords, before }) => (
         <div key={appId ?? "global"}>
           {(groups.length > 1 || showsPlaceholders) && (
             <div className="mac-row mac-subheader" title={appId}>
               {chords[0]!.appLabel}
             </div>
           )}
-          <ChordTable chords={chords} resolve={resolve} />
+          <ChordTable chords={chords} resolve={resolve} drawn={drawn - before} />
         </div>
       ))}
       {entry.chords.length === 0 && (
@@ -827,7 +918,8 @@ export function ChordLibrary({
             <PackageActions name={entry.name} repo={entry.repo} thirdParty={entry.thirdParty} />
           }
         >
-          <PackageContents entry={entry} apps={apps} />
+          {/* A search's few chords and the whole list each start drawing afresh. */}
+          <PackageContents key={entry.matches ? "matches" : "all"} entry={entry} apps={apps} />
         </GroupCard>
       </div>
     );
