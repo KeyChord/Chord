@@ -39,6 +39,7 @@ export function ActivationTriggerCard() {
   const current = settings?.activationKeys ?? DEFAULT_ACTIVATION_KEYS;
   const save = useMutation({
     mutationFn: ({ leader, push }: ActivationKeys) => taurpc.setActivationKeys(leader, push),
+    meta: { inlineError: true },
   });
   const shown = save.isPending ? save.variables : current;
   const leader = activationKeyName(shown.leader);
@@ -211,6 +212,7 @@ const capsActivationModes = [
 function CapsActivationRows({ preference, push }: { preference: CapsActivation; push: string }) {
   const save = useMutation({
     mutationFn: ({ mode, windowMs }: CapsActivation) => taurpc.setCapsActivation(mode, windowMs),
+    meta: { inlineError: true },
   });
   const shown = save.isPending ? save.variables : preference;
   const [draft, setDraft] = useState<string | null>(null);
@@ -283,7 +285,10 @@ function CapsActivationRows({ preference, push }: { preference: CapsActivation; 
 
 function ControlSpaceRow() {
   const settings = useSettingsState().data;
-  const save = useMutation({ mutationFn: taurpc.setControlSpaceEnabled });
+  const save = useMutation({
+    mutationFn: taurpc.setControlSpaceEnabled,
+    meta: { inlineError: true },
+  });
   if (!settings || desktopPlatform !== "macos") return null;
   const enabled = settings.controlSpaceEnabled;
   return (
@@ -315,7 +320,10 @@ function ControlSpaceRow() {
 
 function TypingSoundsRow() {
   const settings = useSettingsState().data;
-  const save = useMutation({ mutationFn: taurpc.setTypingSoundsEnabled });
+  const save = useMutation({
+    mutationFn: taurpc.setTypingSoundsEnabled,
+    meta: { inlineError: true },
+  });
   if (!settings) return null;
   const enabled = settings.typingSoundsEnabled;
 

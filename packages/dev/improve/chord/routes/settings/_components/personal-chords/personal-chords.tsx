@@ -375,6 +375,7 @@ function NewPackageButton({ existing }: { existing: string[] }) {
   const taken = existing.includes(trimmed);
   const create = useMutation({
     mutationFn: () => taurpc.createPersonalPackage(trimmed),
+    meta: { inlineError: true },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: PERSONAL_PACKAGES_KEY });
       setOpen(false);
@@ -515,6 +516,7 @@ function AddFileButton({
         newChordsFileContents(appId),
         null,
       ),
+    meta: { inlineError: true },
     onSuccess: async (_, file) => {
       // Select the file once the list includes it, so the editor doesn't flash another file.
       await queryClient.invalidateQueries({ queryKey: PERSONAL_PACKAGES_KEY });
@@ -667,6 +669,7 @@ function FileEditor({
   const save = useMutation({
     mutationFn: (next: Edit) =>
       taurpc.savePersonalChordsFile(file.dirname, file.pathslug, next.draft, next.base),
+    meta: { inlineError: true },
     onSuccess: (_, saved) => {
       queryClient.setQueryData(fileKey(file), saved.draft);
       // Typing may have continued while the save was in flight.
@@ -677,6 +680,7 @@ function FileEditor({
   });
   const remove = useMutation({
     mutationFn: () => taurpc.deletePersonalChordsFile(file.dirname, file.pathslug),
+    meta: { inlineError: true },
     onSuccess: async () => {
       onEdit(() => null);
       // The editor closes once the list drops the file; only then forget its contents.

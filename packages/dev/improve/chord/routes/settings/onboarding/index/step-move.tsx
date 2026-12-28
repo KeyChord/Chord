@@ -6,7 +6,10 @@ import { errorMessage } from "@chord/dev.improve.chord.lib.state/query-client";
 
 /** Shown when Chord is running from the disk image it was downloaded on. */
 export function MoveStep({ onSkip }: { onSkip: () => void }) {
-  const move = useMutation({ mutationFn: () => taurpc.moveToApplications() });
+  const move = useMutation({
+    mutationFn: () => taurpc.moveToApplications(),
+    meta: { inlineError: true },
+  });
   return (
     <StepLayout
       title="Let's finish installing Chord"
