@@ -24,6 +24,7 @@ import {
 import { errorMessage } from "@chord/dev.improve.chord.lib.state/query-client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createDisplayRows, type LocalLogRow, type LocalRowKind } from "#display-rows";
+import { findMatches, type LogMatch, matchOffsets, matchPosition } from "#log-search";
 
 const levelStyles: Record<AppLogLevel, string> = {
   trace: "text-zinc-400 dark:text-zinc-500",
@@ -68,45 +69,17 @@ function formatCurrentTime(date: Date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-function findMatches(text: string, query: string) {
-  if (!query) {
-    return [];
-  }
-  const matches: number[] = [];
-  const haystack = text.toLocaleLowerCase();
-  const needle = query.toLocaleLowerCase();
-  let start = 0;
-  while (start < haystack.length && matches.length < MAX_SEARCH_MATCHES) {
-    const index = haystack.indexOf(needle, start);
-    if (index === -1) {
-      break;
-    }
-    matches.push(index);
-    start = index + Math.max(needle.length, 1);
-  }
-  return matches;
-}
-
 function highlightedMessage(message: string, query: string) {
-  if (!query) {
-    return message;
-  }
   const parts: React.ReactNode[] = [];
-  const haystack = message.toLocaleLowerCase();
-  const needle = query.toLocaleLowerCase();
   let start = 0;
-  let index = haystack.indexOf(needle);
-  let highlighted = 0;
-  while (index !== -1 && highlighted < MAX_HIGHLIGHTS_PER_MESSAGE) {
-    parts.push(message.slice(start, index));
+  for (const offset of matchOffsets(message, query, MAX_HIGHLIGHTS_PER_MESSAGE)) {
+    parts.push(message.slice(start, offset));
+    start = offset + query.length;
     parts.push(
-      <mark key={index} className="rounded-[2px] bg-zinc-300 text-inherit dark:bg-zinc-600">
-        {message.slice(index, index + query.length)}
+      <mark key={offset} className="rounded-[2px] bg-zinc-300 text-inherit dark:bg-zinc-600">
+        {message.slice(offset, start)}
       </mark>,
     );
-    start = index + query.length;
-    index = haystack.indexOf(needle, start);
-    highlighted += 1;
   }
   parts.push(message.slice(start));
   return parts;
@@ -129,19 +102,25 @@ export function SettingsLogPage() {
   const scrollRef = useRef<HTMLTextAreaElement>(null);
   const [command, setCommand] = useState("");
   const [copied, setCopied] = useState(false);
-  const [currentMatch, setCurrentMatch] = useState<number | null>(null);
   const [isFollowing, setIsFollowing] = useState(true);
   const [localRows, setLocalRows] = useState<LocalLogRow[]>([]);
   const [query, setQuery] = useState("");
+  const [selectedMatch, setSelectedMatch] = useState<LogMatch | null>(null);
   const displayRows = useMemo(() => createDisplayRows(entries, localRows), [entries, localRows]);
-  const logText = useMemo(
+  const textRows = useMemo(
     () =>
-      displayRows
-        .map((row) => (row.kind === "local" ? row.row.message : row.entry.message))
-        .join("\n"),
+      displayRows.map((row) => ({
+        key: row.key,
+        message: row.kind === "local" ? row.row.message : row.entry.message,
+      })),
     [displayRows],
   );
-  const matches = useMemo(() => findMatches(logText, query), [logText, query]);
+  const logText = useMemo(() => textRows.map((row) => row.message).join("\n"), [textRows]);
+  const matches = useMemo(
+    () => findMatches(textRows, query, MAX_SEARCH_MATCHES),
+    [textRows, query],
+  );
+  const currentMatch = matchPosition(matches, selectedMatch);
 
   function syncBackdrop(scrollElement: HTMLTextAreaElement) {
     if (backdropRef.current) {
@@ -150,7 +129,7 @@ export function SettingsLogPage() {
   }
 
   useEffect(() => {
-    setCurrentMatch(null);
+    setSelectedMatch(null);
   }, [query]);
 
   useEffect(() => {
@@ -183,19 +162,19 @@ export function SettingsLogPage() {
       return;
     }
     const nextMatch =
-      currentMatch === null
+      currentMatch === -1
         ? direction === 1
           ? 0
           : matches.length - 1
         : (currentMatch + direction + matches.length) % matches.length;
-    setCurrentMatch(nextMatch);
+    const match = matches[nextMatch];
+    setSelectedMatch(match);
     setIsFollowing(false);
     const textarea = scrollRef.current;
     if (textarea) {
-      const matchStart = matches[nextMatch];
       const returnFocus = document.activeElement;
       textarea.focus();
-      textarea.setSelectionRange(matchStart, matchStart + query.length);
+      textarea.setSelectionRange(match.start, match.start + query.length);
       // Selecting scrolls to the match only in the focused text; typing continues in Find.
       if (returnFocus instanceof HTMLElement) returnFocus.focus();
     }
@@ -339,7 +318,7 @@ export function SettingsLogPage() {
               <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
                 {matches.length === 0
                   ? "No matches"
-                  : currentMatch === null
+                  : currentMatch === -1
                     ? matches.length === 1
                       ? "1 match"
                       : `${matches.length} matches`

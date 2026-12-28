@@ -4,6 +4,7 @@
   "type": "module",
   "imports": {
     "#display-rows": "./display-rows.ts",
+    "#log-search": "./log-search.ts",
     "#settings-log-page": "./settings-log-page.tsx"
   },
   "exports": {
