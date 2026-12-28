@@ -340,6 +340,21 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
   });
 }
 
+test("the frontmost app's chords show when paths have Windows separators", () => {
+  const html = renderToString(<ChordsPageContent
+    chordInputData={{ input: ["KeyG", "KeyH"], quotes: [], inserting: false, blocks: [], openBlock: false }}
+    chordPanelData={{ isVisible: true, layout: ChordLayout.SidebarLeft }}
+    frontmostData={{ frontmostAppBundleId: "dev.fixture", filePickerActive: false }}
+    hintPanelData={{ packages: [{ name: "@fixture/windows", globalChords: [], chordsFiles: { "chords\\dev\\fixture\\windows.toml": {
+      chords: [{ rawTrigger: "gh", trigger: { keys: ["KeyG", "KeyH"] }, name: "App navigation", index: 0, actions: [], fallback: false }],
+      chordHints: [],
+    } } }] }}
+    chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
+    chordMacrosData={{ entries: [] }}
+  />);
+  expect(html).toContain("App navigation");
+});
+
 test("the floating panel keeps insert-mode quote text between its quote keys", () => {
   const html = renderToString(<ChordsPageContent
     chordInputData={{ input: ["Digit3", "Quote", "Quote"], quotes: ["Hello, World"], inserting: false, blocks: [], openBlock: false }}

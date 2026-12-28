@@ -339,7 +339,7 @@ export function ChordsPageContent({
 		globalChords.push(...chordPackage.globalChords);
 
 		for (const [relpath, file] of Object.entries(chordPackage.chordsFiles)) {
-			const bundleId = relpath.split('/').slice(1, -1).join('.');
+			const bundleId = relpath.replaceAll('\\', '/').split('/').slice(1, -1).join('.');
 			for (const hint of file.chordHints) {
 				if (chordPackage.name === '@keychord/chords-chord'
 					&& 'range' in hint.pattern
