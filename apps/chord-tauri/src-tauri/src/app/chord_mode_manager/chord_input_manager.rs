@@ -114,19 +114,24 @@ impl ChordInputManager {
     /// Runs a complete chord sequence from the command line or a link. It resolves in a sequence
     /// of its own, so a chord being typed meanwhile keeps its input and its handlers' values.
     pub fn execute_sequence(&self, sequence: &str) -> Result<()> {
+        // Errors from here are logged.
+        let shown = hide_quoted(sequence);
         let mut own = ChordSequence::default();
         own.macros = self.sequence.lock().macros.clone();
         let resolved = own
             .macros
             .resolve_named(sequence)?
-            .with_context(|| format!("`{sequence}` references an undefined macro"))?;
-        let input = Key::parse_sequence(&resolved)?;
+            .with_context(|| format!("`{shown}` references an undefined macro"))?;
+        // The parser's own errors repeat the whole sequence.
+        let input = Key::parse_sequence(&resolved)
+            .ok()
+            .with_context(|| format!("`{shown}` has an unknown key or escape"))?;
         let mut dispatch =
             self.resolve_dispatch(&mut own, &input, &[], &[ChordEventTrigger::Input], None)?;
         if dispatch.input_event.is_none() {
             match dispatch.error {
-                Some(error) => bail!("`{sequence}` can't run: {error}"),
-                None => bail!("no chord is configured for `{sequence}`"),
+                Some(error) => bail!("`{shown}` can't run: {error}"),
+                None => bail!("no chord is configured for `{shown}`"),
             }
         }
         log::info!("{}", describe_run(&input, &dispatch));
@@ -985,12 +990,22 @@ fn tab_toggles_hint_panel(input: &[Key]) -> bool {
     !has_pending_escape(input)
 }
 
+/// The sequence up to its first `'`, for the log. Everything after it is left out: a macro's
+/// body or an unfinished chord can hold a quote at any position.
+fn hide_quoted(sequence: &str) -> String {
+    match sequence.split_once('\'') {
+        Some((shown, _)) => format!("{shown}'…"),
+        None => sequence.to_owned(),
+    }
+}
+
 /// The keys as a chord sequence, such as `r,p`, for the log.
 fn format_keys(keys: &[Key]) -> String {
-    Key::serialize_sequence(keys).unwrap_or_else(|| {
+    let sequence = Key::serialize_sequence(keys).unwrap_or_else(|| {
         let keys: Vec<_> = keys.iter().map(ToString::to_string).collect();
         keys.join(" ")
-    })
+    });
+    hide_quoted(&sequence)
 }
 
 /// The log line for input that runs: the keys, the chord's name, the focused app and every
@@ -1104,9 +1119,22 @@ mod tests {
             description: Some("Type 'hunter2'".into()),
             ..Default::default()
         };
-        let line = describe_run(&keys, &dispatch);
+        // Text notation and expanded macros hold the text in the keys themselves.
+        let line = describe_run(&Key::parse_sequence("02'hunter2'").unwrap(), &dispatch);
+        assert!(line.starts_with("Running chord `02'…`"), "{line}");
         assert!(!line.contains("hunter2"), "{line}");
         assert!(line.ends_with("type 7 characters"), "{line}");
+
+        let setter = ChordSequenceDispatch {
+            meta_command: Some(MetaChordCommand::SetMacro {
+                name: ChordMacroName::Buffer(1),
+                sequence: r"02ab'\n'hunter2'".into(),
+            }),
+            ..Default::default()
+        };
+        let keys = Key::parse_sequence(r"0b102ab'\n'hunter2'").unwrap();
+        let line = describe_run(&keys, &setter);
+        assert!(!line.contains("hunter2"), "{line}");
     }
 
     #[test]
