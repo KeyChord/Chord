@@ -679,7 +679,7 @@ impl AppKeyboard {
                                     let chord = state.app_controller().app_mode().is_chord();
                                     let inserting = event.may_edit_quote
                                         && chord
-                                        && state.chord_mode_manager().is_inserting();
+                                        && state.chord_mode_manager().input_manager.is_inserting();
                                     state
                                         .keyboard()
                                         .state()
@@ -1007,7 +1007,7 @@ impl AppKeyboard {
             KeyEvent::Press(Key(KeyMappingCode::CapsLock)) => {
                 let state = self.handle.app_state();
                 let in_normal_mode = state.app_controller().app_mode().is_chord()
-                    && !state.chord_mode_manager().is_inserting();
+                    && !state.chord_mode_manager().input_manager.is_inserting();
                 let current = match Self::get_caps_lock() {
                     Ok(current) => current,
                     Err(error) => {

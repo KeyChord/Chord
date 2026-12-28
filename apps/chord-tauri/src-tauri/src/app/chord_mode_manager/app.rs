@@ -2,13 +2,10 @@ use crate::app::AppSingleton;
 use crate::app::chord_mode_manager::ChordModeManager;
 use crate::state::{
     ChordExecutionObservable, ChordInputObservable, ChordMacrosObservable, ChordPanelObservable,
-    FrontmostObservable, Observable,
 };
 use anyhow::Result;
 use nject::provider;
-use parking_lot::Mutex;
-use std::collections::HashSet;
-use tauri::{AppHandle, Listener};
+use tauri::AppHandle;
 
 #[provider]
 pub struct ChordModeManagerProvider {

@@ -51,10 +51,6 @@ impl ChordModePanel {
         Ok(window)
     }
 
-    pub fn preload(&self) -> Result<()> {
-        self.prepare_surface_before_reveal()
-    }
-
     pub fn set_layout(&self, layout: ChordLayout) -> Result<()> {
         self.handle
             .json_store(APP_STATE_STORE_PATH)?
@@ -114,20 +110,19 @@ impl ChordModePanel {
         Ok(())
     }
 
-    pub fn ensure_hidden(&self) -> Result<bool> {
+    pub fn ensure_hidden(&self) -> Result<()> {
         self.observable.set_state(|prev| ChordPanelState {
             is_visible: false,
             ..prev
         })?;
         self.get_or_create_window()?.hide()?;
-        Ok(true)
+        Ok(())
     }
 
-    pub fn ensure_visible(&self, is_visible: bool) -> Result<bool> {
+    pub fn ensure_visible(&self, is_visible: bool) -> Result<()> {
         self.observable
             .set_state(|prev| ChordPanelState { is_visible, ..prev })?;
-        self.position()?;
-        Ok(true)
+        self.position()
     }
 
     pub fn toggle(&self) -> Result<()> {
@@ -138,18 +133,16 @@ impl ChordModePanel {
         Ok(())
     }
 
+    #[cfg(debug_assertions)]
     pub fn toggle_inspector(&self) -> Result<()> {
-        #[cfg(debug_assertions)]
-        {
-            let window = self
-                .handle
-                .get_webview_window("chords")
-                .context("Chords window is unavailable")?;
-            if window.is_devtools_open() {
-                window.close_devtools();
-            } else {
-                window.open_devtools();
-            }
+        let window = self
+            .handle
+            .get_webview_window("chords")
+            .context("Chords window is unavailable")?;
+        if window.is_devtools_open() {
+            window.close_devtools();
+        } else {
+            window.open_devtools();
         }
         Ok(())
     }

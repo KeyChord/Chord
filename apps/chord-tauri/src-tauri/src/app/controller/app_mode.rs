@@ -6,8 +6,8 @@ use anyhow::Result;
 use atomic_enum::atomic_enum;
 use derive_more::Display;
 use nject::{inject, injectable};
-use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::{AppHandle, Manager};
+use std::sync::atomic::Ordering;
+use tauri::AppHandle;
 
 #[atomic_enum(AtomicAppModeState)]
 #[derive(PartialEq, Display)]
@@ -17,10 +17,6 @@ pub enum AppMode {
 }
 
 impl AppMode {
-    pub fn is_idle(&self) -> bool {
-        self == &AppMode::Idle
-    }
-
     pub fn is_chord(&self) -> bool {
         self == &AppMode::Chord
     }
@@ -47,33 +43,33 @@ impl AppController {
 
         match app_mode {
             AppMode::Chord => {
-                let chord_mode_manager = self.handle.app_state().chord_mode_manager();
-                let activation = chord_mode_manager.activation_keys();
+                let input_manager = &self.handle.app_state().chord_mode_manager().input_manager;
+                let activation = input_manager.activation_keys();
                 // Each key is read with the modifiers that are down, never with one
                 // whose release the chord did not see.
-                chord_mode_manager.follow_held_modifiers(input);
+                input_manager.follow_held_modifiers(input);
                 // The Instant Mode key takes over from Push, as the keyboard decided, and
                 // lifted with Push held gives the chord back to it.
                 match key_event {
                     KeyEvent::Press(key) if input.instant.is_some() => {
-                        chord_mode_manager.take_push(*key);
+                        input_manager.take_push(*key);
                     }
-                    KeyEvent::Release(key) => chord_mode_manager.release_push(*key),
+                    KeyEvent::Release(key) => input_manager.release_push(*key),
                     KeyEvent::Press(_) => {}
                 }
-                let push = chord_mode_manager.push_key();
-                if chord_mode_manager.is_inserting() {
+                let push = input_manager.push_key();
+                if input_manager.is_inserting() {
                     if input.activation_keys == activation && input.activates_chord_mode() {
-                        chord_mode_manager.finish_insert(&input.held_modifiers)?;
+                        input_manager.finish_insert(&input.held_modifiers)?;
                         self.handle.app_state().keyboard().on_normal_mode_started(
                             input.activation_keys,
                             input.caps_lock_before_leader,
                         );
-                    } else if chord_mode_manager.handle_insert_key_event(key_event)? {
+                    } else if input_manager.handle_insert_key_event(key_event)? {
                         self.set_idle_mode()?;
                     }
                 } else {
-                    let handled = chord_mode_manager.handle_key_event(key_event);
+                    let handled = input_manager.handle_key_event(key_event);
                     // Push release ends capture even when a handler or the panel fails.
                     if *key_event == KeyEvent::Release(push) {
                         self.set_idle_mode()?;
@@ -134,13 +130,9 @@ impl AppController {
         state
             .chord_package_manager()
             .start_workers_for_frontmost_app();
-        if let Err(error) =
-            state
-                .chord_mode_manager()
-                .ensure_active(activation, held_modifiers, instant)
-        {
-            log::error!("Failed to show chord mode: {error:#}");
-        }
+        state
+            .chord_mode_manager()
+            .ensure_active(activation, held_modifiers, instant);
         Ok(())
     }
 }
