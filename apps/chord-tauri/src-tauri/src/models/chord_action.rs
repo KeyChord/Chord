@@ -81,7 +81,6 @@ impl BuiltinChordAction {
                 let digit = *value.as_bytes().first().context("missing buffer number")?;
                 anyhow::ensure!((b'1'..=b'9').contains(&digit), "buffer number must be 1–9");
                 let sequence = &value[1..];
-                Key::parse_sequence(sequence)?;
                 MetaChordCommand::SetMacro {
                     name: ChordMacroName::Buffer(digit - b'0'),
                     sequence: sequence.to_owned(),
@@ -92,11 +91,6 @@ impl BuiltinChordAction {
                 let (name, sequence) = value
                     .split_once('=')
                     .context("expected <name>=<sequence>")?;
-                anyhow::ensure!(
-                    !name.is_empty() && !name.contains('\\'),
-                    "invalid macro name"
-                );
-                Key::parse_sequence(sequence)?;
                 MetaChordCommand::SetMacro {
                     name: ChordMacroName::Named(name.to_owned()),
                     sequence: sequence.to_owned(),

@@ -1,6 +1,5 @@
 use super::Key;
 use regex::Regex;
-use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 use typeshare::typeshare;
 
@@ -16,37 +15,14 @@ pub struct ChordHint {
     pub description: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ChordHintPattern {
     Keys(Vec<Key>),
-    Regex(Regex),
+    Regex(#[serde(serialize_with = "serialize_regex")] Regex),
     Range { prefix: Vec<Key>, keys: Vec<Key> },
 }
 
-impl Serialize for ChordHintPattern {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        match self {
-            ChordHintPattern::Keys(keys) => {
-                let mut s = serializer.serialize_struct("ChordTrigger", 1)?;
-                s.serialize_field("keys", keys)?;
-                s.end()
-            }
-            ChordHintPattern::Range { prefix, keys } => {
-                let mut s = serializer.serialize_struct("ChordHintPattern", 1)?;
-                s.serialize_field(
-                    "range",
-                    &serde_json::json!({ "prefix": prefix, "keys": keys }),
-                )?;
-                s.end()
-            }
-            ChordHintPattern::Regex(regex) => {
-                let mut s = serializer.serialize_struct("ChordTrigger", 1)?;
-                s.serialize_field("regex", regex.as_str())?;
-                s.end()
-            }
-        }
-    }
+fn serialize_regex<S: Serializer>(regex: &Regex, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(regex.as_str())
 }
