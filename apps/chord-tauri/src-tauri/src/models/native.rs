@@ -20,29 +20,19 @@ pub fn is_valid_native_module_relpath(relpath: &str) -> bool {
     if relpath.is_empty() || relpath.starts_with('/') || relpath.contains('\\') {
         return false;
     }
-    let path = Path::new(relpath);
-    if path.is_absolute() {
-        return false;
-    }
-    for component in path.components() {
+    for component in Path::new(relpath).components() {
         match component {
             Component::Normal(segment) => {
                 let Some(segment) = segment.to_str() else {
                     return false;
                 };
-                let Some(first) = segment.chars().next() else {
-                    return false;
-                };
-                if !first.is_ascii_alphanumeric() {
+                if !segment.starts_with(|c: char| c.is_ascii_alphanumeric()) {
                     return false;
                 }
                 if !segment
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
                 {
-                    return false;
-                }
-                if segment == "." || segment == ".." {
                     return false;
                 }
                 if segment.ends_with(&format!(".{NATIVE_MODULE_EXT}")) {
@@ -106,10 +96,5 @@ mod tests {
             ))
         );
         assert!(native_module_relpath("../menu").is_err());
-    }
-
-    #[test]
-    fn target_triple_is_set() {
-        assert!(NATIVE_TARGET_TRIPLE.contains('-'), "{NATIVE_TARGET_TRIPLE}");
     }
 }

@@ -276,6 +276,13 @@ mod tests {
         ChordMacroName::Named(name.into())
     }
 
+    fn typed(input: &str) -> Vec<Key> {
+        input
+            .chars()
+            .map(|c| c.to_string().parse().unwrap())
+            .collect()
+    }
+
     #[test]
     fn persistence_survives_restart_and_digit_prefixed_names_remain_temporary() {
         let path = std::env::temp_dir().join(format!("chord-macros-{}.json", uuid::Uuid::new_v4()));
@@ -502,12 +509,6 @@ mod tests {
         macros.set(named("repeat"), "012".into());
         macros.set(named("settings"), "0,".into());
         macros.set(ChordMacroName::Buffer(1), r"a\up".into());
-        let typed = |input: &str| -> Vec<Key> {
-            input
-                .chars()
-                .map(|c| c.to_string().parse().unwrap())
-                .collect()
-        };
         // Tab inlines a named macro; typing a buffer's digit inlines the buffer.
         let mut input = select_escape(&typed(r"\=rep"), &macros).unwrap().unwrap();
         input.extend(typed(r"\1"));
@@ -548,12 +549,6 @@ mod tests {
                 .update(target, Some(r"ab\ncd".into()), None, |_| Ok(()))
                 .unwrap();
         }
-        let typed = |input: &str| -> Vec<Key> {
-            input
-                .chars()
-                .map(|c| c.to_string().parse().unwrap())
-                .collect()
-        };
         let run = |chords: &[&str], times| ChordCommand::Run {
             steps: chords
                 .iter()
@@ -602,12 +597,8 @@ mod tests {
         let mut macros = ChordMacros::default();
         for input in [r"a\1", r"a\=missing=", r"a\missing=", r"a\=missing", r"a\="] {
             // Physical typing also permits an incomplete trailing escape.
-            let keys = input
-                .chars()
-                .map(|c| c.to_string().parse().unwrap())
-                .collect::<Vec<Key>>();
             assert_eq!(
-                ChordCommand::parse(&keys, &[], &macros).unwrap(),
+                ChordCommand::parse(&typed(input), &[], &macros).unwrap(),
                 ChordCommand::Pending
             );
         }

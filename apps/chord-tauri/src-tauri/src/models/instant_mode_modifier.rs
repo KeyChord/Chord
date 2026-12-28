@@ -76,7 +76,7 @@ impl InstantModeModifier {
 }
 
 /// Shift, Control, Command and Option on both sides; not Fn.
-const SIDED_MODIFIERS: [Key; 8] = {
+pub(crate) const SIDED_MODIFIERS: [Key; 8] = {
     use KeyMappingCode::*;
     [
         Key(ShiftLeft),
@@ -133,6 +133,7 @@ mod tests {
         use KeyMappingCode::*;
         let held = |codes: &[KeyMappingCode]| codes.iter().copied().map(Key).collect::<Vec<_>>();
         let meta = InstantModeModifier::Meta;
+        assert!(meta.is_key(&Key(MetaRight)));
         assert!(!meta.others_held(&held(&[MetaLeft, KeyA])));
         assert!(meta.others_held(&held(&[MetaLeft, ShiftLeft])));
         assert!(!meta.others_held(&held(&[MetaLeft, Fn])));
