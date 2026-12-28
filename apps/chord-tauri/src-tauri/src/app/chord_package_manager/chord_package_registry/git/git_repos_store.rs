@@ -278,13 +278,7 @@ impl GitReposStore {
 
     fn install_missing_defaults(&self, installed: &HashMap<String, GitRepo>) -> Result<()> {
         let store = self.handle.json_store(BUILTIN_PACKAGES_STORE)?;
-        // Chord's own package can't be removed, so without any this install never got the
-        // built-in ones: this is its first launch, or it was offline until now.
-        let offered = if installed.is_empty() {
-            Some(Vec::new())
-        } else {
-            store.read::<Vec<String>>(OFFERED_KEY)
-        };
+        let offered = offered_packages(installed.is_empty(), store.read(OFFERED_KEY));
         let installed = installed
             .values()
             .map(|repo| (repo.slug.clone(), repo.pinned_rev.clone()))
@@ -444,6 +438,18 @@ impl GitReposStore {
     }
 }
 
+/// The built-in packages an install has had, from the ones it saved. Without any package
+/// installed or saved, this is its first launch, or it was offline until now. Chord's own package,
+/// which only the macOS defaults include, can't be removed: if it was saved but nothing is
+/// installed, the installed packages were lost, not removed, and all of them are installed again.
+fn offered_packages(none_installed: bool, saved: Option<Vec<String>>) -> Option<Vec<String>> {
+    if !none_installed {
+        return saved;
+    }
+    let removed = saved.filter(|slugs| slugs.iter().all(|slug| ensure_repo_removable(slug).is_ok()));
+    Some(removed.unwrap_or_default())
+}
+
 /// Runs git work, which blocks for as long as the network takes, away from the async threads.
 pub async fn with_repos_store<R: Send + 'static>(
     handle: &AppHandle,
@@ -549,6 +555,22 @@ fn ensure_repo_removable(slug: &str) -> Result<()> {
 #[cfg(test)]
 mod core_protection_tests {
     use super::*;
+
+    #[test]
+    fn removing_every_built_in_package_keeps_them_removed() {
+        let desktop = vec!["keychord/chords-menu".to_owned()];
+        assert_eq!(
+            offered_packages(true, Some(desktop.clone())),
+            Some(desktop)
+        );
+        assert_eq!(offered_packages(true, None), Some(Vec::new()));
+        // The core package can't be removed, so this install lost its packages.
+        let macos = vec![
+            "keychord/chords-chord".to_owned(),
+            "keychord/chords-menu".to_owned(),
+        ];
+        assert_eq!(offered_packages(true, Some(macos)), Some(Vec::new()));
+    }
 
     #[test]
     fn core_repo_cannot_be_removed_but_other_pinned_repos_can() {
