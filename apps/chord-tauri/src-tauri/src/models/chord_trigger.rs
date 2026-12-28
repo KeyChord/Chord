@@ -67,9 +67,24 @@ impl Serialize for ChordTrigger {
             }
             ChordTrigger::Pattern(regex) => {
                 let mut s = serializer.serialize_struct("ChordTrigger", 1)?;
-                s.serialize_field("pattern", regex.as_str())?;
+                s.serialize_field("regex", regex.as_str())?;
                 s.end()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The field names are the TypeScript type declared on `Chord::trigger`.
+    #[test]
+    fn a_pattern_serializes_as_its_declared_typescript_type() {
+        let trigger = ChordTrigger::Pattern(Regex::new(r"\A0h(\d+)\z").unwrap());
+        assert_eq!(
+            serde_json::to_value(trigger).unwrap(),
+            serde_json::json!({ "regex": r"\A0h(\d+)\z" })
+        );
     }
 }
