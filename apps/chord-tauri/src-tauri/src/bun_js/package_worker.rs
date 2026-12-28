@@ -421,20 +421,26 @@ impl PackageWorker {
                         let _ = work.reply.send(response.result.map_err(anyhow::Error::msg));
                     }
                     Err(error) => {
-                        let reason = match error.downcast_ref::<Stalled>() {
-                            Some(Stalled(deadline)) => format!(
-                                "package {name} timed out after {} seconds",
-                                deadline.as_secs()
-                            ),
-                            None => {
-                                let status = process.child.lock().try_wait().ok().flatten();
-                                format!(
-                                    "package {name} worker exited or disconnected ({status:?}): {error:#}"
-                                )
-                            }
-                        };
-                        log::error!("{reason}; worker terminated");
-                        *failure.lock() = Some(reason.clone());
+                        // Already set if the worker was stopped on purpose, which is not news.
+                        let reason = failure
+                            .lock()
+                            .get_or_insert_with(|| {
+                                let reason = match error.downcast_ref::<Stalled>() {
+                                    Some(Stalled(deadline)) => format!(
+                                        "package {name} timed out after {} seconds",
+                                        deadline.as_secs()
+                                    ),
+                                    None => {
+                                        let status = process.child.lock().try_wait().ok().flatten();
+                                        format!(
+                                            "package {name} worker exited or disconnected ({status:?}): {error:#}"
+                                        )
+                                    }
+                                };
+                                log::error!("{reason}; worker terminated");
+                                reason
+                            })
+                            .clone();
                         let _ = work.reply.send(Err(anyhow::Error::msg(reason)));
                         break;
                     }
@@ -1311,6 +1317,28 @@ export default () => {{
             }
             worker.stop();
         }
+    }
+
+    /// Reloading during an action says so, instead of reporting a crash.
+    #[tokio::test]
+    #[ignore = "requires a freshly built chord executable; see tests/package-isolation/README.md"]
+    async fn stopping_a_busy_worker_is_not_reported_as_a_crash() {
+        let fixture = Fixture::new();
+        let worker = production_worker(&fixture).await;
+        let id = register(
+            &worker,
+            fixture.module("busy", "export default () => () => new Promise(() => {});"),
+        )
+        .await
+        .unwrap();
+        let (result, ()) = tokio::join!(worker.request(invoke(&id, "wait")), async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            worker.stop();
+        });
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "package isolation-fixture worker stopped"
+        );
     }
 
     /// A worker stuck in package code while idle fails the next action within the
