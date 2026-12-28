@@ -312,7 +312,10 @@ function PackageSection({
             const file = { dirname: pkg.dirname, pathslug };
             const { title, appId } = describeChordsFile(pathslug);
             const appName = appId ? apps[appId]?.displayName?.trim() : undefined;
-            const chordCount = loadedPackage?.compiledChordsFiles[pathslug]?.chords.length;
+            // On Windows, Chord keys loaded files with backslashes.
+            const chordCount = Object.values(loadedPackage?.compiledChordsFiles ?? {}).find(
+              (loaded) => loaded.pathslug.replaceAll("\\", "/") === pathslug,
+            )?.chords.length;
             const unsaved = editKey(file) in edits;
             const open = openFile === pathslug;
             return (
@@ -803,11 +806,11 @@ function FileEditor({
           ) : (
             <span>
               <kbd>
-                <KeyLabel label="⌘" />S
+                {desktopPlatform === "macos" ? <KeyLabel label="⌘" /> : "Ctrl+"}S
               </kbd>{" "}
               saves and reloads Chord.{" "}
               <kbd>
-                <KeyLabel label="⌘" />F
+                {desktopPlatform === "macos" ? <KeyLabel label="⌘" /> : "Ctrl+"}F
               </kbd>{" "}
               finds and replaces.
             </span>
