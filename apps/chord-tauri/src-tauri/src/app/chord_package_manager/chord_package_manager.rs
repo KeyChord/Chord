@@ -406,7 +406,7 @@ fn parse_package_chords_file(
 }
 
 /// Whether a file belongs to a package vendored under `chords/@scope/`. Its chords only run
-/// through the files that import it.
+/// through the files that import it, which compile it as part of themselves.
 fn is_bundled_chords_file(pathslug: &Path) -> bool {
     pathslug
         .components()
@@ -517,43 +517,6 @@ file = 42
         .unwrap();
         assert_eq!(parsed.chords.len(), 1);
         assert_eq!(parsed.chords[0].raw_trigger, "/,");
-    }
-
-    #[tokio::test]
-    async fn bundled_chords_files_register_handlers_only_where_they_are_imported() {
-        let bundled = PathBuf::from("chords/@keychord/chords-menu/chords/macos.toml");
-        let app = PathBuf::from("chords/com/apple/Safari/macos.toml");
-        let files = HashMap::from([
-            (
-                bundled.clone(),
-                "name = 'Menu'\n[on.menu]\nfile = 'menu.js'\n[chords]\n'=0' = { name = 'Apple', '@input:menu' = [] }"
-                    .parse::<ParsedChordsFile>()
-                    .unwrap(),
-            ),
-            (
-                app.clone(),
-                "name = 'Safari'\n[[import]]\nfile = '@keychord/chords-menu/chords/macos.toml'"
-                    .parse::<ParsedChordsFile>()
-                    .unwrap(),
-            ),
-        ]);
-        let compile = async |path: &PathBuf| {
-            ChordPackageManager::compile_chords_file(
-                &files[path],
-                path.clone(),
-                &None,
-                &files,
-                &None,
-                &mut Vec::new(),
-            )
-            .await
-        };
-        let file = compile(&bundled).await.unwrap();
-        assert_eq!(file.chords.len(), 1);
-        assert!(file.handlers.is_empty());
-        // Registering needs the JS package, which this fixture leaves out.
-        let error = compile(&app).await.unwrap_err().to_string();
-        assert!(error.contains("handler menu: a JS package"), "{error}");
     }
 
     #[test]
@@ -1109,6 +1072,9 @@ impl ChordPackageManager {
 
         // Compile sequentially inside this package's bounded worker queue.
         for (pathslug, parsed_chord_file) in &parsed_chords_files {
+            if is_bundled_chords_file(pathslug) {
+                continue;
+            }
             if !cfg!(target_os = "macos")
                 && !crate::models::is_platform_chords_file(pathslug)
                 && !is_core_chords_file(&name, pathslug)
@@ -1135,19 +1101,15 @@ impl ChordPackageManager {
                         chords_file.chords.len()
                     );
 
-                    if !is_bundled_chords_file(pathslug) {
-                        // We only want to add global chords from non-bundled chord files (i.e. pathslugs that
-                        // don't start with `chords/@`
-                        for chord in &chords_file.chords {
-                            if crate::models::is_global_trigger(&chord.raw_trigger)
-                                || is_core_chords_file(&name, pathslug)
-                            {
-                                global_chords.push(ChordReference {
-                                    package_name: name.clone(),
-                                    chords_file_pathslug: pathslug.clone(),
-                                    chord: chord.clone(),
-                                });
-                            }
+                    for chord in &chords_file.chords {
+                        if crate::models::is_global_trigger(&chord.raw_trigger)
+                            || is_core_chords_file(&name, pathslug)
+                        {
+                            global_chords.push(ChordReference {
+                                package_name: name.clone(),
+                                chords_file_pathslug: pathslug.clone(),
+                                chord: chord.clone(),
+                            });
                         }
                     }
 
@@ -1207,16 +1169,12 @@ impl ChordPackageManager {
         handler_errors: &mut Vec<String>,
     ) -> Result<CompiledChordsFile> {
         validate_chords_imports(&pathslug, parsed_chords_files)?;
-        // Settings still lists a bundled file's chords and placeholders, but only the files
-        // that import it run its handlers, and each of those registers its own.
-        let register_handlers = !is_bundled_chords_file(&pathslug);
         Self::compile_validated_chords_file(
             chords_file,
             pathslug,
             js_package,
             parsed_chords_files,
             r#override,
-            register_handlers,
             handler_errors,
         )
         .await
@@ -1228,7 +1186,6 @@ impl ChordPackageManager {
         js_package: &Option<ChordJsPackage>,
         parsed_chords_files: &HashMap<PathBuf, ParsedChordsFile>,
         r#override: &Option<ChordsFileImportOverride>,
-        register_handlers: bool,
         handler_errors: &mut Vec<String>,
     ) -> Result<CompiledChordsFile> {
         log::debug!("compiling chords file {}", chords_file.name);
@@ -1237,8 +1194,7 @@ impl ChordPackageManager {
         let mut chord_hints = chords_file.chord_hints.clone();
         let mut handlers = Vec::new();
         let mut failed_events = HashSet::new();
-        let to_register = register_handlers.then_some(&chords_file.handlers);
-        for (event, handler) in to_register.into_iter().flatten() {
+        for (event, handler) in &chords_file.handlers {
             let build_args = resolve_handler_args(&handler.args, chords_file, r#override.as_ref())?;
 
             let file = handler.file.clone();
@@ -1307,7 +1263,6 @@ impl ChordPackageManager {
                 js_package,
                 parsed_chords_files,
                 &import.r#override,
-                register_handlers,
                 handler_errors,
             ))
             .await?;
