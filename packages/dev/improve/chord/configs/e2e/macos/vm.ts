@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { ChordApp } from "#chord-app";
 import { Guest } from "#guest";
-import { deleteVm, findVm, runVm, tart, vmIp } from "#tart";
+import { deleteVm, findVm, listVms, runVm, tart, vmIp, type VmInfo } from "#tart";
 
 /** Everything a test process needs to reach the VM; written by the CLI as JSON. */
 export interface SessionState {
@@ -46,9 +46,9 @@ export async function bootClone(
     throw new Error(`no golden VM ${base}; create it with \`vpx _e2e-macos setup\``);
   }
   await tart(["clone", base, name]);
-  if (display) await tart(["set", name, "--display", display]);
   let guest: Guest | undefined;
   try {
+    if (display) await tart(["set", name, "--display", display]);
     const { vncUrl, exited } = await runVm(name, { logFile, detached });
     guest = await Guest.connect(await vmIp(name));
     await guest.waitUntilReady();
@@ -69,12 +69,24 @@ export function forgetRunning(name: string) {
   rmSync(join(RUNNING_DIR, `${name}.json`), { force: true });
 }
 
-/** The state of a VM started with `up`: `name`, or the only one running. */
-export async function loadRunning(name?: string): Promise<SessionState & { file: string }> {
+/** The VMs with a saved state, stopped ones too. Forgets those that no longer exist. */
+export async function recordedVms(): Promise<VmInfo[]> {
   let names: string[] = [];
   try {
     names = readdirSync(RUNNING_DIR).map((file) => file.replace(/\.json$/, ""));
   } catch {}
+  const vms = await listVms();
+  return names.flatMap((name) => {
+    const found = vms.find((vm) => vm.name === name);
+    if (!found) forgetRunning(name);
+    return found ? [found] : [];
+  });
+}
+
+/** The state of a VM started with `up`: `name`, or the only one running. */
+export async function loadRunning(name?: string): Promise<SessionState & { file: string }> {
+  const recorded = await recordedVms();
+  const names = recorded.filter((vm) => vm.running).map((vm) => vm.name);
   const chosen = name ?? (names.length === 1 ? names[0] : undefined);
   if (!chosen) {
     throw new Error(
@@ -83,11 +95,13 @@ export async function loadRunning(name?: string): Promise<SessionState & { file:
         : `several VMs are running (${names.join(", ")}); pass one with --vm`,
     );
   }
-  const file = join(RUNNING_DIR, `${chosen}.json`);
-  if (!(await Bun.file(file).exists())) throw new Error(`no running VM named ${chosen}`);
-  if (!(await findVm(chosen))?.running) {
-    forgetRunning(chosen);
-    throw new Error(`${chosen} is no longer running`);
+  if (!names.includes(chosen)) {
+    throw new Error(
+      recorded.some((vm) => vm.name === chosen)
+        ? `${chosen} is no longer running; delete it with \`vpx _e2e-macos down --vm ${chosen}\``
+        : `no running VM named ${chosen}`,
+    );
   }
+  const file = join(RUNNING_DIR, `${chosen}.json`);
   return { ...(await Bun.file(file).json()), file };
 }

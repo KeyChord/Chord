@@ -28,6 +28,7 @@ import {
   E2E_DIR,
   forgetRunning,
   loadRunning,
+  recordedVms,
   REPO_ROOT,
   saveRunning,
   SESSION_ENV,
@@ -430,7 +431,8 @@ async function ui() {
 }
 
 async function down() {
-  const name = values.vm ?? (await loadRunning().catch(() => undefined))?.vm;
+  const names = values.vm ? [values.vm] : (await recordedVms()).map((vm) => vm.name);
+  const [name] = names;
   if (!name) throw new Error("no VM to stop; pass --vm <name>");
   await stopUiServer(name);
   await deleteVm(name);
