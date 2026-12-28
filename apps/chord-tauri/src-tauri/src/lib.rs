@@ -286,7 +286,16 @@ fn run_app_with_cli_command(startup_command: Option<tauri_app::scripting::CliApp
 
     #[cfg(target_os = "macos")]
     let mut exit_code = 0;
+    // A link that starts Chord arrives before `Ready`, so before setup has made the app state
+    // and installed the handler that later links go to.
+    #[cfg(target_os = "macos")]
+    let mut launch_urls = Vec::<String>::new();
     app.run(move |handle, event| {
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Opened { urls } = &event {
+            launch_urls.extend(urls.iter().map(ToString::to_string));
+        }
+
         // Only once launching has finished can macOS make Chord the active app. Before that the
         // window opens behind whichever app launched it, and clicks on it do not register.
         if let RunEvent::Ready = event {
@@ -300,6 +309,12 @@ fn run_app_with_cli_command(startup_command: Option<tauri_app::scripting::CliApp
             ) {
                 if let Err(error) = settings.ui.open() {
                     log::error!("Failed to show settings window on launch: {error:#}");
+                }
+            }
+            #[cfg(target_os = "macos")]
+            for url in launch_urls.drain(..) {
+                if let Err(error) = tauri_app::scripting::handle_url(&url) {
+                    log::error!("Failed to handle chord URL {url:?}: {error:#}");
                 }
             }
         }
