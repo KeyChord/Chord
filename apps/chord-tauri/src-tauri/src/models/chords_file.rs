@@ -704,6 +704,12 @@ impl ParsedChordsFile {
                         let first = array
                             .first()
                             .context("chord value mapping must not be empty")?;
+                        if array.len() > 1 {
+                            log::warn!(
+                                "chord {key} in {name:?} has {} tables, but only the first one is used",
+                                array.len()
+                            );
+                        }
                         let table = first.as_table().context("must be table")?;
                         table
                     }
