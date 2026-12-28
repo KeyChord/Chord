@@ -1,8 +1,10 @@
 use crate::app::AppHandleExt;
+use crate::app::chord_package_manager::git::with_repos_store;
 use crate::git::GitHubRepoRef;
 use crate::tauri_app::play_failure_sound;
 use anyhow::{Context, Result, bail};
-use std::sync::{Mutex, OnceLock};
+use parking_lot::Mutex;
+use std::sync::OnceLock;
 use tauri::AppHandle;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
@@ -84,15 +86,8 @@ pub fn handle_url(url: &str) -> Result<()> {
                     "Cancel".into(),
                 ))
                 .show(move |confirmed| {
-                    if confirmed {
-                        match PENDING_CHORDS
-                            .lock()
-                            .map(|mut pending| pending.add_package(repo))
-                        {
-                            Ok(Some(repo)) => install_package(handle, repo),
-                            Ok(None) => {}
-                            Err(_) => log::error!("Pending chord queue is poisoned"),
-                        }
+                    if confirmed && let Some(repo) = PENDING_CHORDS.lock().add_package(repo) {
+                        install_package(handle, repo);
                     }
                 });
         }
@@ -119,9 +114,7 @@ pub fn cli_app_command_from_args(args: &[String]) -> Option<CliAppCommand> {
 
 fn execute_or_queue_chord(handle: &AppHandle, sequence: String) -> Result<()> {
     {
-        let mut pending = PENDING_CHORDS
-            .lock()
-            .map_err(|_| anyhow::anyhow!("pending chord queue is poisoned"))?;
+        let mut pending = PENDING_CHORDS.lock();
         if !pending.ready {
             pending.sequences.push(sequence);
             return Ok(());
@@ -131,15 +124,13 @@ fn execute_or_queue_chord(handle: &AppHandle, sequence: String) -> Result<()> {
     handle
         .app_state()
         .chord_mode_manager()
+        .input_manager
         .execute_sequence(&sequence)
 }
 
 pub fn mark_chord_packages_ready(handle: &AppHandle) {
     let (sequences, packages) = {
-        let Ok(mut pending) = PENDING_CHORDS.lock() else {
-            log::error!("Pending chord queue is poisoned");
-            return;
-        };
+        let mut pending = PENDING_CHORDS.lock();
         pending.ready = true;
         (
             std::mem::take(&mut pending.sequences),
@@ -148,11 +139,7 @@ pub fn mark_chord_packages_ready(handle: &AppHandle) {
     };
 
     for sequence in sequences {
-        if let Err(error) = handle
-            .app_state()
-            .chord_mode_manager()
-            .execute_sequence(&sequence)
-        {
+        if let Err(error) = execute_or_queue_chord(handle, sequence) {
             log::error!("Failed to execute queued CLI chord: {error:#}");
             play_failure_sound(handle);
         }
@@ -164,20 +151,9 @@ pub fn mark_chord_packages_ready(handle: &AppHandle) {
 
 fn install_package(handle: AppHandle, repo: GitHubRepoRef) {
     tauri::async_runtime::spawn(async move {
-        let install_handle = handle.clone();
         let slug = repo.slug();
         let result = async {
-            // Git downloads must not block the native URL-event/main thread or Tokio workers.
-            tauri::async_runtime::spawn_blocking(move || {
-                install_handle
-                    .app_state()
-                    .chord_package_manager()
-                    .registry
-                    .git
-                    .git_repos_store
-                    .add_repo(repo)
-            })
-            .await??;
+            with_repos_store(&handle, move |store| store.add_repo(repo)).await?;
             handle
                 .app_state()
                 .chord_package_manager()
@@ -264,26 +240,14 @@ mod macos {
     use objc2::runtime::{AnyClass, AnyObject, NSObject, Sel};
     use objc2::{ClassType, msg_send, sel};
     use objc2_foundation::NSString;
-    use std::sync::OnceLock;
 
     const INTERNET_EVENT_CLASS: u32 = u32::from_be_bytes(*b"GURL");
     const GET_URL_EVENT_ID: u32 = u32::from_be_bytes(*b"GURL");
     const KEY_DIRECT_OBJECT: u32 = u32::from_be_bytes(*b"----");
 
-    static URL_HANDLER_INIT: OnceLock<()> = OnceLock::new();
-    static URL_HANDLER_INSTANCE: OnceLock<usize> = OnceLock::new();
-
     pub fn init_url_handler() {
-        if URL_HANDLER_INIT.set(()).is_err() {
-            return;
-        }
-
         let mut builder = ClassBuilder::new(c"ChordUrlEventHandler", NSObject::class())
             .expect("a class with name ChordUrlEventHandler likely already exists");
-
-        unsafe extern "C" fn init(this: *mut NSObject, _sel: Sel) -> *mut NSObject {
-            unsafe { msg_send![super(this, NSObject::class()), init] }
-        }
 
         unsafe extern "C" fn handle_get_url_event(
             _this: *mut NSObject,
@@ -303,10 +267,6 @@ mod macos {
 
         unsafe {
             builder.add_method(
-                sel!(init),
-                init as unsafe extern "C" fn(*mut NSObject, Sel) -> *mut NSObject,
-            );
-            builder.add_method(
                 sel!(handleGetURLEvent:withReplyEvent:),
                 handle_get_url_event
                     as unsafe extern "C" fn(*mut NSObject, Sel, *mut AnyObject, *mut AnyObject),
@@ -316,6 +276,7 @@ mod macos {
         let handler_class = builder.register();
 
         unsafe {
+            // Never released: the event manager does not retain it.
             let handler: *mut NSObject = msg_send![handler_class, alloc];
             let handler: *mut NSObject = msg_send![handler, init];
             let manager_class = AnyClass::get(c"NSAppleEventManager")
@@ -329,8 +290,6 @@ mod macos {
                 forEventClass: INTERNET_EVENT_CLASS,
                 andEventID: GET_URL_EVENT_ID
             ];
-
-            let _ = URL_HANDLER_INSTANCE.set(handler as usize);
         }
     }
 
@@ -394,27 +353,14 @@ mod tests {
     }
 
     #[test]
-    fn parses_direct_scheme_command() {
-        assert_eq!(
-            parse_command("chord:reload-config").unwrap(),
-            ScriptCommand::ReloadConfigs
-        );
-    }
-
-    #[test]
-    fn parses_host_style_command() {
-        assert_eq!(
-            parse_command("chord://settings").unwrap(),
-            ScriptCommand::OpenSettings
-        );
-    }
-
-    #[test]
-    fn parses_ui_command() {
-        assert_eq!(
-            parse_command("chord:ui").unwrap(),
-            ScriptCommand::OpenSettings
-        );
+    fn parses_scheme_commands() {
+        for (url, expected) in [
+            ("chord:reload-config", ScriptCommand::ReloadConfigs),
+            ("chord://settings", ScriptCommand::OpenSettings),
+            ("chord:ui", ScriptCommand::OpenSettings),
+        ] {
+            assert_eq!(parse_command(url).unwrap(), expected, "{url}");
+        }
     }
 
     #[test]
@@ -426,31 +372,18 @@ mod tests {
     }
 
     #[test]
-    fn parses_explicit_cli_chord() {
-        assert_eq!(
-            cli_app_command_from_args(&["/Applications/Chord".into(), "chord".into(), "fq".into()]),
-            Some(CliAppCommand::Chord("fq".into()))
-        );
-    }
-
-    #[test]
-    fn parses_internal_detached_chord() {
-        assert_eq!(
-            cli_app_command_from_args(&[
-                "/Applications/Chord".into(),
-                "__app-chord".into(),
-                "fq".into()
-            ]),
-            Some(CliAppCommand::Chord("fq".into()))
-        );
-    }
-
-    #[test]
-    fn parses_shorthand_cli_chord() {
-        assert_eq!(
-            cli_app_command_from_args(&["/Applications/Chord".into(), "fq".into()]),
-            Some(CliAppCommand::Chord("fq".into()))
-        );
+    fn parses_cli_chords() {
+        for args in [&["chord", "fq"][..], &["__app-chord", "fq"], &["fq"]] {
+            let argv: Vec<String> = std::iter::once(&"/Applications/Chord")
+                .chain(args)
+                .map(|arg| arg.to_string())
+                .collect();
+            assert_eq!(
+                cli_app_command_from_args(&argv),
+                Some(CliAppCommand::Chord("fq".into())),
+                "{args:?}"
+            );
+        }
     }
 
     #[test]
