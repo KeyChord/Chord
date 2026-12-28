@@ -362,7 +362,9 @@ async function fresh() {
  * \`--published\`, everything is what a new user gets today.
  */
 async function journey() {
-  if (values.intel && values.build) throw new Error("--intel can't build here; pass --dmg or --release");
+  if (values.intel && (values.build || !(values.published || values.dmg || values.release))) {
+    throw new Error("--intel can't use a local build; pass --published, --dmg or --release");
+  }
   // The published download is checked in the journey, once Safari has it.
   const local = values.published ? undefined : await resolveCheckedDmg();
   const dmg = local?.dmg;
