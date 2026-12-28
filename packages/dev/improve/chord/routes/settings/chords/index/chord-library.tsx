@@ -12,7 +12,7 @@ import type {
   ThirdPartyPackage,
 } from "@chord/dev.improve.chord.lib.typeshare";
 import { useActivationKeys } from "@chord/dev.improve.chord.lib.state";
-import { chordsFileAppId } from "@chord/dev.improve.chord.lib.state/chords-file";
+import { chordsFileAppId, isBundledChordsFile } from "@chord/dev.improve.chord.lib.state/chords-file";
 import {
   activationKeysLabel,
   DEFAULT_ACTIVATION_KEYS,
@@ -64,7 +64,10 @@ export function listLibraryChords(
       const globalIds = new Set(
         pkg.globalChords.map((ref) => chordId(pkg.name, ref.chordsFilePathslug, ref.chord)),
       );
-      return Object.values(pkg.compiledChordsFiles).flatMap((file) => {
+      const files = Object.values(pkg.compiledChordsFiles).filter(
+        (file) => !isBundledChordsFile(file.pathslug),
+      );
+      return files.flatMap((file) => {
         const fileAppId = chordsFileAppId(file.pathslug);
         return file.chords.map((chord) => {
           const id = chordId(pkg.name, file.pathslug, chord);
@@ -153,7 +156,9 @@ export function listLibraryPackages(
       displayName: pkg.displayName,
       chords,
       placeholders: listPlaceholders([pkg]),
-      fileCount: new Set([...pkg.chordsFiles, ...Object.keys(pkg.compiledChordsFiles)]).size,
+      fileCount: [
+        ...new Set([...pkg.chordsFiles, ...Object.keys(pkg.compiledChordsFiles)]),
+      ].filter((pathslug) => !isBundledChordsFile(pathslug)).length,
       appLabels: [...new Set(chords.map((row) => row.appLabel))],
       appId: appIds.size === 1 ? chords[0]?.appId : undefined,
     };

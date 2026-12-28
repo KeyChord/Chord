@@ -371,6 +371,26 @@ test("a search that finds chords shows just those, without opening the package b
   expect(html).not.toContain("New Window");
 });
 
+test("a package bundled inside another adds no chords or placeholders to it", () => {
+  const chess = pkg("@keychord/chords-com.apple.Chess");
+  const file = chess.compiledChordsFiles["chords/macos.toml"]!;
+  const own = "chords/com/apple/Chess/macos.toml";
+  const bundled = "chords/@keychord/chords-menu/chords/macos.toml";
+  chess.compiledChordsFiles = {
+    [own]: { ...file, pathslug: own, name: "Chess" },
+    [bundled]: {
+      ...file,
+      pathslug: bundled,
+      placeholders: [{ name: "<>", label: "Menu bar prefix", default: "b" }],
+    },
+  };
+  const [row] = listLibraryPackages([chess], new Set(), {});
+  expect(row?.chords.map((chord) => chord.pathslug)).toEqual([own]);
+  expect(row?.appId).toBe("com.apple.Chess");
+  expect(row?.placeholders).toEqual([]);
+  expect(row?.fileCount).toBe(1);
+});
+
 test("app-scoped chords use friendly names while global chords remain available everywhere", () => {
   const source = pkg("finder");
   const pathslug = "chords/com/apple/finder/macos.toml";

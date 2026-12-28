@@ -6,7 +6,11 @@ import type {
 import { useMutation } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
 import { AppIcon } from "@chord/dev.improve.chord.routes.settings._components.app-icon";
-import { ALL_APPS_PATHSLUG, chordsFileAppId } from "@chord/dev.improve.chord.lib.state/chords-file";
+import {
+  ALL_APPS_PATHSLUG,
+  chordsFileAppId,
+  isBundledChordsFile,
+} from "@chord/dev.improve.chord.lib.state/chords-file";
 import { useId, useState } from "react";
 import { errorMessage } from "@chord/dev.improve.chord.lib.state/query-client";
 
@@ -19,10 +23,11 @@ export interface PlaceholderEntry {
   placeholder: ChordsFilePlaceholder;
 }
 
-/** Every placeholder that a loaded chords file declares, in package rank order. */
+/** Every placeholder that a package's own chords files declare, in package rank order. */
 export function listPlaceholders(packages: ChordPackage[]): PlaceholderEntry[] {
   return packages.flatMap((pkg) =>
     Object.values(pkg.compiledChordsFiles)
+      .filter((file) => !isBundledChordsFile(file.pathslug))
       .toSorted((a, b) => a.pathslug.localeCompare(b.pathslug))
       .flatMap((file) => {
         const appId = chordsFileAppId(file.pathslug);
