@@ -272,12 +272,13 @@ journey.step("a chord pack can be added without developer tools", async () => {
   await vnc.click(center(add).x, center(add).y);
   await screen.waitForText("Added", { timeoutMs: 120_000 });
   expect(await asksForDeveloperTools()).toBe(false);
-  // Only the new pack loads; the packages already running keep their workers.
+  // Only the new pack loads: reloading the others would start a worker for each. Theirs may have
+  // exited meanwhile, as idle workers do.
   const after = await packageWorkers();
-  expect(workers.filter((pid) => !after.includes(pid))).toEqual([]);
+  expect(after.filter((pid) => !workers.includes(pid)).length).toBeLessThanOrEqual(1);
 });
 
-/** Process IDs of the package workers, one per loaded package with JavaScript. */
+/** Process IDs of the package workers that are running. */
 async function packageWorkers(): Promise<string[]> {
   const { stdout } = await guest.run("pgrep -f 'Contents/MacOS/chord __package-worker'", { check: false });
   return stdout.split("\n").filter(Boolean);
