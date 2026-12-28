@@ -5,70 +5,12 @@
     "": {
       "name": "@-/chord-monorepo",
       "dependencies": {
-        "@chord/com.npmjs.desm": "workspace:*",
-        "@chord/com.npmjs.map-obj": "workspace:*",
-        "@chord/com.npmjs.pathe": "workspace:*",
-        "@chord/com.npmjs.rename-fn": "workspace:*",
-        "@chord/com.npmjs.smol-toml": "workspace:*",
-        "@chord/com.npmjs.tanstack__devtools-client": "workspace:*",
-        "@chord/com.npmjs.tanstack__devtools-utils": "workspace:*",
-        "@chord/com.npmjs.tanstack__react-devtools": "workspace:*",
-        "@chord/com.npmjs.tanstack__react-query": "workspace:*",
-        "@chord/com.npmjs.tanstack__react-router": "workspace:*",
-        "@chord/com.npmjs.tanstack__react-router-devtools": "workspace:*",
-        "@chord/com.npmjs.tanstack__react-table": "workspace:*",
-        "@chord/com.npmjs.tanstack__router-plugin": "workspace:*",
-        "@chord/com.npmjs.utils-cn": "workspace:*",
-        "@chord/dev.improve.chord": "workspace:*",
-        "@chord/dev.improve.chord.api.taurpc": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.alert-dialog": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.button": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.card": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.code-editor": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.collapsible": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.dialog": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.dropdown-menu": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.group-card": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.input": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.kbd": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.label": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.select": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.switch": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.toast": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.tooltip": "workspace:*",
         "@chord/dev.improve.chord.configs.dev": "workspace:*",
         "@chord/dev.improve.chord.configs.dev.setup": "workspace:*",
         "@chord/dev.improve.chord.configs.dev.tauri": "workspace:*",
         "@chord/dev.improve.chord.configs.e2e.macos": "workspace:*",
         "@chord/dev.improve.chord.configs.release.macos": "workspace:*",
-        "@chord/dev.improve.chord.lib.state": "workspace:*",
         "@chord/dev.improve.chord.lib.typeshare": "workspace:*",
-        "@chord/dev.improve.chord.routes": "workspace:*",
-        "@chord/dev.improve.chord.routes.chords.index": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.activation-trigger-card": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.app-icon": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.command-line-card": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.launch-on-login-card": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.local-folders-card": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.log-stream": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.package-placeholders": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.permissions-card": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.permissions-dialog": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.quit-chord-card": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.reset-chords-card": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.shortcut-keys": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings._components.update-card": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings.chords.index": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings.command-line.index": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings.danger.index": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings.experiments.index": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings.general.index": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings.global-shortcuts.index": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings.log.index": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings.macros.index": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings.onboarding.index": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings.personal.index": "workspace:*",
       },
       "devDependencies": {
         "chord-tauri": "workspace:*",
@@ -89,12 +31,9 @@
         "_lint": "./_lint.ts",
       },
       "dependencies": {
-        "@chord/com.npmjs.rename-fn": "workspace:*",
         "@chord/com.npmjs.tanstack__react-query": "workspace:*",
         "@chord/com.npmjs.tanstack__react-router": "workspace:*",
-        "@chord/com.npmjs.utils-cn": "workspace:*",
         "@chord/dev.improve.chord.api.taurpc": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.toast": "workspace:*",
         "@chord/dev.improve.chord.lib.state": "workspace:*",
         "@chord/dev.improve.chord.routes": "workspace:*",
         "@chord/dev.improve.chord.routes.chords.index": "workspace:*",
@@ -108,36 +47,22 @@
         "@chord/dev.improve.chord.routes.settings.log.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.macros.index": "workspace:*",
         "@chord/dev.improve.chord.routes.settings.onboarding.index": "workspace:*",
-        "@chord/dev.improve.chord.routes.settings.personal.index": "workspace:*",
         "@fontsource-variable/geist": "^5.3.0",
         "@fontsource-variable/geist-mono": "^5.3.0",
         "@fontsource-variable/inter": "^5.3.0",
-        "@headless-tree/core": "^1.8.0",
-        "@headless-tree/react": "^1.8.0",
-        "@heroui/react": "^3.2.7",
         "@heroui/styles": "^3.2.7",
-        "@mittwald/react-use-promise": "^4.3.0",
         "@tanstack/react-router": "npm:@chord/com.npmjs.tanstack__react-router@latest",
         "@tauri-apps/api": "^2.12.4",
-        "@tauri-apps/plugin-autostart": "^2.7.0",
-        "@tauri-apps/plugin-global-shortcut": "^2.4.1",
         "@tauri-apps/plugin-log": "^2.10.1",
         "@tauri-apps/plugin-opener": "^2.7.2",
         "@types/bun": "^1.4.3",
-        "lucide-react": "^1.57.0",
-        "pretty-key": "^0.2.0",
         "react": "^19.3.1",
-        "react-device-detect": "^2.2.3",
         "react-dom": "^19.3.1",
-        "readdirp": "^5.1.1",
         "tailwindcss": "^4.3.3",
-        "tauri-plugin-user-input-api": "0.1.1",
-        "taurpc": "^2.0.0",
       },
       "devDependencies": {
         "@chord/com.npmjs.tanstack__router-plugin": "workspace:*",
         "@chord/dev.improve.chord.configs.dev.tauri": "workspace:*",
-        "@chord/dev.improve.chord.configs.release.macos": "workspace:*",
         "@rolldown/plugin-babel": "^0.2.4",
         "@storybook/react-vite": "^11.0.6",
         "@tailwindcss/vite": "^4.3.3",
@@ -149,7 +74,6 @@
         "storybook": "^11.0.6",
         "typescript": "^7.0.2",
         "vite": "^8.3.4",
-        "vite-plus": "^1.2.0",
       },
     },
     "packages/com/npmjs/citty-universal": {
@@ -158,52 +82,10 @@
         "citty-universal": "0.2.2",
       },
     },
-    "packages/com/npmjs/desm": {
-      "name": "@chord/com.npmjs.desm",
-      "dependencies": {
-        "desm": "^1.3.1",
-      },
-    },
-    "packages/com/npmjs/map-obj": {
-      "name": "@chord/com.npmjs.map-obj",
-      "dependencies": {
-        "map-obj": "^7.0.0",
-      },
-    },
-    "packages/com/npmjs/pathe": {
-      "name": "@chord/com.npmjs.pathe",
-      "dependencies": {
-        "pathe": "^2.0.3",
-      },
-    },
     "packages/com/npmjs/react-resizable-panels": {
       "name": "@chord/com.npmjs.react-resizable-panels",
       "dependencies": {
         "react-resizable-panels": "^4.27.5",
-      },
-    },
-    "packages/com/npmjs/rename-fn": {
-      "name": "@chord/com.npmjs.rename-fn",
-      "dependencies": {
-        "rename-fn": "^2.1.0",
-      },
-    },
-    "packages/com/npmjs/smol-toml": {
-      "name": "@chord/com.npmjs.smol-toml",
-      "dependencies": {
-        "smol-toml": "^1.9.1",
-      },
-    },
-    "packages/com/npmjs/tanstack__devtools-client": {
-      "name": "@chord/com.npmjs.tanstack__devtools-client",
-      "dependencies": {
-        "@tanstack/devtools-client-original": "npm:@tanstack/devtools-client@^0.0.8",
-      },
-    },
-    "packages/com/npmjs/tanstack__devtools-utils": {
-      "name": "@chord/com.npmjs.tanstack__devtools-utils",
-      "dependencies": {
-        "@tanstack/devtools-utils-original": "npm:@tanstack/devtools-utils@^0.7.1",
       },
     },
     "packages/com/npmjs/tanstack__react-devtools": {
@@ -230,12 +112,6 @@
         "@tanstack/react-router-devtools-original": "npm:@tanstack/react-router-devtools@^1.167.2",
       },
     },
-    "packages/com/npmjs/tanstack__react-table": {
-      "name": "@chord/com.npmjs.tanstack__react-table",
-      "dependencies": {
-        "@tanstack/react-table": "^9.3.1",
-      },
-    },
     "packages/com/npmjs/tanstack__router-plugin": {
       "name": "@chord/com.npmjs.tanstack__router-plugin",
       "dependencies": {
@@ -247,9 +123,6 @@
       "dependencies": {
         "utils-cn": "^1.0.2",
       },
-    },
-    "packages/dev/improve/chord": {
-      "name": "@chord/dev.improve.chord",
     },
     "packages/dev/improve/chord/api/taurpc": {
       "name": "@chord/dev.improve.chord.api.taurpc",
@@ -266,7 +139,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/components/ui/button": {
@@ -278,7 +150,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/components/ui/card": {
@@ -290,7 +161,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/components/ui/code-editor": {
@@ -309,7 +179,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/components/ui/collapsible": {
@@ -320,7 +189,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/components/ui/dialog": {
@@ -331,7 +199,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/components/ui/dropdown-menu": {
@@ -342,7 +209,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/components/ui/group-card": {
@@ -364,7 +230,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/components/ui/kbd": {
@@ -376,7 +241,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/components/ui/label": {
@@ -387,7 +251,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/components/ui/resizable": {
@@ -399,7 +262,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/components/ui/select": {
@@ -410,19 +272,17 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/components/ui/switch": {
       "name": "@chord/dev.improve.chord.components.ui.switch",
       "dependencies": {
-        "@chord/com.npmjs.utils-cn": "workspace:*",
+        "@chord/dev.improve.chord.components.ui.label": "workspace:*",
         "@heroui/react": "^3.2.7",
         "react": "^19.3.1",
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/components/ui/toast": {
@@ -433,7 +293,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/components/ui/tooltip": {
@@ -445,7 +304,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/configs/agent-evals": {
@@ -553,7 +411,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/chords/index": {
@@ -590,14 +447,12 @@
         "@chord/dev.improve.chord.routes.settings._components.log-stream": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.permissions-dialog": "workspace:*",
         "@chord/dev.improve.chord.routes.settings._components.update-card": "workspace:*",
-        "@tauri-apps/api": "^2.12.4",
         "@tauri-apps/plugin-opener": "^2.7.2",
         "lucide-react": "^1.57.0",
         "react": "^19.3.1",
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/_components/activation-trigger-card": {
@@ -631,7 +486,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/_components/command-line-card": {
@@ -646,7 +500,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/_components/inspector": {
@@ -678,7 +531,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/_components/local-folders-card": {
@@ -694,7 +546,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/_components/log-stream": {
@@ -706,7 +557,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/_components/package-placeholders": {
@@ -721,7 +571,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/_components/permissions-card": {
@@ -737,7 +586,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/_components/permissions-dialog": {
@@ -753,7 +601,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/_components/personal-chords": {
@@ -791,7 +638,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/_components/reset-chords-card": {
@@ -808,7 +654,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/_components/segmented-control": {
@@ -818,7 +663,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/_components/shortcut-keys": {
@@ -830,14 +674,12 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/_components/update-card": {
       "name": "@chord/dev.improve.chord.routes.settings._components.update-card",
       "dependencies": {
         "@chord/com.npmjs.tanstack__react-query": "workspace:*",
-        "@chord/com.npmjs.utils-cn": "workspace:*",
         "@chord/dev.improve.chord.api.taurpc": "workspace:*",
         "@chord/dev.improve.chord.components.ui.button": "workspace:*",
         "@chord/dev.improve.chord.lib.state": "workspace:*",
@@ -855,7 +697,6 @@
       "name": "@chord/dev.improve.chord.routes.settings.chords.index",
       "dependencies": {
         "@chord/com.npmjs.tanstack__react-query": "workspace:*",
-        "@chord/com.npmjs.tanstack__react-table": "workspace:*",
         "@chord/dev.improve.chord.api.taurpc": "workspace:*",
         "@chord/dev.improve.chord.components.ui.alert-dialog": "workspace:*",
         "@chord/dev.improve.chord.components.ui.button": "workspace:*",
@@ -887,7 +728,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/danger/index": {
@@ -898,7 +738,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/experiments/index": {
@@ -907,7 +746,6 @@
         "@chord/com.npmjs.tanstack__react-query": "workspace:*",
         "@chord/dev.improve.chord.api.taurpc": "workspace:*",
         "@chord/dev.improve.chord.components.ui.card": "workspace:*",
-        "@chord/dev.improve.chord.components.ui.label": "workspace:*",
         "@chord/dev.improve.chord.components.ui.switch": "workspace:*",
         "@chord/dev.improve.chord.lib.state": "workspace:*",
         "react": "^19.3.1",
@@ -935,7 +773,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/global-shortcuts/index": {
@@ -952,7 +789,6 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/log/index": {
@@ -969,14 +805,12 @@
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "@types/react-dom": "^19.3.0",
       },
     },
     "packages/dev/improve/chord/routes/settings/macros/index": {
       "name": "@chord/dev.improve.chord.routes.settings.macros.index",
       "dependencies": {
         "@chord/com.npmjs.tanstack__react-query": "workspace:*",
-        "@chord/com.npmjs.tanstack__react-table": "workspace:*",
         "@chord/dev.improve.chord.api.taurpc": "workspace:*",
         "@chord/dev.improve.chord.components.ui.group-card": "workspace:*",
         "@chord/dev.improve.chord.components.ui.kbd": "workspace:*",
@@ -1016,25 +850,9 @@
         "react-dom": "^19.3.1",
       },
     },
-    "packages/dev/improve/chord/routes/settings/personal/index": {
-      "name": "@chord/dev.improve.chord.routes.settings.personal.index",
-      "dependencies": {
-        "@chord/com.npmjs.tanstack__react-router": "workspace:*",
-        "react": "^19.3.1",
-      },
-      "devDependencies": {
-        "@types/react": "^19.3.0",
-      },
-    },
   },
   "overrides": {
-    "@tanstack/devtools-client": "workspace:packages/com/npmjs/tanstack__devtools-client",
-    "@tanstack/devtools-utils": "workspace:packages/com/npmjs/tanstack__devtools-utils",
-    "@tanstack/react-devtools": "workspace:packages/com/npmjs/tanstack__react-devtools",
-    "@tanstack/react-query": "workspace:packages/com/npmjs/tanstack__react-query",
     "@tanstack/react-router": "workspace:packages/com/npmjs/tanstack__react-router",
-    "@tanstack/react-router-devtools": "workspace:packages/com/npmjs/tanstack__react-router-devtools",
-    "@tanstack/router-plugin": "workspace:packages/com/npmjs/tanstack__router-plugin",
   },
   "packages": {
     "@adobe/react-spectrum": ["@adobe/react-spectrum@3.47.7", "", { "dependencies": { "@internationalized/date": "^3.12.4", "@react-types/shared": "^3.37.0", "@spectrum-icons/ui": "^3.7.2", "@spectrum-icons/workflow": "^4.3.2", "@swc/helpers": "^0.5.0", "client-only": "^0.0.1", "clsx": "^2.0.0", "react-aria": "3.53.1", "react-aria-components": "1.22.1", "react-stately": "3.51.0", "react-transition-group": "^4.4.5", "use-sync-external-store": "^1.6.0" }, "peerDependencies": { "react": "^16.8.0 || ^17.0.0-rc.1 || ^18.0.0 || ^19.0.0-rc.1", "react-dom": "^16.8.0 || ^17.0.0-rc.1 || ^18.0.0 || ^19.0.0-rc.1" } }, "sha512-INOX8DJ4npYlgdfBEROB9CcQsbKW0Ux4k54U4jw60ecSEmOAvepRYC80vFdXN+cd2UH3z5obam2efIj1nwGNEg=="],
@@ -1081,21 +899,7 @@
 
     "@chord/com.npmjs.citty-universal": ["@chord/com.npmjs.citty-universal@workspace:packages/com/npmjs/citty-universal"],
 
-    "@chord/com.npmjs.desm": ["@chord/com.npmjs.desm@workspace:packages/com/npmjs/desm"],
-
-    "@chord/com.npmjs.map-obj": ["@chord/com.npmjs.map-obj@workspace:packages/com/npmjs/map-obj"],
-
-    "@chord/com.npmjs.pathe": ["@chord/com.npmjs.pathe@workspace:packages/com/npmjs/pathe"],
-
     "@chord/com.npmjs.react-resizable-panels": ["@chord/com.npmjs.react-resizable-panels@workspace:packages/com/npmjs/react-resizable-panels"],
-
-    "@chord/com.npmjs.rename-fn": ["@chord/com.npmjs.rename-fn@workspace:packages/com/npmjs/rename-fn"],
-
-    "@chord/com.npmjs.smol-toml": ["@chord/com.npmjs.smol-toml@workspace:packages/com/npmjs/smol-toml"],
-
-    "@chord/com.npmjs.tanstack__devtools-client": ["@chord/com.npmjs.tanstack__devtools-client@workspace:packages/com/npmjs/tanstack__devtools-client"],
-
-    "@chord/com.npmjs.tanstack__devtools-utils": ["@chord/com.npmjs.tanstack__devtools-utils@workspace:packages/com/npmjs/tanstack__devtools-utils"],
 
     "@chord/com.npmjs.tanstack__react-devtools": ["@chord/com.npmjs.tanstack__react-devtools@workspace:packages/com/npmjs/tanstack__react-devtools"],
 
@@ -1105,13 +909,9 @@
 
     "@chord/com.npmjs.tanstack__react-router-devtools": ["@chord/com.npmjs.tanstack__react-router-devtools@workspace:packages/com/npmjs/tanstack__react-router-devtools"],
 
-    "@chord/com.npmjs.tanstack__react-table": ["@chord/com.npmjs.tanstack__react-table@workspace:packages/com/npmjs/tanstack__react-table"],
-
     "@chord/com.npmjs.tanstack__router-plugin": ["@chord/com.npmjs.tanstack__router-plugin@workspace:packages/com/npmjs/tanstack__router-plugin"],
 
     "@chord/com.npmjs.utils-cn": ["@chord/com.npmjs.utils-cn@workspace:packages/com/npmjs/utils-cn"],
-
-    "@chord/dev.improve.chord": ["@chord/dev.improve.chord@workspace:packages/dev/improve/chord"],
 
     "@chord/dev.improve.chord.api.taurpc": ["@chord/dev.improve.chord.api.taurpc@workspace:packages/dev/improve/chord/api/taurpc"],
 
@@ -1219,8 +1019,6 @@
 
     "@chord/dev.improve.chord.routes.settings.onboarding.index": ["@chord/dev.improve.chord.routes.settings.onboarding.index@workspace:packages/dev/improve/chord/routes/settings/onboarding/index"],
 
-    "@chord/dev.improve.chord.routes.settings.personal.index": ["@chord/dev.improve.chord.routes.settings.personal.index@workspace:packages/dev/improve/chord/routes/settings/personal/index"],
-
     "@codemirror/commands": ["@codemirror/commands@6.11.1", "", { "dependencies": { "@codemirror/language": "^6.0.0", "@codemirror/state": "^6.7.0", "@codemirror/view": "^6.27.0", "@lezer/common": "^1.1.0" } }, "sha512-O/4hG3SC1YwcmQ0d2UVNDs+AsaNWd1iHVxbTeEBuqH+6bExAiPK3iS/BvpY6rZGURALv4ZD3sIgcCmRvw3ehBg=="],
 
     "@codemirror/language": ["@codemirror/language@6.13.1", "", { "dependencies": { "@codemirror/state": "^6.0.0", "@codemirror/streamparser": "^6.0.0", "@codemirror/view": "^6.23.0", "@lezer/common": "^1.5.0", "@lezer/highlight": "^1.0.0", "@lezer/lr": "^1.0.0", "style-mod": "^4.0.0" } }, "sha512-zfvU2r3TyylQLMj/te+5CnQ0rSqZi8B1oTCBbQkagcLW4Xc6imab6qN+pEJhsuNOLaJqiRyBXp9UhWA1DhVvDw=="],
@@ -1301,10 +1099,6 @@
 
     "@fontsource-variable/inter": ["@fontsource-variable/inter@5.3.0", "", {}, "sha512-OupL48va4JNofb97w6NYeF9S7W/kHNKM0Er8Dem5nqi4jeOLrVJDoE8tZEpnMJmtkvNbB1EIPPwHcdkF6b1oUA=="],
 
-    "@headless-tree/core": ["@headless-tree/core@1.8.0", "", {}, "sha512-mTTTzA94KzIYbJ2605IIcAZiJ075qe4FiPHop72KKC/XXe7gv7CBGY/WIB7k8CmlDnJEZulp8nm6pmGXLenu5A=="],
-
-    "@headless-tree/react": ["@headless-tree/react@1.8.0", "", { "peerDependencies": { "@headless-tree/core": "*", "react": "*", "react-dom": "*" } }, "sha512-T0IOukZUzRVwCCNzeDr5YxS+5eTjGLCBCItq00qUWDrSzOqawYZwyIZVSNhCdRfea47R1qDHkvca+8hxZ8mvYQ=="],
-
     "@heroui/react": ["@heroui/react@3.2.7", "", { "dependencies": { "@heroui/styles": "3.2.7", "@radix-ui/react-avatar": "1.3.1", "@react-stately/utils": "3.12.1", "@react-types/color": "3.2.0", "@react-types/shared": "3.37.0", "input-otp": "1.5.0", "tailwind-variants": "3.3.1" }, "peerDependencies": { "@internationalized/date": "^3.12.4", "@react-aria/ssr": "^3.10.1", "@react-aria/utils": "^3.34.1", "react": ">=19.0.0", "react-aria": "^3.53.1", "react-aria-components": "^1.22.1", "react-dom": ">=19.0.0", "tailwindcss": ">=4.0.0" } }, "sha512-cFYqzjgkuni+UD8mKOzbUloi99DCFEt1bE7YLE/3/RpahdRsjzp10zjbNgDn7CJC0oES2AX81Siu/EeLk7bsVg=="],
 
     "@heroui/styles": ["@heroui/styles@3.2.7", "", { "dependencies": { "tailwind-variants": "3.3.1", "tw-animate-css": "1.4.0" }, "peerDependencies": { "tailwindcss": ">=4.0.0" } }, "sha512-WerQwDRChQsauO1vr3gXIOnbM9R4gvuCXg1mVt4NDirfejprZHSG7iQQJ8eCfKl3p5rRNC3BwX6W3xcEf/5ibw=="],
@@ -1332,8 +1126,6 @@
     "@lezer/lr": ["@lezer/lr@1.4.11", "", { "dependencies": { "@lezer/common": "^1.0.0" } }, "sha512-UwgZcl1R66H2hDzBrA7kWyYmX6s8p5TQ+e/t7CuvgCtBEPxbEPaHYHu+pJBvTvDotEJpuQkJjbXuHiw5Cixxgw=="],
 
     "@marijn/find-cluster-break": ["@marijn/find-cluster-break@1.0.4", "", {}, "sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ=="],
-
-    "@mittwald/react-use-promise": ["@mittwald/react-use-promise@4.3.0", "", { "dependencies": { "@types/luxon": "3.7.1", "browser-or-node": "^3.0.0", "context": "^3.1.0", "luxon": "~3.7.2", "minimatch": "^10.2.6", "object-code": "^1.3.4" }, "peerDependencies": { "axios": "^1.6.7", "react": ">=18.3" }, "optionalPeers": ["axios"] }, "sha512-AHPcLlDp3CiZR3n0+Tjgd2iqIH4jF11UlvCdk8CVpIxbYCd2bfsk0finq7rwszz/fNyj+HdcChMtMemaF5mFFQ=="],
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.3", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || ^2.0.0-alpha.4", "@emnapi/runtime": "^1.7.1 || ^2.0.0-alpha.4" } }, "sha512-UMduMbqO5s5zF2NkNacMT/yK5Y5QiKvWr2+50bzIIxFDwVJ2h49b+oyjaCGPhJxd2/gC2x39EHv/gHVuu36x2Q=="],
 
@@ -1631,17 +1423,13 @@
 
     "@tanstack/devtools": ["@tanstack/devtools@0.15.0", "", { "dependencies": { "@neodrag/core": "3.0.0-next.11", "@neodrag/solid": "3.0.0-next.11", "@solid-primitives/event-listener": "^2.4.3", "@solid-primitives/keyboard": "^1.3.3", "@solid-primitives/resize-observer": "^2.1.3", "@tanstack/devtools-client": "0.0.8", "@tanstack/devtools-event-bus": "0.4.3", "@tanstack/devtools-ui": "0.7.1", "clsx": "^2.1.1", "goober": "^2.1.16", "solid-js": "^1.9.9" }, "bin": { "intent": "./bin/intent.js" } }, "sha512-KyS7Qi82Eq9yG8C+uae3ikAPb+D5rfzVhvOOjXVAHZ/64s6TWJlDWpREw1FrHIYZaI7paErpsExSSKlF5BKA/A=="],
 
-    "@tanstack/devtools-client": ["@chord/com.npmjs.tanstack__devtools-client@workspace:packages/com/npmjs/tanstack__devtools-client"],
-
-    "@tanstack/devtools-client-original": ["@tanstack/devtools-client@0.0.8", "", { "dependencies": { "@tanstack/devtools-event-client": "^0.5.0" } }, "sha512-cG3iZkGWCwN330bLBKa8+9r4Of2AXNoz2zUqcsy/4XsD3105ghVBx78cGyvJj9fSclNomPxoqAnDGXXhg1WLvA=="],
+    "@tanstack/devtools-client": ["@tanstack/devtools-client@0.0.8", "", { "dependencies": { "@tanstack/devtools-event-client": "^0.5.0" } }, "sha512-cG3iZkGWCwN330bLBKa8+9r4Of2AXNoz2zUqcsy/4XsD3105ghVBx78cGyvJj9fSclNomPxoqAnDGXXhg1WLvA=="],
 
     "@tanstack/devtools-event-bus": ["@tanstack/devtools-event-bus@0.4.3", "", { "dependencies": { "ws": "^8.18.3" } }, "sha512-NeegBt5/n2E5q4DbrXHqECBq42+kDi6JBOp8/+RNqkIE+P4hJpbM36kGyjnGQFMWOoku31qhMyX9/48VuTTdmg=="],
 
     "@tanstack/devtools-event-client": ["@tanstack/devtools-event-client@0.5.0", "", { "bin": { "intent": "./bin/intent.js" } }, "sha512-H+OH3zC6Vhu/K0NaVfQKknEKawc/+2PT+D3SB3Ox0V8SiMlTo0abbmH2rH0721R2aNYbjdMXA1oENOd8E2UVoA=="],
 
     "@tanstack/devtools-ui": ["@tanstack/devtools-ui@0.7.1", "", { "dependencies": { "clsx": "^2.1.1", "dayjs": "^1.11.19", "goober": "^2.1.16", "solid-js": "^1.9.9" } }, "sha512-3xQ/ezZ2qVNszhjpCN2N3jn7uHc2J1PMgcyjHzH4XZBt9xAQyMMcPNoR2cd7rzReyxWoJpZUWiDBmOJiCtLj9A=="],
-
-    "@tanstack/devtools-utils-original": ["@tanstack/devtools-utils@0.7.1", "", { "peerDependencies": { "@angular/core": ">=19.0.0", "@types/react": ">=17.0.0", "preact": ">=10.0.0", "react": ">=17.0.0", "solid-js": ">=1.9.7", "svelte": ">=5.0.0", "vue": ">=3.2.0" }, "optionalPeers": ["@angular/core", "@types/react", "preact", "react", "solid-js", "svelte", "vue"], "bin": { "intent": "./bin/intent.js" } }, "sha512-puLUXJJRPXXU9AOclG5CqLt8hgs7ZdaE7JvJtxnQszEYN2Hja1zsyvGcdalkhdGhgekWTG1ev3oQ3jL/aeQAtw=="],
 
     "@tanstack/history": ["@tanstack/history@1.162.5", "", {}, "sha512-w1+YvwmTkwt5n8yUqEH3IWZ9DsmorCZW/EQ3KYHnqEgIkOZpH54NvW6/Epq3Dzb8H0ifIeYX8PExvrNLIH5FIA=="],
 
@@ -1659,8 +1447,6 @@
 
     "@tanstack/react-store": ["@tanstack/react-store@0.11.2", "", { "dependencies": { "@tanstack/store": "0.11.2", "use-sync-external-store": "^1.6.0" }, "peerDependencies": { "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0", "react-dom": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0" } }, "sha512-oj5O5DmiMWE+ih+SioX2ayC1kbK7d3fpLx0B75fPJr9nY3zU+hoW010yr64qXsY/9fyiLVE2bn5mGNV3owm8RQ=="],
 
-    "@tanstack/react-table": ["@tanstack/react-table@9.3.1", "", { "dependencies": { "@tanstack/react-store": "^0.11.2", "@tanstack/table-core": "9.3.1" }, "peerDependencies": { "react": ">=18" } }, "sha512-E6Ya5TnY6EaGyZYIUqig/29Lr/gJSAubQkLJFqiWkUl5nRCr0Xr9hvJot+NiRTtG+TzGxHTiqUW3bnLtQxlHug=="],
-
     "@tanstack/router-core": ["@tanstack/router-core@1.171.37", "", { "dependencies": { "@tanstack/history": "1.162.5", "cookie-es": "^3.0.0", "seroval": "^1.6.7", "seroval-plugins": "^1.6.7" } }, "sha512-11Le36++mHNeeFIABz4C3PdTWyJ1ilOmGmANOQOypknZwC1xN674al5BUqWuimKasWane1/XSNcEx8NYNHh0+A=="],
 
     "@tanstack/router-devtools-core": ["@tanstack/router-devtools-core@1.168.2", "", { "dependencies": { "clsx": "^2.1.1", "goober": "^2.1.16" }, "peerDependencies": { "@tanstack/router-core": "^1.171.30", "csstype": "^3.0.10" }, "optionalPeers": ["csstype"] }, "sha512-pCCdQ5M/NUeWdiAbPmjyfcNdls6G4vaVlIQbPf1IqZk1FLYFr00aQvi578yUuWFBNM2KNS2QcwM1uPucbtGf5Q=="],
@@ -1672,8 +1458,6 @@
     "@tanstack/router-utils": ["@tanstack/router-utils@1.162.4", "", { "dependencies": { "@babel/generator": "^7.29.8", "@babel/parser": "^7.29.8", "@babel/types": "^7.29.8", "ansis": "^4.3.1", "babel-dead-code-elimination": "^1.0.12", "diff": "^9.0.0", "pathe": "^2.0.3", "tinyglobby": "^0.2.17" } }, "sha512-3TSH3rwAQTqQOtTBF8IXMFXmGNJWnjwIm+l87uguyC/of0pSRKcU9GJrozaf0fY9it8dLQvUZJA2MOlfqbW1sA=="],
 
     "@tanstack/store": ["@tanstack/store@0.11.2", "", {}, "sha512-sJ4mjol8uQsHV0gOJzzjwXfh2Fwm+Sz0+8deqiTm4jGbMdjzNSW+xZCFm0kUa870uhd8yi+DpKnZb5Kc4apa0Q=="],
-
-    "@tanstack/table-core": ["@tanstack/table-core@9.3.1", "", { "dependencies": { "@tanstack/store": "^0.11.2" } }, "sha512-zQvlxSNi2qGM3L4jh85Z6hqMfdIR5qOfD9KHOU32nuKFJGN0RlJ7UvV1lsPb1fPVhpFYI0VP3jJGxLdLDpTKjQ=="],
 
     "@tanstack/virtual-file-routes": ["@tanstack/virtual-file-routes@1.162.0", "", {}, "sha512-uhOeFyxLcU41HzvrxsGpiWdcMbScY1EDgbZ5K7DVRMYInbLYWAC0EA/kx9wXAoSM8q82bUG2hRl8+EAjE6XAbA=="],
 
@@ -1702,10 +1486,6 @@
     "@tauri-apps/cli-win32-ia32-msvc": ["@tauri-apps/cli-win32-ia32-msvc@2.12.3", "", { "os": "win32", "cpu": "ia32" }, "sha512-kE+KUg6Dbbkgvcw0m99wJVIToFQzJqpMBAXah74WqxaLzssNwSTUccrHp6+QVzMhjQP330tvekFmnQF+0NbE6Q=="],
 
     "@tauri-apps/cli-win32-x64-msvc": ["@tauri-apps/cli-win32-x64-msvc@2.12.3", "", { "os": "win32", "cpu": "x64" }, "sha512-L7wndWAgX2mLW7alswpL3d1R0P9FN2WYBgHaQkAYEBxHHGkY4vFX9CjcRQ1LAxDAMIJxrY7/aDziFJeChS84NQ=="],
-
-    "@tauri-apps/plugin-autostart": ["@tauri-apps/plugin-autostart@2.7.0", "", { "dependencies": { "@tauri-apps/api": "^2.12.0" } }, "sha512-4uRq+rqKSAh6MWAxgk6FnUPigc8VMG8eDVYTLk3A7OfKs9sLVwfeM8kbUvzjpabRQvyl4zd9tfzXBTrrtuprsA=="],
-
-    "@tauri-apps/plugin-global-shortcut": ["@tauri-apps/plugin-global-shortcut@2.4.1", "", { "dependencies": { "@tauri-apps/api": "^2.12.0" } }, "sha512-NVCoQ0ShDFncsj9f8iAzhRBTnsJj5sf60vOjcV6emeQHzmEFd6+RXH+fUHHuJAbEYP4mdT2vGlvVOG7tMr/e8g=="],
 
     "@tauri-apps/plugin-log": ["@tauri-apps/plugin-log@2.10.1", "", { "dependencies": { "@tauri-apps/api": "^2.12.0" } }, "sha512-QYgxDunUZP+Cd3ev+8ItOc3Q6uUFkEhRHdTolxUtlC/8SGsc5IyVjGgFclprkAx736HUCUYfh2vqUr3qwNfTTw=="],
 
@@ -1742,8 +1522,6 @@
     "@types/deep-eql": ["@types/deep-eql@4.0.2", "", {}, "sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw=="],
 
     "@types/estree": ["@types/estree@1.0.9", "", {}, "sha512-GhdPgy1el4/ImP05X05Uw4cw2/M93BCUmnEvWZNStlCzEKME4Fkk+YpoA5OiHNQmoS7Cafb8Xa3Pya8m1Qrzeg=="],
-
-    "@types/luxon": ["@types/luxon@3.7.1", "", {}, "sha512-H3iskjFIAn5SlJU7OuxUmTEpebK6TKB8rxZShDslBMZJ5u9S//KM1sbdAisiSrqwLQncVjnpi2OK2J51h+4lsg=="],
 
     "@types/node": ["@types/node@26.6.5", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-uMzsv9stDdofIZBx4UGh4Z9ZgXnGC9seRDscilBcTHAeOFk67MZg/k9bWVfO+bk4qZmG+l52hRnLwUiH2LnJTg=="],
 
@@ -1853,13 +1631,7 @@
 
     "babel-plugin-react-compiler": ["babel-plugin-react-compiler@1.0.0", "", { "dependencies": { "@babel/types": "^7.26.0" } }, "sha512-Ixm8tFfoKKIPYdCCKYTsqv+Fd4IJ0DQqMyEimo+pxUOMUR9cVPlwTrFt9Avu+3cb6Zp3mAzl+t1MrG2fxxKsxw=="],
 
-    "balanced-match": ["balanced-match@4.0.4", "", {}, "sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA=="],
-
     "baseline-browser-mapping": ["baseline-browser-mapping@2.11.28", "", { "bin": { "baseline-browser-mapping": "dist/cli.cjs" } }, "sha512-br0LOmjJqr6Rt4AEkadbcNf67Zpo7EPwKsWbjnRrJIa1QYFHQBqM4C7F2WTbV8ahTEcg1Eo+Y0aWjjORInYFyA=="],
-
-    "brace-expansion": ["brace-expansion@5.0.12", "", { "dependencies": { "balanced-match": "^4.0.2" } }, "sha512-YovQ3rzhaLMIrDjNDMkNS01tea93qhEhG5xy8f6+R0l+dw3Ki+5sCoIoI942iuLZTHWogWktgwVDhU09iNEimQ=="],
-
-    "browser-or-node": ["browser-or-node@3.0.0", "", {}, "sha512-iczIdVJzGEYhP5DqQxYM9Hh7Ztpqqi+CXZpSmX8ALFs9ecXkQIeqRyM6TfxEfMVpwhl3dSuDvxdzzo9sUOIVBQ=="],
 
     "browserslist": ["browserslist@4.29.3", "", { "dependencies": { "baseline-browser-mapping": "^2.11.26", "caniuse-lite": "^1.0.30001813", "electron-to-chromium": "^1.5.439", "node-releases": "^2.0.57", "update-browserslist-db": "^1.3.3" }, "bin": { "browserslist": "cli.js" } }, "sha512-1R4kiYKXGViqEN0CnoDrXc1StD9niAwu+j2dukWzrD4bJgsD4lDmEp0CRbc6E/vYJIfTHwPmwyaKtVSudICdPA=="],
 
@@ -1879,8 +1651,6 @@
 
     "clsx": ["clsx@2.1.1", "", {}, "sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA=="],
 
-    "context": ["context@3.1.0", "", { "dependencies": { "vest-utils": "^1.5.0" } }, "sha512-foRhGPhITOiZWqoDx9oUv0UXidbgib9wWDykR7n5pZNa7hvW8rbM/KX+yoc91PbhuiRBWdBvO2f83DUy7N27Ww=="],
-
     "convert-source-map": ["convert-source-map@2.0.0", "", {}, "sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg=="],
 
     "cookie-es": ["cookie-es@3.1.1", "", {}, "sha512-UaXxwISYJPTr9hwQxMFYZ7kNhSXboMXP+Z3TRX6f1/NyaGPfuNUZOWP1pUEb75B2HjfklIYLVRfWiFZJyC6Npg=="],
@@ -1894,8 +1664,6 @@
     "debug": ["debug@4.4.3", "", { "dependencies": { "ms": "^2.1.3" } }, "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA=="],
 
     "dequal": ["dequal@2.0.3", "", {}, "sha512-0je+qPKHEMohvfRTCEo3CrPG6cAzAYgmzKyxRiYSSDkS6eGJdyVJm7WaYA5ECaAD9wLB2T4EEeymA5aFVcYXCA=="],
-
-    "desm": ["desm@1.3.1", "", {}, "sha512-vgTAOosB1aHrmzjGnzFCbjvXbk8QAOC/36JxJhcBkeAuUy8QwRFxAWBHemiDpUB3cbrBruFUdzpUS21aocvaWg=="],
 
     "detect-libc": ["detect-libc@2.1.2", "", {}, "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ=="],
 
@@ -1977,15 +1745,9 @@
 
     "lucide-react": ["lucide-react@1.57.0", "", { "peerDependencies": { "@types/react": "*", "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-bXFZEucYhAzLD62Jse76AbTR6LiSLTn3Tqir2f1n8rZrWAdLodYy7jnRZSPIT89dRLk/IseMOUWG82wJtTyTTw=="],
 
-    "luxon": ["luxon@3.7.2", "", {}, "sha512-vtEhXh/gNjI9Yg1u4jX/0YVPMvxzHuGgCm6tC5kZyb08yjGWGnqAjGJvcXbqQR2P3MyMEFnRbpcdFS6PBcLqew=="],
-
     "lz-string": ["lz-string@1.5.0", "", { "bin": { "lz-string": "bin/bin.js" } }, "sha512-h5bgJWpxJNswbU7qCrV0tIKQCaS3blPDrqKWx+QxzuzL1zGUzij9XCWLrSLsJPu5t+eWA/ycetzYAO5IOMcWAQ=="],
 
     "magic-string": ["magic-string@1.5.2", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.6.0" } }, "sha512-2qRBu+k3e4ZLm5+37y3SCuyZTKnb0wu+yl31AHzCOS18Ys4KU4KRhcVb07LEGwiU7biGuHR1Bc6bWlovOUByaA=="],
-
-    "map-obj": ["map-obj@7.0.0", "", {}, "sha512-u8zj/RXtq+8FEtGLJlYcFIpSKNk/B3lgv5RtYtLKJ6jcxGRYHoEq2NDRAEOz9EdlRmLod+v4OUfxBvOGlG0XSQ=="],
-
-    "minimatch": ["minimatch@10.2.6", "", { "dependencies": { "brace-expansion": "^5.0.8" } }, "sha512-vpLQEs+VLCr1nU0BXS07maYoFwlDAH0gngQuuttxIwutDFEMHq2blX+8vpgxDdK3J1PwjCJiep77OitTZ4Ll1A=="],
 
     "mprocs": ["mprocs@0.9.6", "", { "bin": { "mprocs": "cli.js" } }, "sha512-sEwB5XD3/rReB47h0YbN2L5fXOLcMjF8sOEDTMr/daCLyVZfU4CegbanxO0ybiaFx0MQ/nV7yzOHmprmy2Wq9w=="],
 
@@ -2000,8 +1762,6 @@
     "node-releases": ["node-releases@2.0.59", "", {}, "sha512-5qr2okC4ItAI0hG5SaV0HoYMpnM/Y6+Oqr7AmPYy/2uEoGvS+GbSKLeRxSS1uAdu59yz0ouzcuXievSgg///WA=="],
 
     "object-assign": ["object-assign@4.1.1", "", {}, "sha512-rJgTQnkUnH1sFw8yT6VSU3zD3sWmu6sZhIseY8VX+GRu3P6F7Fu+JNDoXfklElbLJSnc3FUQHVe4cU5hj+BcUg=="],
-
-    "object-code": ["object-code@1.3.4", "", {}, "sha512-C7xVCmHLvez3QSD1R3dsx7U3t3yeRwIlh3ul7J4GZwG6lbhijJW3IW4u7BJcZhnBsfsa/yq3pOClY0d30Y7yew=="],
 
     "obug": ["obug@3.0.0", "", {}, "sha512-5vvB5+W7ePv+p3uqxi+RcW1XAzLW0/hxt3/4X4Lc4qHudzOhmBiBwOY6DRob4WnanAEGvNcLjF+KNOufrUoEQw=="],
 
@@ -2037,8 +1797,6 @@
 
     "react-aria-components": ["react-aria-components@1.22.1", "", { "dependencies": { "@internationalized/date": "^3.12.4", "@internationalized/string": "^3.2.10", "@react-types/shared": "^3.37.0", "@swc/helpers": "^0.5.0", "client-only": "^0.0.1", "react-aria": "3.53.1", "react-stately": "3.51.0", "use-sync-external-store": "^1.6.0" }, "peerDependencies": { "react": "^16.8.0 || ^17.0.0-rc.1 || ^18.0.0 || ^19.0.0-rc.1", "react-dom": "^16.8.0 || ^17.0.0-rc.1 || ^18.0.0 || ^19.0.0-rc.1" } }, "sha512-UTHaYHOaM71bOCjGPF50DcLywlrwAodE63IP64LB4kO+OizatQEL8TesVEOM8+TkBeSgHoflJ45388IlJfa7aw=="],
 
-    "react-device-detect": ["react-device-detect@2.2.3", "", { "dependencies": { "ua-parser-js": "^1.0.33" }, "peerDependencies": { "react": ">= 0.14.0", "react-dom": ">= 0.14.0" } }, "sha512-buYY3qrCnQVlIFHrC5UcUoAj7iANs/+srdkwsnNjI7anr3Tt7UY6MqNxtMLlr0tMBied0O49UZVK8XKs3ZIiPw=="],
-
     "react-dom": ["react-dom@19.3.1", "", { "dependencies": { "scheduler": "^0.28.0" }, "peerDependencies": { "react": "^19.3.1" } }, "sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ=="],
 
     "react-is": ["react-is@17.0.2", "", {}, "sha512-w2GsyukL62IJnlaff/nRegPQR94C/XXamvMWmSHRJ4y7Ts/4ocGRmTHvOs8PSE6pB3dWOrD/nueuU5sduBsQ4w=="],
@@ -2051,8 +1809,6 @@
 
     "readdirp": ["readdirp@5.1.1", "", {}, "sha512-Kko+Y5XQ6fM+Ce3dq3m9YGxnacYZYl9cA1wZjaF3Vbry2L3i1qVg8+CAgNPsXRArPMUMCaOR7oa9Nqntc43JKA=="],
 
-    "rename-fn": ["rename-fn@2.1.0", "", {}, "sha512-23WfZxJs6GYNv0cs4+T7l5ijA8Fe3ko0px3iNrRMI1pLKEEr3jQi14GRwG6KQal++wVB8xh5LVv1rTJ5AwsDLw=="],
-
     "rolldown": ["rolldown@1.2.14", "", { "dependencies": { "@oxc-project/types": "=0.154.0", "@rolldown/pluginutils": "^1.0.0" }, "optionalDependencies": { "@rolldown/binding-android-arm-eabi": "1.2.14", "@rolldown/binding-android-arm64": "1.2.14", "@rolldown/binding-darwin-arm64": "1.2.14", "@rolldown/binding-darwin-x64": "1.2.14", "@rolldown/binding-freebsd-x64": "1.2.14", "@rolldown/binding-linux-arm-gnueabihf": "1.2.14", "@rolldown/binding-linux-arm64-gnu": "1.2.14", "@rolldown/binding-linux-arm64-musl": "1.2.14", "@rolldown/binding-linux-ppc64-gnu": "1.2.14", "@rolldown/binding-linux-s390x-gnu": "1.2.14", "@rolldown/binding-linux-x64-gnu": "1.2.14", "@rolldown/binding-linux-x64-musl": "1.2.14", "@rolldown/binding-openharmony-arm64": "1.2.14", "@rolldown/binding-win32-arm64-msvc": "1.2.14", "@rolldown/binding-win32-x64-msvc": "1.2.14" }, "bin": { "rolldown": "./bin/cli.mjs" } }, "sha512-eTBTTqMR6uHKLgcUqpJP8ntzDI6V4LYA8negAMBEI7gkgVvOdrx6VsvS2Ym+83KhOPdLCHWJu0w7UQFJZhHKNw=="],
 
     "scheduler": ["scheduler@0.28.0", "", {}, "sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw=="],
@@ -2064,8 +1820,6 @@
     "seroval-plugins": ["seroval-plugins@1.6.9", "", { "peerDependencies": { "seroval": "^1.0" } }, "sha512-kiDK/Tb8IWZ61WEU8pA2PDmAuw37gKph9Y77OZlD56mg0Y2g0Bg7gZ1HeHhs5d40w+nRoUq/wj08V26ilbez9g=="],
 
     "sirv": ["sirv@3.0.2", "", { "dependencies": { "@polka/url": "^1.0.0-next.24", "mrmime": "^2.0.0", "totalist": "^3.0.0" } }, "sha512-2wcC/oGxHis/BoHkkPwldgiPSYcpZK3JU28WoMVv55yHJgcZ8rlXvuG9iZggz+sU1d4bRgIGASwyWqjxu3FM0g=="],
-
-    "smol-toml": ["smol-toml@1.9.1", "", {}, "sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ=="],
 
     "solid-js": ["solid-js@1.9.17", "", { "dependencies": { "csstype": "^3.1.0", "seroval": "~1.6.8", "seroval-plugins": "~1.6.8" } }, "sha512-4GAmLOWPfNV8H9Jfn2LSFTpNEG6jiOKPiwd5lnLGQtehHaX6l3TOLzJqQ7mqwB/3k1Yy3zyumFVopmc/tm34ow=="],
 
@@ -2084,8 +1838,6 @@
     "tailwindcss": ["tailwindcss@4.3.3", "", {}, "sha512-gOhV3P7ufE62QDGg1zVaTgCR+EtPv92k2nIhVcVKcLmxT1sUBsQGhnZj175j+MqRt4zLF7ic+sCYjfhxMxj7YQ=="],
 
     "tapable": ["tapable@2.3.3", "", {}, "sha512-uxc/zpqFg6x7C8vOE7lh6Lbda8eEL9zmVm/PLeTPBRhh1xCgdWaQ+J1CUieGpIfm2HdtsUpRv+HshiasBMcc6A=="],
-
-    "tauri-plugin-user-input-api": ["tauri-plugin-user-input-api@0.1.1", "", { "dependencies": { "@tauri-apps/api": ">=2.0.0", "valibot": "1.2.0" } }, "sha512-VBqSo6f9i4A6ivW/rKN/8Quvrw3Mfii+otYMYFcwLsCZ0tph56N4wiG1yfzOuV9636F+bwggONrLvHCWNd09dg=="],
 
     "taurpc": ["taurpc@2.0.0", "", { "peerDependencies": { "@tauri-apps/api": ">=2.0.0" } }, "sha512-LfdsCsE8xwKCdnxB5fKJhyvoDD4HGktmCUHhiJ3QoJy1aUsXRZX4CF+jnIyr5gaKAE5imLCRJDtkGrHJzihKvg=="],
 
@@ -2109,8 +1861,6 @@
 
     "typescript": ["typescript@7.0.2", "", { "optionalDependencies": { "@typescript/typescript-aix-ppc64": "7.0.2", "@typescript/typescript-darwin-arm64": "7.0.2", "@typescript/typescript-darwin-x64": "7.0.2", "@typescript/typescript-freebsd-arm64": "7.0.2", "@typescript/typescript-freebsd-x64": "7.0.2", "@typescript/typescript-linux-arm": "7.0.2", "@typescript/typescript-linux-arm64": "7.0.2", "@typescript/typescript-linux-loong64": "7.0.2", "@typescript/typescript-linux-mips64el": "7.0.2", "@typescript/typescript-linux-ppc64": "7.0.2", "@typescript/typescript-linux-riscv64": "7.0.2", "@typescript/typescript-linux-s390x": "7.0.2", "@typescript/typescript-linux-x64": "7.0.2", "@typescript/typescript-netbsd-arm64": "7.0.2", "@typescript/typescript-netbsd-x64": "7.0.2", "@typescript/typescript-openbsd-arm64": "7.0.2", "@typescript/typescript-openbsd-x64": "7.0.2", "@typescript/typescript-sunos-x64": "7.0.2", "@typescript/typescript-win32-arm64": "7.0.2", "@typescript/typescript-win32-x64": "7.0.2" }, "bin": { "tsc": "bin/tsc" } }, "sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA=="],
 
-    "ua-parser-js": ["ua-parser-js@1.0.41", "", { "bin": { "ua-parser-js": "script/cli.js" } }, "sha512-LbBDqdIC5s8iROCUjMbW1f5dJQTEFB1+KO9ogbvlb3nm9n4YHa5p4KTvFPWvh2Hs8gZMBuiB1/8+pdfe/tDPug=="],
-
     "undici-types": ["undici-types@8.9.0", "", {}, "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="],
 
     "unplugin": ["unplugin@3.4.0", "", { "dependencies": { "@jridgewell/remapping": "^2.3.5", "picomatch": "^4.0.7", "webpack-virtual-modules": "^0.6.2" }, "peerDependencies": { "@farmfe/core": "*", "@rsbuild/core": "*", "@rspack/core": "*", "bun-types-no-globals": "*", "esbuild": "*", "rolldown": "*", "rollup": "*", "unloader": "*", "vite": "*", "webpack": "*" }, "optionalPeers": ["@farmfe/core", "@rsbuild/core", "@rspack/core", "bun-types-no-globals", "esbuild", "rolldown", "rollup", "unloader", "vite", "webpack"] }, "sha512-9skdIFlCsPdFV7wUfZxNsFInlW+7nJmGu2gkTu0OUhF56aXGsHab9x52/QhdJ4lC7ZDPWTxbiC4ANqVlsuaW3w=="],
@@ -2120,10 +1870,6 @@
     "use-sync-external-store": ["use-sync-external-store@1.7.0", "", { "peerDependencies": { "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0" } }, "sha512-6L+EeigHMQhdaIPNIFUKwfWJSwWFQ8gJbJ2DLOs5sDIegTwR9fRxvnM3uciHKjIZhFz+KAv2emhWMRvDmMcY8A=="],
 
     "utils-cn": ["utils-cn@1.0.2", "", { "dependencies": { "clsx": "^2.1.1", "tailwind-merge": "^3.0.2" } }, "sha512-J/IDCEWW5IPw7aBywoOmU8DcHY/kE1An5ducLq4sZMT/Cl+dqGWUKGZPMwzNuqBkylGpc+g6yNI7pQ+3PgTLlg=="],
-
-    "valibot": ["valibot@1.2.0", "", { "peerDependencies": { "typescript": ">=5" }, "optionalPeers": ["typescript"] }, "sha512-mm1rxUsmOxzrwnX5arGS+U4T25RdvpPjPN4yR0u9pUBov9+zGVtO84tif1eY4r6zWxVxu3KzIyknJy3rxfRZZg=="],
-
-    "vest-utils": ["vest-utils@1.5.0", "", {}, "sha512-nHbYeo3ZhMfttkzwrrHaU1OfJuNTrkWwme5kGDZOKhpdb8tYs8fBxhE9S7U/2uVLBLVPwNSGXul7lgopB1vSJQ=="],
 
     "vite": ["vite@8.3.4", "", { "dependencies": { "lightningcss": "^1.33.0", "picomatch": "^4.0.7", "postcss": "^8.5.29", "rolldown": "~1.2.12", "tinyglobby": "^0.2.17" }, "optionalDependencies": { "fsevents": "~2.3.3" }, "peerDependencies": { "@types/node": "^20.19.0 || >=22.12.0", "@vitejs/devtools": "^0.7.1", "esbuild": "^0.27.0 || ^0.28.0", "jiti": ">=1.21.0", "less": "^4.0.0", "sass": "^1.70.0", "sass-embedded": "^1.70.0", "stylus": ">=0.54.8", "sugarss": "^5.0.0", "terser": "^5.16.0", "tsx": "^4.8.1", "yaml": "^2.4.2" }, "optionalPeers": ["@types/node", "@vitejs/devtools", "esbuild", "jiti", "less", "sass", "sass-embedded", "stylus", "sugarss", "terser", "tsx", "yaml"], "bin": { "vite": "bin/vite.js" } }, "sha512-IftLE8phJhdNRIGNEV4JCCvfNScoZQVfcXaN8TQropWGJtOHcu+iAB9pHcuGvmEb/kddw0LBe/jS8ztdC6xdiQ=="],
 
