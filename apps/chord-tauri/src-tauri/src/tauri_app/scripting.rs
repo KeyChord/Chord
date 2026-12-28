@@ -220,7 +220,7 @@ fn parse_command(url: &str) -> Result<ScriptCommand> {
                     && name.strip_prefix("chords-").is_some_and(|suffix| {
                         suffix.starts_with(|c: char| c.is_ascii_alphanumeric())
                     }),
-                "Add to Chord links only support KeyChord package mirrors; use Add Repo in Settings for other repositories"
+                "Add to Chord links only support KeyChord package mirrors; extract other packages into ~/.chord/packages/<name>, then restart Chord"
             );
             requested.owner = "KeyChord".into();
             requested.name = name;
