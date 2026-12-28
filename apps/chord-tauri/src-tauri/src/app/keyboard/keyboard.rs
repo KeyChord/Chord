@@ -174,6 +174,10 @@ pub struct AppKeyboard {
     #[inject(AtomicBool::new(false))]
     holds_caps_remap: AtomicBool,
 
+    /// When the supervisor tries again to take the Caps key after that failed.
+    #[inject(parking_lot::Mutex::new(Backoff::default()))]
+    caps_remap_backoff: parking_lot::Mutex<Backoff>,
+
     /// A tap replacement is under way (see `on_caps_event_missed_by_tap`).
     #[inject(AtomicBool::new(false))]
     tap_restart_pending: AtomicBool,
@@ -283,11 +287,20 @@ impl AppKeyboard {
         );
         drop(physical);
         if wanted == self.owns_caps_remap() {
+            self.caps_remap_backoff.lock().succeeded();
             return;
         }
         if wanted {
-            if let Err(error) = self.install_caps_remap() {
-                log::error!("Failed to take over the Caps key: {error:#}");
+            let installed = self.install_caps_remap();
+            let mut backoff = self.caps_remap_backoff.lock();
+            if self.owns_caps_remap() {
+                backoff.succeeded();
+                if let Err(error) = installed {
+                    log::error!("Failed to take over the Caps key on every keyboard: {error:#}");
+                }
+            } else if let Err(error) = installed {
+                let delay = backoff.failed(Instant::now());
+                log::error!("Failed to take over the Caps key (retrying in {delay:?}): {error:#}");
             }
         } else {
             self.release_caps_remap();
@@ -301,6 +314,11 @@ impl AppKeyboard {
         }) {
             log::warn!("Failed to schedule the Caps hotkey fallback update: {error:#}");
         }
+    }
+
+    fn caps_remap_retry_due(&self) -> bool {
+        let backoff = self.caps_remap_backoff.lock();
+        backoff.failures() > 0 && backoff.ready(Instant::now())
     }
 
     /// Chord is exiting: restore Caps Lock and give the key back to macOS.
@@ -516,6 +534,7 @@ impl AppKeyboard {
                             .keyboard()
                             .deferred_caps_change
                             .load(Ordering::Acquire)
+                            || state.keyboard().caps_remap_retry_due()
                         {
                             state.keyboard().reconcile_caps_remap();
                         }
