@@ -202,9 +202,11 @@ where
 /// Handlers of a completed input act on the window that was focused when its run
 /// started. `read` runs once, before any callback, and every handler task and plan step
 /// receives its result, however often the run repeats or wherever focus moves meanwhile.
+/// It waits for the frontmost app, so a run in which no package `uses_window` skips it.
 pub(super) async fn select_run_window<F, Fut>(
     tasks: &mut [ChordActionTask],
     plan: Option<&mut ChordPlan>,
+    uses_window: impl Fn(&str) -> bool,
     read: F,
 ) where
     F: FnOnce() -> Fut,
@@ -213,15 +215,19 @@ pub(super) async fn select_run_window<F, Fut>(
     let steps = plan
         .map(|plan| plan.steps.as_mut_slice())
         .unwrap_or_default();
+    let mut used = false;
     let actions: Vec<_> = tasks
         .iter_mut()
         .chain(steps)
         .filter_map(|task| match &mut task.action {
-            ChordTaskAction::Handler(action) => Some(action),
+            ChordTaskAction::Handler(action) => {
+                used = used || uses_window(&task.package_name);
+                Some(action)
+            }
             _ => None,
         })
         .collect();
-    if actions.is_empty() {
+    if !used {
         return;
     }
     let window = read().await;
@@ -333,7 +339,10 @@ mod tests {
         let mut looped = plan(&["/w]"], ChordRepeat::Times(3), &[0]);
         looped.steps.insert(0, handler_task("/ws]"));
         let mut reads = 0;
-        select_run_window(&mut tasks, Some(&mut looped), || {
+        // One step whose package uses the window is enough.
+        looped.steps[0].package_name = "@fixture/windows".into();
+        let uses_window = |package: &str| package == "@fixture/windows";
+        select_run_window(&mut tasks, Some(&mut looped), uses_window, || {
             reads += 1;
             async { Some(42) }
         })
@@ -345,10 +354,19 @@ mod tests {
 
         // A run without handlers never queries the focused application.
         let mut shortcuts = plan(&["/w]"], ChordRepeat::Loop, &[]);
-        select_run_window(&mut [], Some(&mut shortcuts), || async {
+        let any = |_: &str| true;
+        select_run_window(&mut [], Some(&mut shortcuts), any, || async {
             panic!("runs without handlers must not read the focused window")
         })
         .await;
+
+        // Nor does one whose handlers can't use the answer.
+        let mut unused = [handler_task("ab")];
+        select_run_window(&mut unused, None, uses_window, || async {
+            panic!("no package of this run uses the focused window")
+        })
+        .await;
+        assert_eq!(windows(&unused), [None]);
     }
 
     #[tokio::test]
