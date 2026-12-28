@@ -204,16 +204,16 @@ jobs:
           UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          # tauri hard-errors when an Updater-type bundle is requested while
+          # tauri hard-errors when it makes an updater archive while
           # `plugins.updater.pubkey` is set but TAURI_SIGNING_PRIVATE_KEY is not
-          # ("A public key has been found, but no private key"). Building only
-          # the app skips updater signing entirely, so the unsigned path works.
+          # ("A public key has been found, but no private key"). It makes one even
+          # for the app alone, unless createUpdaterArtifacts is off.
           # The disk image is made afterwards, from the notarized app.
           if [ -n "${UPDATER_KEY:-}" ]; then
-            echo "bundles=app,updater" >> "$GITHUB_OUTPUT"
+            echo "options=--bundles app,updater" >> "$GITHUB_OUTPUT"
           else
             echo "no updater signing key; building the app only"
-            echo "bundles=app" >> "$GITHUB_OUTPUT"
+            echo "options=--bundles app --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build Tauri app
@@ -230,10 +230,17 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          # A missing secret arrives as an empty string, which tauri takes for a credential.
+          # Without APPLE_ID it skips notarizing, which Apple refuses for an ad-hoc signed app.
+          if [ "$HAS_APPLE_CERT" != true ]; then
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID
+          elif [ -z "$APPLE_ID" ]; then
+            unset APPLE_ID
+          fi
           bun tauri build \
             --target ${{ matrix.target }} \
             --config ${{ steps.cfg.outputs.config }} \
-            --bundles ${{ steps.bundles.outputs.bundles }}
+            ${{ steps.bundles.outputs.options }}
 
       - name: Stage assets
         id: stage
