@@ -1,9 +1,3 @@
-import {
-  FlexRender,
-  tableFeatures,
-  useTable,
-  type ColumnDef,
-} from "@chord/com.npmjs.tanstack__react-table";
 import type {
   Chord,
   ChordPackage,
@@ -47,9 +41,7 @@ import { flushSync } from "react-dom";
 export interface LibraryChord {
   id: string;
   chord: Chord;
-  packageName: string;
   pathslug: string;
-  personal: boolean;
   appId?: string;
   appLabel: string;
 }
@@ -59,37 +51,32 @@ const EVERY_APP = "Every app";
 /** Keep registry priority and distinguish identical triggers in different files and packages. */
 export function listLibraryChords(
   packages: ChordPackage[],
-  personalNames: Set<string>,
   apps: Record<string, DesktopAppMetadata>,
 ): LibraryChord[] {
-  return packages
-    .flatMap((pkg) => {
-      const globalIds = new Set(
-        pkg.globalChords.map((ref) => chordId(pkg.name, ref.chordsFilePathslug, ref.chord)),
-      );
-      const files = Object.values(pkg.compiledChordsFiles).filter(
-        (file) => !isBundledChordsFile(file.pathslug),
-      );
-      return files.flatMap((file) => {
-        const fileAppId = chordsFileAppId(file.pathslug);
-        return file.chords.map((chord) => {
-          const id = chordId(pkg.name, file.pathslug, chord);
-          const appId = globalIds.has(id) ? undefined : fileAppId;
-          return {
-            id,
-            chord,
-            packageName: pkg.name,
-            pathslug: file.pathslug,
-            personal: personalNames.has(pkg.name),
-            appId,
-            appLabel: appId
-              ? apps[appId]?.displayName?.trim() || file.name.trim() || appId
-              : EVERY_APP,
-          };
-        });
+  return packages.flatMap((pkg) => {
+    const globalIds = new Set(
+      pkg.globalChords.map((ref) => chordId(pkg.name, ref.chordsFilePathslug, ref.chord)),
+    );
+    const files = Object.values(pkg.compiledChordsFiles).filter(
+      (file) => !isBundledChordsFile(file.pathslug),
+    );
+    return files.flatMap((file) => {
+      const fileAppId = chordsFileAppId(file.pathslug);
+      return file.chords.map((chord) => {
+        const id = chordId(pkg.name, file.pathslug, chord);
+        const appId = globalIds.has(id) ? undefined : fileAppId;
+        return {
+          id,
+          chord,
+          pathslug: file.pathslug,
+          appId,
+          appLabel: appId
+            ? apps[appId]?.displayName?.trim() || file.name.trim() || appId
+            : EVERY_APP,
+        };
       });
-    })
-    .toSorted((a, b) => Number(b.personal) - Number(a.personal));
+    });
+  });
 }
 
 function chordId(packageName: string, pathslug: string, chord: Chord) {
@@ -100,12 +87,10 @@ const CORE_PACKAGE = "@keychord/chords-chord";
 
 export interface LibraryPackage {
   name: string;
-  version?: string;
   /** The manifest's `displayName`, shown in place of the package name. */
   displayName?: string;
   chords: LibraryChord[];
   placeholders: PlaceholderEntry[];
-  fileCount: number;
   appLabels: string[];
   appId?: string;
   /** The GitHub repository the package was installed from. */
@@ -147,21 +132,16 @@ export function withPackageSources(
 /** Keep the registry's package order. */
 export function listLibraryPackages(
   packages: ChordPackage[],
-  personalNames: Set<string>,
   apps: Record<string, DesktopAppMetadata>,
 ): LibraryPackage[] {
   return packages.map((pkg) => {
-    const chords = listLibraryChords([pkg], personalNames, apps);
+    const chords = listLibraryChords([pkg], apps);
     const appIds = new Set(chords.map((row) => row.appId));
     return {
       name: pkg.name,
-      version: pkg.version,
       displayName: pkg.displayName,
       chords,
       placeholders: listPlaceholders([pkg]),
-      fileCount: [...new Set([...pkg.chordsFiles, ...Object.keys(pkg.compiledChordsFiles)])].filter(
-        (pathslug) => !isBundledChordsFile(pathslug),
-      ).length,
       appLabels: [...new Set(chords.map((row) => row.appLabel))],
       appId: appIds.size === 1 ? chords[0]?.appId : undefined,
     };
@@ -201,9 +181,6 @@ export function applyPackageOrder(packages: LibraryPackage[], order: string[]): 
     .values();
   return packages.map((pkg) => (listed(pkg) ? sorted.next().value! : pkg));
 }
-
-const features = tableFeatures({});
-const packageColumns: ColumnDef<typeof features, LibraryPackage>[] = [{ id: "package" }];
 
 interface Drop {
   target: string;
@@ -362,62 +339,44 @@ function ChordLabel({ entry }: { entry: LibraryChord }) {
 
 function ChordTable({ chords, resolve }: { chords: LibraryChord[]; resolve: PlaceholderKeys }) {
   const activationKeys = useActivationKeys();
-  const columns = useMemo<ColumnDef<typeof features, LibraryChord>[]>(
-    () => [
-      {
-        id: "chord",
-        header: "Chord",
-        cell: ({ row }) => <ChordLabel entry={row.original} />,
-      },
-      {
-        id: "keys",
-        header: "Keys",
-        cell: ({ row }) => (
-          <ChordKeys
-            activationKeys={activationKeys}
-            sequence={row.original.chord.rawTrigger}
-            resolve={(name) => resolve(row.original.pathslug, name)}
-          />
-        ),
-      },
-    ],
-    [activationKeys, resolve],
-  );
-  const table = useTable({ features, columns, data: chords, getRowId: (chord) => chord.id });
-
   return (
     <table className="w-full" aria-label={`${chords[0]!.appLabel} chords`}>
       <thead className="sr-only">
-        {table.getHeaderGroups().map((group) => (
-          <tr key={group.id}>
-            {group.headers.map((header) => (
-              <th key={header.id} scope="col">
-                <FlexRender header={header} />
-              </th>
-            ))}
-          </tr>
-        ))}
+        <tr>
+          <th scope="col">Chord</th>
+          <th scope="col">Keys</th>
+        </tr>
       </thead>
       <tbody>
-        {table.getRowModel().rows.map((row) => (
-          <tr key={row.id} data-chord className="h-[46px]">
-            {row.getAllCells().map((cell) => (
-              <td
-                key={cell.id}
-                className={
-                  cell.column.id === "keys"
-                    ? "whitespace-nowrap py-1.5 pl-3 pr-3.5 text-right"
-                    : "w-full max-w-0 py-1.5 pl-3.5"
-                }
-              >
-                <FlexRender cell={cell} />
-              </td>
-            ))}
+        {chords.map((entry) => (
+          <tr key={entry.id} data-chord className="h-[46px]">
+            <td className="w-full max-w-0 py-1.5 pl-3.5">
+              <ChordLabel entry={entry} />
+            </td>
+            <td className="whitespace-nowrap py-1.5 pl-3 pr-3.5 text-right">
+              <ChordKeys
+                activationKeys={activationKeys}
+                sequence={entry.chord.rawTrigger}
+                resolve={(name) => resolve(entry.pathslug, name)}
+              />
+            </td>
           </tr>
         ))}
       </tbody>
     </table>
   );
+}
+
+function LoadErrors({ errors }: { errors: string[] }) {
+  return errors.map((message) => (
+    <p
+      key={message}
+      role="alert"
+      className="mac-row mac-row-subtitle wrap-anywhere whitespace-pre-wrap text-destructive"
+    >
+      {message}
+    </p>
+  ));
 }
 
 /**
@@ -445,15 +404,7 @@ export function PackageContents({
   const resolve = useMemo(() => placeholderKeys(entry.placeholders), [entry.placeholders]);
   return (
     <>
-      {entry.errors?.map((message) => (
-        <p
-          key={message}
-          role="alert"
-          className="mac-row mac-row-subtitle wrap-anywhere whitespace-pre-wrap text-destructive"
-        >
-          {message}
-        </p>
-      ))}
+      {entry.errors && <LoadErrors errors={entry.errors} />}
       {/* Inside the package's card, small headings mark each part. */}
       {showsPlaceholders && (
         <>
@@ -553,15 +504,7 @@ function UnloadedPackageCard({ pkg, errors = [] }: { pkg: ThirdPartyPackage; err
       actions={<PackageActions name={pkg.name} thirdParty={pkg} />}
     >
       {errors.length > 0 ? (
-        errors.map((message) => (
-          <p
-            key={message}
-            role="alert"
-            className="mac-row mac-row-subtitle wrap-anywhere whitespace-pre-wrap text-destructive"
-          >
-            {message}
-          </p>
-        ))
+        <LoadErrors errors={errors} />
       ) : (
         <p className="mac-row mac-row-muted">Reload Chord to try loading it again.</p>
       )}
@@ -575,7 +518,6 @@ export function ChordLibrary({
   errors = {},
   apps,
   search = "",
-  initiallyExpanded,
   onReorder,
 }: {
   packages: LibraryPackage[];
@@ -588,22 +530,12 @@ export function ChordLibrary({
   errors?: Record<string, string[]>;
   apps: Record<string, DesktopAppMetadata>;
   search?: string;
-  /** A package to show disclosed and scrolled into view, such as one opened to configure. */
-  initiallyExpanded?: string;
   /** Save the new package order. */
   onReorder?: (order: string[]) => void;
 }) {
   const hintId = useId();
   const listRef = useRef<HTMLTableElement>(null);
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
-    () => new Set(initiallyExpanded ? [initiallyExpanded] : []),
-  );
-  useEffect(() => {
-    if (!initiallyExpanded) return;
-    listRef.current
-      ?.querySelector(`[data-package="${CSS.escape(initiallyExpanded)}"]`)
-      ?.scrollIntoView({ block: "start" });
-  }, [initiallyExpanded]);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   function toggle(name: string) {
     setExpanded((previous) => {
       const next = new Set(previous);
@@ -652,15 +584,8 @@ export function ChordLibrary({
     () => (dragging?.drop ? applyPackageOrder(visible, dragging.drop.order) : visible),
     [dragging?.drop, visible],
   );
-  const table = useTable({
-    features,
-    columns: packageColumns,
-    data: preview,
-    getRowId: (entry) => `package:${entry.name}`,
-  });
   // Reordering a filtered list would be confusing, so drag handles need the full list.
   const canReorder = !!onReorder && canReorderPackages(packages, search);
-  const reordering = canReorder;
 
   function save(name: string, { target, place, order }: Drop) {
     onReorder?.(order);
@@ -815,7 +740,7 @@ export function ChordLibrary({
   }, [dragging]);
   useEffect(() => {
     if (!isDragging) return;
-    if (!reordering) {
+    if (!canReorder) {
       end(false);
       return;
     }
@@ -883,7 +808,7 @@ export function ChordLibrary({
           dragging={dragging?.name === entry.name}
           onOpenChange={() => toggleEntry(entry)}
           edge={
-            reordering && (
+            canReorder && (
               // The shared Button drops `title` and handles presses itself.
               <button
                 type="button"
@@ -937,9 +862,9 @@ export function ChordLibrary({
                 </td>
               </tr>
             ))}
-            {table.getRowModel().rows.map((row) => (
-              <tr key={row.id}>
-                <td className="p-0">{renderCard(row.original)}</td>
+            {preview.map((entry) => (
+              <tr key={`package:${entry.name}`}>
+                <td className="p-0">{renderCard(entry)}</td>
               </tr>
             ))}
           </tbody>

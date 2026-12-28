@@ -12,7 +12,6 @@
   },
   "dependencies": {
     "@chord/com.npmjs.tanstack__react-query": "workspace:*",
-    "@chord/com.npmjs.tanstack__react-table": "workspace:*",
     "@chord/dev.improve.chord.api.taurpc": "workspace:*",
     "@chord/dev.improve.chord.components.ui.group-card": "workspace:*",
     "@chord/dev.improve.chord.components.ui.kbd": "workspace:*",

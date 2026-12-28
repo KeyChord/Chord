@@ -64,7 +64,6 @@ function pkg(name: string): ChordPackage {
 function render(
   packages: ChordPackage[],
   thirdPartyPackages: ThirdPartyPackage[] = [],
-  configurePackage?: string,
   {
     repos = [],
     errors = {},
@@ -103,9 +102,7 @@ function render(
         desktopAppManagerData={desktopApps}
         gitReposData={{
           repos: Object.fromEntries(repos.map((repo) => [repo.slug, repo])),
-          updateCheck: { checking: false, failed: [] },
         }}
-        configurePackage={configurePackage}
       />
     </QueryClientProvider>,
   ).replaceAll("<!-- -->", "");
@@ -113,7 +110,7 @@ function render(
 
 test("Packages lists installed packages while Local Chords keeps personal editing separate", () => {
   const packages = [pkg("@keychord/finder"), pkg("@me/work"), pkg("@keychord/terminal")];
-  const rows = listLibraryPackages(packages, new Set(["@me/work"]), {});
+  const rows = listLibraryPackages(packages, {});
   expect(rows.map((row) => row.name)).toEqual([
     "@keychord/finder",
     "@me/work",
@@ -124,8 +121,6 @@ test("Packages lists installed packages while Local Chords keeps personal editin
   expect(html).toContain('role="tablist"');
   expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Packages</);
   expect(html).toMatch(/role="tab"[^>]*>Local Chords</);
-  // Third-party packages live on the Packages tab, so there are only two segments.
-  expect(html).not.toMatch(/role="tab"[^>]*>Third-Party</);
   expect(html).toContain("Default global prefix for placeholders");
   expect(html).toMatch(/<input[^>]+maxLength="1"[^>]+value=";"/i);
   expect(html).toContain("2 packages");
@@ -138,7 +133,7 @@ test("Packages lists installed packages while Local Chords keeps personal editin
 });
 
 test("an installed app that a package marked for a relaunch gets a button", () => {
-  const html = render([pkg("@keychord/chords-spotify")], [], undefined, {
+  const html = render([pkg("@keychord/chords-spotify")], [], {
     desktopApps: {
       appsNeedingRelaunch: ["com.spotify.client", "com.example.not-installed"],
       appsMetadata: {
@@ -157,33 +152,6 @@ test("Local Chords remains editable when no external packages are installed", ()
   expect(html).toContain("Your package library is empty");
   expect(html).toMatch(/role="tab"[^>]*>Local Chords</);
   expect(html).toContain('aria-label="Edit chords/macos.toml"');
-  // Local Chords covers personal folders, so the Packages tab no longer manages sources.
-  expect(html).not.toContain("Manage sources");
-});
-
-test("opening Chords to configure a package discloses it in place", () => {
-  const finder = "@keychord/chords-finder";
-  const terminal = "@keychord/chords-terminal";
-  const html = render([pkg(finder), pkg(terminal)], [], terminal);
-
-  // Every package stays listed; only the one to configure shows its chords.
-  expect(html).toMatch(
-    new RegExp(`aria-expanded="true" aria-controls="[^"]*" aria-label="Show ${terminal} chords"`),
-  );
-  expect(html).toMatch(
-    new RegExp(`aria-expanded="false" aria-controls="[^"]*" aria-label="Show ${finder} chords"`),
-  );
-  expect(html).toContain(`aria-label="${terminal} details"`);
-  expect(html).toContain('aria-label="Every app chords"');
-  expect(html).toMatch(/<table[^>]*aria-label="Every app chords"/);
-  expect(html).toContain(`title="${terminal} action"`);
-  expect(html).not.toContain(`title="${finder} action"`);
-
-  // Without a package to configure, the library lists every package and no chords.
-  const library = render([pkg(finder), pkg(terminal)]);
-  expect(library).toContain(`aria-label="Show ${finder} chords"`);
-  expect(library).toContain(`aria-label="Show ${terminal} chords"`);
-  expect(library).not.toContain(`title="${terminal} action"`);
 });
 
 test("an empty personal package stays editable in Local Chords", () => {
@@ -206,8 +174,6 @@ test("a package awaiting approval is listed first among the others, with nothing
       },
     ],
   );
-  // No section of its own: it's a card in the package list.
-  expect(html).not.toContain('aria-label="Third-party packages"');
   expect(html).toContain("Awaiting approval");
   expect(html).toContain('aria-label="Review @untrusted/test for approval"');
   expect(html).toContain('title="/Users/me/.chord/packages/downloaded"');
@@ -238,7 +204,6 @@ test("an approved third-party package is an ordinary card with Revoke Approval i
     ],
   );
   expect(html).toContain('aria-label="Show test chords"');
-  expect(html).not.toContain("Third-party, approved");
   expect(html).toContain('aria-label="More actions for test"');
   expect(html).not.toContain("awaiting approval");
   expect(html).not.toContain("mac-group-warning");
@@ -248,7 +213,6 @@ test("an approved third-party package that didn't load stays listed with why", (
   const html = render(
     [],
     [{ name: "broken", path: "/p/broken", identity: "broken", approved: true }],
-    undefined,
     { errors: { broken: ["Failed to read chords/macos.toml"] } },
   );
   expect(html).toContain("Approved · didn&#x27;t load");
@@ -285,13 +249,11 @@ test("a package installed from GitHub opens its repository from its card", () =>
     headShortSha: "abc1234",
     preRelease: true,
   };
-  const html = render([pkg("@keychord/chords-finder"), pkg("@keychord/local")], [], undefined, {
+  const html = render([pkg("@keychord/chords-finder"), pkg("@keychord/local")], [], {
     repos: [repo],
   });
   expect(html).toContain('aria-label="Open KeyChord/chords-finder on GitHub"');
-  expect(html).not.toContain('aria-label="Update ');
   expect(html).toContain('aria-label="More actions for @keychord/chords-finder"');
-  expect(html).not.toContain("(pre-release)");
   // A package from elsewhere has nothing to open or remove.
   expect(html).not.toContain('aria-label="More actions for @keychord/local"');
 });
@@ -303,7 +265,7 @@ test("with nothing to review, the installation instructions stay under Other sou
   expect(html).toContain("~/.chord/packages/&lt;name&gt;");
 });
 
-test("each package aggregates its files, chord count, and app scopes", () => {
+test("each package aggregates its chord count and app scopes", () => {
   const source = pkg("finder");
   const pathslug = "chords/com/apple/finder/macos.toml";
   source.compiledChordsFiles[pathslug] = {
@@ -312,14 +274,12 @@ test("each package aggregates its files, chord count, and app scopes", () => {
     name: "Finder",
   };
   const empty = { ...pkg("empty"), compiledChordsFiles: {} };
-  const rows = listLibraryPackages([source, empty], new Set(), {});
+  const rows = listLibraryPackages([source, empty], {});
   expect(rows).toHaveLength(2);
-  expect(rows[0]?.fileCount).toBe(2);
   expect(rows[0]?.chords).toHaveLength(2);
   expect(rows[0]?.appLabels).toEqual(["Every app", "Finder"]);
   expect(rows[0]?.appId).toBeUndefined();
   expect(rows[1]?.chords).toHaveLength(0);
-  expect(rows[1]?.fileCount).toBe(0);
 });
 
 test("search finds packages by name, and chords by name or the keys they start with", () => {
@@ -330,11 +290,7 @@ test("search finds packages by name, and chords by name or the keys they start w
     { ...chord, index: 0, name: "New Window", rawTrigger: "/s" },
     { ...chord, index: 1, name: "Move to Trash", rawTrigger: "Mt" },
   ] as typeof file.chords;
-  const packages = listLibraryPackages(
-    [source, { ...pkg("empty"), compiledChordsFiles: {} }],
-    new Set(),
-    {},
-  );
+  const packages = listLibraryPackages([source, { ...pkg("empty"), compiledChordsFiles: {} }], {});
   const found = (search: string) =>
     searchPackages(packages, search).map((entry) => [
       entry.name,
@@ -360,13 +316,15 @@ test("a search that finds chords shows just those, without opening the package b
     { ...chord, index: 0, name: "New Window", rawTrigger: "/s" },
     { ...chord, index: 1, name: "Move to Trash", rawTrigger: "Mt" },
   ] as typeof file.chords;
-  const packages = listLibraryPackages([source], new Set(), {});
+  const packages = listLibraryPackages([source], {});
   const html = renderToString(
     <QueryClientProvider client={new QueryClient()}>
       <ChordLibrary packages={packages} apps={{}} search="trash" />
     </QueryClientProvider>,
   ).replaceAll("<!-- -->", "");
   expect(html).toContain("1 of 2 chords");
+  expect(html).toContain(`aria-label="${source.name} details"`);
+  expect(html).toMatch(/<table[^>]*aria-label="Every app chords"/);
   expect(html).toContain("Move to Trash");
   expect(html).not.toContain("New Window");
 });
@@ -384,11 +342,10 @@ test("a package bundled inside another adds no chords or placeholders to it", ()
       placeholders: [{ name: "<>", label: "Menu bar prefix", default: "b" }],
     },
   };
-  const [row] = listLibraryPackages([chess], new Set(), {});
+  const [row] = listLibraryPackages([chess], {});
   expect(row?.chords.map((chord) => chord.pathslug)).toEqual([own]);
   expect(row?.appId).toBe("com.apple.Chess");
   expect(row?.placeholders).toEqual([]);
-  expect(row?.fileCount).toBe(1);
 });
 
 test("app-scoped chords use friendly names while global chords remain available everywhere", () => {
@@ -396,13 +353,13 @@ test("app-scoped chords use friendly names while global chords remain available 
   const pathslug = "chords/com/apple/finder/macos.toml";
   const file = { ...source.compiledChordsFiles["chords/macos.toml"]!, pathslug, name: "Finder" };
   source.compiledChordsFiles = { [pathslug]: file };
-  const fallback = listLibraryChords([source], new Set(), {});
+  const fallback = listLibraryChords([source], {});
   expect(fallback[0]?.appId).toBe("com.apple.finder");
   expect(fallback[0]?.appLabel).toBe("Finder");
   const metadata = {
     "com.apple.finder": { bundleId: "com.apple.finder", displayName: "My Finder" },
   };
-  expect(listLibraryChords([source], new Set(), metadata)[0]?.appLabel).toBe("My Finder");
+  expect(listLibraryChords([source], metadata)[0]?.appLabel).toBe("My Finder");
   file.chords.push({
     ...file.chords[0]!,
     name: "New window",
@@ -412,7 +369,7 @@ test("app-scoped chords use friendly names while global chords remain available 
   source.globalChords = [
     { packageName: source.name, chordsFilePathslug: pathslug, chord: file.chords[0]! },
   ];
-  const global = listLibraryChords([source], new Set(), metadata);
+  const global = listLibraryChords([source], metadata);
   expect(global[0]?.appId).toBeUndefined();
   expect(global[0]?.appLabel).toBe("Every app");
   expect(global[1]?.appId).toBe("com.apple.finder");
@@ -420,7 +377,7 @@ test("app-scoped chords use friendly names while global chords remain available 
 
 test("packages keep the registry order and can move across previous source groups", () => {
   const names = ["@keychord/chords-chord", "@keychord/raycast", "@keychord/finder"];
-  const rows = listLibraryPackages(names.map(pkg), new Set(), {});
+  const rows = listLibraryPackages(names.map(pkg), {});
   expect(rows.map((row) => row.name)).toEqual(names);
 
   expect(movePackage(rows, "@keychord/raycast", "@keychord/chords-chord", "after")).toBeUndefined();
@@ -441,7 +398,7 @@ test("packages keep the registry order and can move across previous source group
 
 test("moves among many packages land exactly where they are dropped", () => {
   const names = ["a", "b", "c", "d", "e"];
-  const rows = listLibraryPackages(names.map(pkg), new Set(), {});
+  const rows = listLibraryPackages(names.map(pkg), {});
   expect(movePackage(rows, "a", "d", "after")).toEqual(["b", "c", "d", "a", "e"]);
   expect(movePackage(rows, "a", "d", "before")).toEqual(["b", "c", "a", "d", "e"]);
   expect(movePackage(rows, "e", "b", "before")).toEqual(["a", "e", "b", "c", "d"]);
@@ -466,34 +423,20 @@ test("the packages table lists each package's chord count", () => {
   // Each card lists how many chords it defines, not its version, name or repository.
   expect(html).toContain(">1 chord<");
   expect(html).not.toContain("0.4.1");
-  expect(html).not.toContain("No version");
   expect(html).toContain("the higher one runs.");
   expect(html).toContain(">Raycast</span>");
-  expect(html).not.toContain("Edit Order");
-  expect(html).toContain('aria-label="Reorder ');
+  for (const name of [finder, core, raycast]) {
+    expect(html).toContain(`aria-label="Reorder ${name}"`);
+  }
   expect(html).toContain("press the Up or Down arrow key");
 });
 
-test("every package shows a drag handle without an edit mode", () => {
-  const names = ["@keychord/chords-chord", "@keychord/raycast", "@keychord/finder"];
-  const rows = listLibraryPackages(names.map(pkg), new Set(), {});
-  const html = renderToString(
-    <QueryClientProvider client={new QueryClient()}>
-      <ChordLibrary packages={rows} apps={{}} onReorder={() => {}} />
-    </QueryClientProvider>,
-  );
-  for (const name of names) {
-    expect(html).toContain(`aria-label="Reorder ${name}"`);
-  }
-});
-
 test("package titles use the app or the name after chords-", () => {
-  const entry = (name: string) => listLibraryPackages([pkg(name)], new Set(), {})[0]!;
+  const entry = (name: string) => listLibraryPackages([pkg(name)], {})[0]!;
   expect(packageTitle(entry("@keychord/chords-spotify"))).toBe("Spotify");
   // A manifest's displayName wins over anything inferred from the name.
   const declared = listLibraryPackages(
     [{ ...pkg("@keychord/chords-com.apple.Safari"), displayName: "Safari" }],
-    new Set(),
     {},
   )[0]!;
   expect(packageTitle(declared)).toBe("Safari");
@@ -567,10 +510,9 @@ test("placeholders are configured inside their package, not in a separate sectio
   ];
   const unset = pkg("@keychord/chords-menu");
   unset.compiledChordsFiles["chords/macos.toml"]!.placeholders = [{ name: "<mode>" }];
-  const rows = listLibraryPackages([rift, unset, pkg("@keychord/finder")], new Set(), {});
+  const rows = listLibraryPackages([rift, unset, pkg("@keychord/finder")], {});
   expect(rows.map((row) => row.placeholders.length)).toEqual([1, 1, 0]);
 
-  // The Chords page has no standalone placeholder section any more.
   const page = render([rift]);
   expect(page).not.toContain("Window management prefix");
   // The package's own card holds them, collapsed until the user opens it.
@@ -586,7 +528,7 @@ test("placeholders are configured inside their package, not in a separate sectio
   // Placeholder fields render only once their package is expanded.
   expect(html).not.toContain("Window management prefix");
   // Without onReorder, there is nothing to reorder.
-  expect(html).not.toContain("Edit Order");
+  expect(html).not.toContain('aria-label="Reorder ');
 });
 
 test("a personal package's placeholders are configured in Local Chords", () => {
@@ -595,14 +537,6 @@ test("a personal package's placeholders are configured in Local Chords", () => {
   const html = render([work]);
   expect(html).toContain("Placeholders in work");
   expect(html).toContain("No default: its chords are off until you choose keys");
-});
-
-test("Other sources keeps local folders, without separate repository or monorepo lists", () => {
-  const html = render([pkg("@keychord/finder")]);
-  expect(html).toContain("Other sources");
-  expect(html).toContain("Local folders and third-party packages");
-  expect(html).not.toContain("Chord Repos");
-  expect(html).not.toContain("Monorepos");
 });
 
 test("library keycaps name the configured activation before the chord sequence", () => {

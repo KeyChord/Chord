@@ -26,10 +26,10 @@ import {
   SegmentedControl,
   segmentPanelProps,
 } from "@chord/dev.improve.chord.routes.settings._components.segmented-control";
-import { useId, useMemo, useState } from "react";
+import { useId, useState } from "react";
 import { errorMessage } from "@chord/dev.improve.chord.lib.state/query-client";
 
-export function SettingsChordsPage({ configurePackage }: { configurePackage?: string }) {
+export function SettingsChordsPage() {
   return (
     <StateQueries
       queries={[useChordPackageManagerState(), useDesktopAppManagerState(), useGitRepoStoreState()]}
@@ -39,7 +39,6 @@ export function SettingsChordsPage({ configurePackage }: { configurePackage?: st
           chordPackageManagerData={chordPackageManagerData}
           desktopAppManagerData={desktopAppManagerData}
           gitReposData={gitReposData}
-          configurePackage={configurePackage}
         />
       )}
     </StateQueries>
@@ -52,49 +51,29 @@ export function SettingsChordsPageContent({
   chordPackageManagerData,
   desktopAppManagerData,
   gitReposData,
-  configurePackage,
 }: {
   chordPackageManagerData: NonNullable<ReturnType<typeof useChordPackageManagerState>["data"]>;
   desktopAppManagerData?: NonNullable<ReturnType<typeof useDesktopAppManagerState>["data"]>;
   gitReposData?: NonNullable<ReturnType<typeof useGitRepoStoreState>["data"]>;
-  configurePackage?: string;
 }) {
   const idPrefix = useId();
   const [view, setView] = useState<View>("packages");
   const [search, setSearch] = useState("");
   // Local Chords keeps its own query, so switching tabs doesn't carry a search across.
   const [localSearch, setLocalSearch] = useState("");
-  const { packages, personalPackages, errors, packageRepos } = chordPackageManagerData;
-  const thirdPartyPackages = useMemo(
-    () => chordPackageManagerData.thirdPartyPackages ?? [],
-    [chordPackageManagerData.thirdPartyPackages],
+  const { packages, personalPackages, thirdPartyPackages, errors, packageRepos } =
+    chordPackageManagerData;
+  const apps = desktopAppManagerData?.appsMetadata ?? {};
+  const personalNames = new Set(
+    personalPackages.flatMap((state) => (state.name ? [state.name] : [])),
   );
-  const apps = useMemo(
-    () => desktopAppManagerData?.appsMetadata ?? {},
-    [desktopAppManagerData?.appsMetadata],
+  const libraryPackages = withPackageSources(
+    listLibraryPackages(
+      packages.filter((pkg) => !personalNames.has(pkg.name)),
+      apps,
+    ),
+    { repos: gitReposData?.repos, packageRepos, thirdParty: thirdPartyPackages, errors },
   );
-  const personalNames = useMemo(
-    () => new Set(personalPackages.flatMap((state) => (state.name ? [state.name] : []))),
-    [personalPackages],
-  );
-  const libraryPackages = useMemo(() => {
-    return withPackageSources(
-      listLibraryPackages(
-        packages.filter((pkg) => !personalNames.has(pkg.name)),
-        personalNames,
-        apps,
-      ),
-      { repos: gitReposData?.repos, packageRepos, thirdParty: thirdPartyPackages, errors },
-    );
-  }, [
-    packages,
-    personalNames,
-    apps,
-    gitReposData?.repos,
-    packageRepos,
-    thirdPartyPackages,
-    errors,
-  ]);
   const {
     mutate: setPackageOrder,
     variables: savingOrder,
@@ -141,30 +120,28 @@ export function SettingsChordsPageContent({
           onChange={setView}
           idPrefix={idPrefix}
         />
-        {
-          <label className="mac-search">
-            <Search size={13} aria-hidden="true" />
-            <input
-              aria-label={
-                view === "packages" ? "Search packages and chords" : "Search your chords files"
-              }
-              placeholder="Search"
-              value={view === "packages" ? search : localSearch}
-              onChange={(event) =>
-                (view === "packages" ? setSearch : setLocalSearch)(event.target.value)
-              }
-            />
-            {(view === "packages" ? search : localSearch) && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => (view === "packages" ? setSearch : setLocalSearch)("")}
-              >
-                <X size={13} />
-              </button>
-            )}
-          </label>
-        }
+        <label className="mac-search">
+          <Search size={13} aria-hidden="true" />
+          <input
+            aria-label={
+              view === "packages" ? "Search packages and chords" : "Search your chords files"
+            }
+            placeholder="Search"
+            value={view === "packages" ? search : localSearch}
+            onChange={(event) =>
+              (view === "packages" ? setSearch : setLocalSearch)(event.target.value)
+            }
+          />
+          {(view === "packages" ? search : localSearch) && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => (view === "packages" ? setSearch : setLocalSearch)("")}
+            >
+              <X size={13} />
+            </button>
+          )}
+        </label>
       </div>
 
       <AppsNeedingRelaunch
@@ -174,14 +151,12 @@ export function SettingsChordsPageContent({
 
       <div {...panel("packages")}>
         <PendingApprovals packages={pending} />
-        {/* Opening Chords to configure a package discloses that package in place. */}
         <ChordLibrary
           packages={shownPackages}
           unloaded={[...pending, ...failed]}
           errors={errors}
           apps={apps}
           search={search}
-          initiallyExpanded={configurePackage}
           onReorder={setPackageOrder}
         />
         {packageOrderFailed && (

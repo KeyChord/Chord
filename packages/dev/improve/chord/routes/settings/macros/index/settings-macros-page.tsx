@@ -1,11 +1,5 @@
 import type { ChordMacroEntry, ChordMacroName } from "@chord/dev.improve.chord.lib.typeshare";
 import { useMutation } from "@chord/com.npmjs.tanstack__react-query";
-import {
-  FlexRender,
-  tableFeatures,
-  useTable,
-  type ColumnDef,
-} from "@chord/com.npmjs.tanstack__react-table";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
 import { GroupCard } from "@chord/dev.improve.chord.components.ui.group-card";
 import { KeyLabel } from "@chord/dev.improve.chord.components.ui.kbd";
@@ -22,7 +16,7 @@ import { toast } from "@chord/dev.improve.chord.components.ui.toast";
 import { useDrafts } from "@chord/dev.improve.chord.lib.state/drafts";
 import { errorMessage } from "@chord/dev.improve.chord.lib.state/query-client";
 import { Braces, Hash, Pencil, Trash2 } from "lucide-react";
-import { Fragment, useId, useMemo, useState, type ComponentProps } from "react";
+import { Fragment, useId, useState, type ComponentProps } from "react";
 import { sequenceLines, sequenceToText, textToSequence } from "#macro-sequence-text";
 import { isSaveShortcut } from "#save-shortcut";
 
@@ -101,7 +95,18 @@ export function MacrosContent({ entries }: { entries: ChordMacroEntry[] }) {
               );
             })}
             <p className="mac-row mac-row-muted mac-card-note">
-              <EnterHint />
+              Each new line is an Enter key press;{" "}
+              <kbd>
+                {desktopPlatform === "macos" ? (
+                  <>
+                    <KeyLabel label="⌘" />
+                    <KeyLabel label="↩" />
+                  </>
+                ) : (
+                  "Ctrl+Enter"
+                )}
+              </kbd>{" "}
+              saves.
             </p>
           </GroupCard>
         </div>
@@ -140,94 +145,64 @@ function savedMacro(entry?: ChordMacroEntry): MacroDraft {
   };
 }
 
-const features = tableFeatures({});
-
 /** One row per named macro, in Chord's order (by name); a row being edited becomes its form. */
 function NamedMacroTable({ entries }: { entries: ChordMacroEntry[] }) {
   const [drafts, updateDraft] = useMacroDrafts();
-  const columns = useMemo<ColumnDef<typeof features, ChordMacroEntry>[]>(
-    () => [
-      {
-        id: "name",
-        header: "Name",
-        cell: ({ row }) => (
-          <code className="mac-row-title font-mono">{reference(row.original.target)}</code>
-        ),
-      },
-      {
-        id: "sequence",
-        header: "Sequence",
-        cell: ({ row }) => <SequencePreview sequence={row.original.sequence} />,
-      },
-      {
-        id: "lifetime",
-        header: "Lifetime",
-        cell: ({ row }) => (
-          <span className="mac-row-detail">
-            {row.original.persistent ? "Kept" : "Until restart"}
-          </span>
-        ),
-      },
-      {
-        id: "actions",
-        header: () => <span className="sr-only">Actions</span>,
-        cell: ({ row }) => (
-          <MacroActions
-            entry={row.original}
-            onEdit={() => updateDraft(row.id, () => savedMacro(row.original))}
-          />
-        ),
-      },
-    ],
-    [updateDraft],
-  );
-  const table = useTable({
-    features,
-    columns,
-    data: entries,
-    getRowId: (entry) => reference(entry.target),
-  });
-  const columnCount = columns.length;
   return (
     <table className="mac-table" aria-label="Named macros">
       {entries.length > 0 && (
         <thead>
-          {table.getHeaderGroups().map((group) => (
-            <tr key={group.id}>
-              {group.headers.map((header) => (
-                <th key={header.id} scope="col" data-column={header.column.id}>
-                  <FlexRender header={header} />
-                </th>
-              ))}
-            </tr>
-          ))}
+          <tr>
+            <th scope="col" data-column="name">
+              Name
+            </th>
+            <th scope="col" data-column="sequence">
+              Sequence
+            </th>
+            <th scope="col" data-column="lifetime">
+              Lifetime
+            </th>
+            <th scope="col" data-column="actions">
+              <span className="sr-only">Actions</span>
+            </th>
+          </tr>
         </thead>
       )}
       <tbody>
-        {table.getRowModel().rows.map((row) =>
-          drafts[row.id] ? (
-            <tr key={row.id}>
-              <td colSpan={columnCount}>
-                <NamedMacroEditor
-                  entry={row.original}
-                  onDone={() => updateDraft(row.id, () => null)}
-                />
+        {entries.map((entry) => {
+          const key = reference(entry.target);
+          return drafts[key] ? (
+            <tr key={key}>
+              <td colSpan={4}>
+                <NamedMacroEditor entry={entry} onDone={() => updateDraft(key, () => null)} />
               </td>
             </tr>
           ) : (
-            <tr key={row.id}>
-              {row.getAllCells().map((cell) => (
-                <td key={cell.id} data-column={cell.column.id}>
-                  <FlexRender cell={cell} />
-                </td>
-              ))}
+            <tr key={key}>
+              <td data-column="name">
+                <code className="mac-row-title font-mono">{key}</code>
+              </td>
+              <td data-column="sequence">
+                <SequencePreview sequence={entry.sequence} />
+              </td>
+              <td data-column="lifetime">
+                <span className="mac-row-detail">
+                  {entry.persistent ? "Kept" : "Until restart"}
+                </span>
+              </td>
+              <td data-column="actions">
+                <MacroActions
+                  entry={entry}
+                  onEdit={() => updateDraft(key, () => savedMacro(entry))}
+                />
+              </td>
             </tr>
-          ),
-        )}
+          );
+        })}
       </tbody>
       <tfoot>
         <tr>
-          <td colSpan={columnCount}>
+          <td colSpan={4}>
             <NamedMacroEditor />
           </td>
         </tr>
@@ -249,10 +224,7 @@ function NamedMacroEditor({ entry, onDone }: { entry?: ChordMacroEntry; onDone?:
         entry?.target ?? null,
       ),
     meta: { inlineError: true },
-    onSuccess: () => {
-      updateDraft(key, () => null);
-      onDone?.();
-    },
+    onSuccess: () => updateDraft(key, () => null),
   });
   return (
     <form
@@ -414,25 +386,6 @@ function BufferRow({ digit, entry }: { digit: number; entry?: ChordMacroEntry })
   );
 }
 
-function EnterHint() {
-  return (
-    <>
-      Each new line is an Enter key press;{" "}
-      <kbd>
-        {desktopPlatform === "macos" ? (
-          <>
-            <KeyLabel label="⌘" />
-            <KeyLabel label="↩" />
-          </>
-        ) : (
-          "Ctrl+Enter"
-        )}
-      </kbd>{" "}
-      saves.
-    </>
-  );
-}
-
 /**
  * Enter inserts a line break, which is saved as an Enter key press; the save
  * shortcut submits the form, since Enter no longer does.
@@ -440,7 +393,6 @@ function EnterHint() {
 function SequenceTextarea({
   value,
   onValueChange,
-  className,
   ...props
 }: Omit<ComponentProps<"textarea">, "value" | "onChange" | "rows"> & {
   value: string;
@@ -462,7 +414,7 @@ function SequenceTextarea({
       spellCheck={false}
       autoCapitalize="none"
       autoCorrect="off"
-      className={`mac-field mac-textarea ${className ?? ""}`}
+      className="mac-field mac-textarea"
     />
   );
 }
