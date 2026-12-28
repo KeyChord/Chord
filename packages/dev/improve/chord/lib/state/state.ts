@@ -1,5 +1,4 @@
 import type {
-  AppModeState,
   AppPermissionsState,
   AppSettingsState,
   AppUpdateState,
@@ -19,7 +18,6 @@ import { DEFAULT_ACTIVATION_KEYS } from "#activation-keys";
 import { createStateQuery } from "#state-query";
 
 export interface TauriStates {
-  "app-mode": AppModeState;
   "app-update": AppUpdateState;
   "chord-panel": ChordPanelState;
   "chord-input": ChordInputState;
@@ -33,11 +31,6 @@ export interface TauriStates {
   "desktop-app-manager": DesktopAppManagerState;
 }
 
-/** The query that holds one state, as `{ [stateId]: state }`. */
-export function stateQueryKey(stateId: keyof TauriStates) {
-  return [`tauri-state:${stateId}`] as const;
-}
-
 /**
  * Each state is read and followed on its own, only while something shows it. Together they
  * include every loaded package, and the input buffer, which changes with each key.
@@ -45,7 +38,7 @@ export function stateQueryKey(stateId: keyof TauriStates) {
 function createUseTauriState<K extends keyof TauriStates>(stateId: K) {
   type State = Pick<TauriStates, K>;
   const stateQuery = createStateQuery<State>({
-    key: stateQueryKey(stateId)[0],
+    key: `tauri-state:${stateId}`,
     stateIds: [stateId],
     read: async () => JSON.parse(await taurpc.getStates([stateId])) as State,
     subscribe: (id, onChange) => listen(`state:${id}`, (event) => onChange(event.payload)),
@@ -59,13 +52,10 @@ function createUseTauriState<K extends keyof TauriStates>(stateId: K) {
 
 export const useAppUpdateState = createUseTauriState("app-update");
 export const useChordPanelState = createUseTauriState("chord-panel");
-export const useChordInputState = createUseTauriState("chord-input");
-export const useChordExecutionState = createUseTauriState("chord-execution");
 export const useChordMacrosState = createUseTauriState("chord-macros");
 export const useSettingsState = createUseTauriState("settings");
 export const usePermissionsState = createUseTauriState("permissions");
 export const useGitRepoStoreState = createUseTauriState("git-repos");
-export const useFrontmostState = createUseTauriState("frontmost");
 export const useChordPackageManagerState = createUseTauriState("chord-package-manager");
 export const useDesktopAppManagerState = createUseTauriState("desktop-app-manager");
 

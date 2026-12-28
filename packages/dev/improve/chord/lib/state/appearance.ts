@@ -1,5 +1,6 @@
 import { emitTo } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { read, write } from '#storage';
 
 /** Light, Dark, or the macOS setting (which may itself be Auto). */
 export type Appearance = 'system' | 'light' | 'dark';
@@ -17,20 +18,8 @@ function isAppearance(value: unknown): value is Appearance {
 /** The appearance chosen in Settings, for Settings and the Hint Panel. */
 export function getAppearance(): Appearance {
 	if (windowAppearance !== undefined) return windowAppearance;
-	try {
-		const stored = window.localStorage.getItem(STORAGE_KEY);
-		return isAppearance(stored) ? stored : 'system';
-	} catch {
-		return 'system';
-	}
-}
-
-function store(appearance: Appearance) {
-	try {
-		window.localStorage.setItem(STORAGE_KEY, appearance);
-	} catch {
-		// Without storage the choice still applies until Chord quits.
-	}
+	const stored = read(STORAGE_KEY);
+	return isAppearance(stored) ? stored : 'system';
 }
 
 export function applyClasses(isDark: boolean) {
@@ -93,7 +82,7 @@ export async function refreshAppearance() {
 
 export async function setAppearance(appearance: Appearance) {
 	windowAppearance = appearance;
-	store(appearance);
+	write(STORAGE_KEY, appearance);
 	await refreshAppearance();
 	pendingBroadcast = pendingBroadcast.then(async () => {
 		if (getAppearance() === appearance) {

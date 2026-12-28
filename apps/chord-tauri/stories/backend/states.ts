@@ -1,7 +1,6 @@
 // What Chord's backend reports on a Mac that has finished setup and installed a few packages.
 import type { TauriStates } from '@chord/dev.improve.chord.lib.state';
 import {
-	AppModeState,
 	CapsActivationMode,
 	ChordLayout,
 	type HintPanelState,
@@ -9,14 +8,13 @@ import {
 } from '@chord/dev.improve.chord.lib.typeshare';
 import { chordPackage, hintPanelPackage, samplePackages } from './chords.ts';
 
-/** Every state the backend publishes, including the Hint Panel's own. */
+/** Every state the pages read, including the Hint Panel's own. */
 export interface BackendStates extends TauriStates {
 	'hint-panel': HintPanelState
 }
 
 export function defaultStates(): BackendStates {
 	return {
-		'app-mode': AppModeState.Idle,
 		'app-update': { status: 'idle' },
 		'chord-panel': { isVisible: true, layout: ChordLayout.SidebarLeft },
 		'chord-input': { input: [], quotes: [], inserting: false, blocks: [], openBlock: false },

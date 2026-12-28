@@ -2,6 +2,7 @@
 // the panel reads it each time it draws, so a change applies at the next chord.
 
 import { DRAFTS_KEY_PREFIX } from '#drafts';
+import { read, write } from '#storage';
 
 const COLLAPSE_EARLIER_KEYS_KEY = 'chord-collapse-earlier-keys';
 const TEXT_FONT_KEY = 'chord-panel-text-font';
@@ -31,22 +32,6 @@ export const PANEL_KEY_FONTS = {
 
 export type PanelTextFont = keyof typeof PANEL_TEXT_FONTS;
 export type PanelKeyFont = keyof typeof PANEL_KEY_FONTS;
-
-function read(key: string) {
-	try {
-		return window.localStorage.getItem(key);
-	} catch {
-		return null;
-	}
-}
-
-function write(key: string, value: string) {
-	try {
-		window.localStorage.setItem(key, value);
-	} catch {
-		// Without storage the panel keeps the defaults.
-	}
-}
 
 /** Whether a long chord's earliest keys fold into a trail beside the sidebar's columns. */
 export function getCollapseEarlierKeys(): boolean {
