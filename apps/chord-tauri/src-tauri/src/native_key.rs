@@ -1,9 +1,9 @@
 //! One key press, sent to a single process or posted system-wide, for the built-in `chord`
 //! module. The event carries its own modifiers: keys the user is holding are not part of it.
 
+use crate::app::chord_runner::media_key;
 use crate::models::Key;
 use anyhow::{Context, Result, bail, ensure};
-use keycode::KeyMappingCode;
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
@@ -24,16 +24,12 @@ const SYNTHETIC_EVENT_USER_DATA: i64 = 0xDEAD_BEEF;
 pub struct KeyOptions {
     /// The process that receives the key. Without it the key is posted system-wide, which
     /// is what a hot key registered with the system needs.
-    #[serde(default)]
     pub pid: Option<i32>,
     /// A key by name, as in a chord file's `shortcut`.
-    #[serde(default)]
     pub key: Option<String>,
     /// A macOS virtual key code, including codes that no keyboard has.
-    #[serde(default)]
     pub key_code: Option<u16>,
     /// A character carried in place of a key, for keymaps that match on the character.
-    #[serde(default)]
     pub character: Option<String>,
     #[serde(default)]
     pub modifiers: Vec<String>,
@@ -46,30 +42,10 @@ enum KeySpec {
     Character(char),
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct Modifiers {
-    command: bool,
-    control: bool,
-    option: bool,
-    shift: bool,
-    function: bool,
-}
-
-impl Modifiers {
-    /// Sets the modifier `key` stands for, or reports that it is an ordinary key.
-    fn insert(&mut self, key: Key) -> bool {
-        use KeyMappingCode::*;
-        let held = match key.0 {
-            MetaLeft | MetaRight => &mut self.command,
-            ControlLeft | ControlRight => &mut self.control,
-            AltLeft | AltRight => &mut self.option,
-            ShiftLeft | ShiftRight => &mut self.shift,
-            Fn => &mut self.function,
-            _ => return false,
-        };
-        *held = true;
-        true
-    }
+/// The flag of the modifier `key` stands for, or `None` for an ordinary key.
+fn modifier_flag(key: Key) -> Option<CGEventFlags> {
+    // AppKit and Core Graphics give the modifiers the same bits.
+    media_key::modifier_flag(key.0).map(|flag| CGEventFlags(flag.0 as u64))
 }
 
 impl KeyOptions {
@@ -78,7 +54,7 @@ impl KeyOptions {
             (Some(name), None, None) => {
                 let key = Key::from_str(name)?;
                 ensure!(
-                    !Modifiers::default().insert(key),
+                    modifier_flag(key).is_none(),
                     "`key` must not be a modifier: {name}"
                 );
                 Ok(KeySpec::Named(key))
@@ -95,11 +71,11 @@ impl KeyOptions {
         }
     }
 
-    fn modifier_set(&self) -> Result<Modifiers> {
-        let mut modifiers = Modifiers::default();
+    fn modifier_set(&self) -> Result<CGEventFlags> {
+        let mut modifiers = CGEventFlags::empty();
         for name in &self.modifiers {
-            let known = Key::from_str(name).is_ok_and(|key| modifiers.insert(key));
-            ensure!(known, "unknown modifier: {name}");
+            let flag = Key::from_str(name).ok().and_then(modifier_flag);
+            modifiers |= flag.with_context(|| format!("unknown modifier: {name}"))?;
         }
         Ok(modifiers)
     }
@@ -107,32 +83,20 @@ impl KeyOptions {
 
 /// What the system puts on a key itself (function key, keypad) stays: a hot key on F13 only
 /// matches with it. Only the modifiers are replaced.
-fn event_flags(own: CGEventFlags, modifiers: Modifiers) -> CGEventFlags {
-    let mut flags = own
-        - (CGEventFlags::MaskCommand
-            | CGEventFlags::MaskControl
-            | CGEventFlags::MaskAlternate
-            | CGEventFlags::MaskShift
-            | CGEventFlags::MaskAlphaShift);
-    for (held, flag) in [
-        (modifiers.command, CGEventFlags::MaskCommand),
-        (modifiers.control, CGEventFlags::MaskControl),
-        (modifiers.option, CGEventFlags::MaskAlternate),
-        (modifiers.shift, CGEventFlags::MaskShift),
-        (modifiers.function, CGEventFlags::MaskSecondaryFn),
-    ] {
-        if held {
-            flags |= flag;
-        }
-    }
-    flags
+fn event_flags(own: CGEventFlags, modifiers: CGEventFlags) -> CGEventFlags {
+    let replaced = CGEventFlags::MaskCommand
+        | CGEventFlags::MaskControl
+        | CGEventFlags::MaskAlternate
+        | CGEventFlags::MaskShift
+        | CGEventFlags::MaskAlphaShift;
+    (own - replaced) | modifiers
 }
 
 fn key_event(
     source: &CGEventSource,
     code: u16,
     down: bool,
-    modifiers: Modifiers,
+    modifiers: CGEventFlags,
     text: Option<&[u16]>,
 ) -> Result<CFRetained<CGEvent>> {
     let event = CGEvent::new_keyboard_event(Some(source), code, down)
@@ -201,7 +165,7 @@ mod tests {
 
     #[test]
     fn exactly_one_of_key_key_code_and_character_names_the_key() {
-        use KeyMappingCode::KeyD;
+        use keycode::KeyMappingCode::KeyD;
         assert_eq!(
             options(serde_json::json!({ "key": "d" }))
                 .key_spec()
@@ -253,19 +217,16 @@ mod tests {
         .unwrap();
         assert_eq!(
             modifiers,
-            Modifiers {
-                command: true,
-                control: true,
-                option: true,
-                shift: true,
-                function: false,
-            }
+            CGEventFlags::MaskCommand
+                | CGEventFlags::MaskControl
+                | CGEventFlags::MaskAlternate
+                | CGEventFlags::MaskShift
         );
         assert_eq!(
             options(serde_json::json!({ "keyCode": 13 }))
                 .modifier_set()
                 .unwrap(),
-            Modifiers::default()
+            CGEventFlags::empty()
         );
         for invalid in ["d", "hyper", ""] {
             let options = options(serde_json::json!({ "keyCode": 13, "modifiers": [invalid] }));
@@ -293,14 +254,7 @@ mod tests {
         // What macOS puts on F13, plus a Shift the event must not inherit.
         let own =
             CGEventFlags(0x2000_0000) | CGEventFlags::MaskSecondaryFn | CGEventFlags::MaskShift;
-        let flags = event_flags(
-            own,
-            Modifiers {
-                control: true,
-                option: true,
-                ..Modifiers::default()
-            },
-        );
+        let flags = event_flags(own, CGEventFlags::MaskControl | CGEventFlags::MaskAlternate);
         assert_eq!(
             flags,
             CGEventFlags(0x2000_0000)
@@ -309,7 +263,7 @@ mod tests {
                 | CGEventFlags::MaskAlternate
         );
         assert_eq!(
-            event_flags(CGEventFlags(0), Modifiers::default()),
+            event_flags(CGEventFlags(0), CGEventFlags::empty()),
             CGEventFlags(0)
         );
     }
