@@ -814,17 +814,23 @@ pub fn mouse_button(button: crate::native_input::MouseButton, down: bool) -> Res
 }
 
 fn desktop_entries() -> BTreeMap<String, String> {
-    // Desktop file IDs are the stable launch target used by gtk-launch and XDG.
     let home = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")));
     let data_dirs =
         std::env::var_os("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    desktop_entries_in(home.into_iter().chain(std::env::split_paths(&data_dirs)))
+}
+
+fn desktop_entries_in(data_dirs: impl Iterator<Item = PathBuf>) -> BTreeMap<String, String> {
+    // Desktop file IDs are the stable launch target used by gtk-launch and XDG.
     let mut apps = BTreeMap::new();
-    for directory in home.into_iter().chain(std::env::split_paths(&data_dirs)) {
+    for directory in data_dirs {
         let directory = directory.join("applications");
         for entry in walkdir::WalkDir::new(&directory)
             .max_depth(3)
+            // Flatpak exports its desktop files as symlinks.
+            .follow_links(true)
             .into_iter()
             .filter_map(Result::ok)
         {
@@ -873,6 +879,52 @@ fn desktop_entries() -> BTreeMap<String, String> {
         }
     }
     apps
+}
+
+#[cfg(test)]
+mod desktop_entry_tests {
+    use super::*;
+
+    struct DataDirs(PathBuf);
+
+    impl DataDirs {
+        fn new() -> Self {
+            Self(std::env::temp_dir().join(format!("chord-desktop-{}", uuid::Uuid::new_v4())))
+        }
+
+        fn write(&self, path: &str, contents: &str) {
+            let path = self.0.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, contents).unwrap();
+        }
+
+        fn entries(&self) -> BTreeMap<String, String> {
+            desktop_entries_in(["user", "system"].map(|name| self.0.join(name)).into_iter())
+        }
+    }
+
+    impl Drop for DataDirs {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn lists_symlinked_desktop_files() {
+        let dirs = DataDirs::new();
+        dirs.write("app/org.example.App.desktop", "[Desktop Entry]\nName=Example\n");
+        let applications = dirs.0.join("system/applications");
+        std::fs::create_dir_all(&applications).unwrap();
+        std::os::unix::fs::symlink(
+            "../../app/org.example.App.desktop",
+            applications.join("org.example.App.desktop"),
+        )
+        .unwrap();
+        assert_eq!(
+            dirs.entries(),
+            BTreeMap::from([("desktop.org.example.App".to_owned(), "Example".to_owned())])
+        );
+    }
 }
 
 pub fn installed_apps() -> Vec<crate::api::InstalledApp> {
