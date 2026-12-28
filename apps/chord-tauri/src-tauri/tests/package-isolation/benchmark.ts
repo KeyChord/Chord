@@ -1,5 +1,6 @@
 // Optimized, repeatable A/B measurements using the production package supervisor.
 import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
 
 const repo = Bun.fileURLToPath(new URL("../../../../../", import.meta.url));
 const manifest = Bun.fileURLToPath(new URL("../../Cargo.toml", import.meta.url));
@@ -13,19 +14,12 @@ function option(name: string, fallback: string): string {
 }
 const runs = Number(option("--runs", "3"));
 if (!Number.isInteger(runs) || runs < 1 || runs > 20) throw new Error("--runs must be 1..20");
-const target = Bun.fileURLToPath(
-  new URL(
-    (process.env.CARGO_TARGET_DIR ?? "apps/chord-tauri/src-tauri/target").replace(/\/$/, "") + "/",
-    Bun.pathToFileURL(repo + "/"),
-  ),
-);
-const output = Bun.fileURLToPath(
-  new URL(
-    option(
-      "--output",
-      target + "/package-worker-benchmarks/" + new Date().toISOString().replaceAll(":", "-"),
-    ).replace(/\/$/, "") + "/",
-    Bun.pathToFileURL(repo + "/"),
+const target = resolve(repo, process.env.CARGO_TARGET_DIR ?? "apps/chord-tauri/src-tauri/target");
+const output = resolve(
+  repo,
+  option(
+    "--output",
+    target + "/package-worker-benchmarks/" + new Date().toISOString().replaceAll(":", "-"),
   ),
 );
 await mkdir(output, { recursive: true });

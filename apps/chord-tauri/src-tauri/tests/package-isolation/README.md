@@ -82,17 +82,6 @@ ordinary exceptions, cancellation, removed handlers, and shutdown without respaw
       cargo test --manifest-path apps/chord-tauri/src-tauri/Cargo.toml \
       --lib supervisor_ -- --ignored --nocapture
 
-The original NodeSwift 1.5.1 missing-queue abort has a separate regression.
-Build its two deliberately unsafe fixtures against an existing NodeSwift 1.5.1
-SwiftPM cache, such as the one `chords-menu` creates when it builds:
-
-    bun apps/chord-tauri/src-tauri/tests/package-isolation/build-legacy-probes.ts \
-      ../chords/@keychord/chords-menu/node_modules/.cache/chord/native/swiftpm
-    CHORD_PACKAGE_TEST_HOST="$PWD/apps/chord-tauri/src-tauri/target/debug/chord" \
-      CHORD_LEGACY_NATIVE_FIXTURE=/tmp/chord-legacy-node-swift-probes \
-      CARGO_INCREMENTAL=0 cargo test --manifest-path apps/chord-tauri/src-tauri/Cargo.toml \
-      --lib legacy_node_swift_fatal_error_is_contained -- --ignored --nocapture
-
 ## Performance comparison
 
 On macOS, run the paired benchmark from the repository root:
@@ -140,8 +129,9 @@ because scheduling, background work, and hardware affect the results.
 
 Measured on 2026-10-12: Apple M2 Max, 64 GB RAM, macOS 26.5.2, Rust 1.98,
 embedded Bun 1.4.2. Three release runs, 1000 samples (200 for expensive cases),
-100 warmup calls, four workers. [reference-results.json](./reference-results.json)
-contains the medians, tail latencies, throughput and resource counters.
+100 warmup calls, four workers. The figures in this section are historical: they
+predate the current Bun and Rust versions and later worker changes, such as no
+longer polling an idle worker.
 
 | Case | In-process p50 | Worker p50 | Worker p95 |
 | --- | ---: | ---: | ---: |
