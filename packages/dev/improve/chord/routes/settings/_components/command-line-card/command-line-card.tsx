@@ -70,7 +70,12 @@ function CommandLineCardContent({
           {isCliInstalled && (
             <p role="status" className="mt-1">
               Run <code>{cliCommand} --help</code> to get started. Make sure{" "}
-              <code>/usr/local/bin</code> is in your shell’s PATH.
+              {desktopPlatform === "windows" ? (
+                "your WindowsApps folder"
+              ) : (
+                <code>{desktopPlatform === "macos" ? "/usr/local/bin" : "~/.local/bin"}</code>
+              )}{" "}
+              is in your shell’s PATH.
             </p>
           )}
           {error && (
