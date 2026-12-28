@@ -138,7 +138,7 @@ impl ChordModePanel {
         Ok(())
     }
 
-    pub fn toggle_inspector(&self) -> Result<bool> {
+    pub fn toggle_inspector(&self) -> Result<()> {
         #[cfg(debug_assertions)]
         {
             let window = self
@@ -147,12 +147,10 @@ impl ChordModePanel {
                 .context("Chords window is unavailable")?;
             if window.is_devtools_open() {
                 window.close_devtools();
-                return Ok(false);
+            } else {
+                window.open_devtools();
             }
-            window.open_devtools();
-            Ok(true)
         }
-        #[cfg(not(debug_assertions))]
-        Ok(false)
+        Ok(())
     }
 }

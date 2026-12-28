@@ -469,21 +469,20 @@ impl ChordModePanel {
         }
     }
 
-    pub fn toggle_inspector(&self) -> Result<bool> {
+    pub fn toggle_inspector(&self) -> Result<()> {
         let window = self.get_or_create_window()?;
         if window.is_visible()? {
             window.hide()?;
             #[cfg(debug_assertions)]
             window.close_devtools();
-            Ok(false)
         } else {
             window.show()?;
             window.unminimize()?;
             window.set_focus()?;
             #[cfg(debug_assertions)]
             window.open_devtools();
-            Ok(true)
         }
+        Ok(())
     }
 
     pub fn configure_window_surface(
