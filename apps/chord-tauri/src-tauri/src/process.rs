@@ -77,7 +77,7 @@ pub async fn bounded_output(
     command: &mut Command,
     limit: usize,
     timeout: Duration,
-    priority: ChildPriority,
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] priority: ChildPriority,
 ) -> Result<BoundedOutput> {
     command
         .kill_on_drop(true)
@@ -90,6 +90,7 @@ pub async fn bounded_output(
 
     let mut child = command.spawn().context("failed to spawn child process")?;
     let child_id = child.id();
+    #[cfg(target_os = "macos")]
     if let (ChildPriority::Chord, Some(pid)) = (priority, child_id) {
         crate::scheduling::give_application_role(pid);
     }
@@ -121,7 +122,6 @@ pub async fn bounded_output(
     let Ok(output) = run else {
         process_group.kill();
         let _ = child.kill().await;
-        let _ = child.wait().await;
         bail!("command timed out after {} seconds", timeout.as_secs());
     };
     // After any other failure the guard stops whatever is left.
@@ -259,6 +259,11 @@ impl Drop for ChildProcessGroupGuard {
 mod tests {
     use super::*;
 
+    /// Keeps at most 128 bytes of each stream.
+    async fn run(command: &mut Command, timeout: Duration) -> Result<BoundedOutput> {
+        bounded_output(command, 128, timeout, ChildPriority::Ordinary).await
+    }
+
     #[tokio::test]
     async fn bounds_both_output_streams_while_draining_the_child() {
         let mut command = Command::new("sh");
@@ -266,14 +271,7 @@ mod tests {
             .arg("-c")
             .arg("i=0; while [ $i -lt 4096 ]; do printf x; printf y >&2; i=$((i + 1)); done");
 
-        let output = bounded_output(
-            &mut command,
-            128,
-            Duration::from_secs(5),
-            ChildPriority::Ordinary,
-        )
-        .await
-        .unwrap();
+        let output = run(&mut command, Duration::from_secs(5)).await.unwrap();
 
         assert!(output.status.success());
         assert!(output.stdout.is_truncated());
@@ -287,14 +285,9 @@ mod tests {
         let mut command = Command::new("sh");
         command.arg("-c").arg("sleep 30");
 
-        let error = bounded_output(
-            &mut command,
-            128,
-            Duration::from_millis(50),
-            ChildPriority::Ordinary,
-        )
-        .await
-        .unwrap_err();
+        let error = run(&mut command, Duration::from_millis(50))
+            .await
+            .unwrap_err();
 
         assert!(error.to_string().contains("timed out"));
     }
@@ -311,13 +304,7 @@ mod tests {
             .arg("(while [ -e \"$1\" ]; do head -c 100000 /dev/zero; done) &")
             .arg("sh")
             .arg(&running);
-        let output = bounded_output(
-            &mut command,
-            128,
-            Duration::from_secs(60),
-            ChildPriority::Ordinary,
-        )
-        .await;
+        let output = run(&mut command, Duration::from_secs(60)).await;
         std::fs::remove_file(running).unwrap();
         assert!(output.unwrap().status.success());
     }
@@ -339,14 +326,7 @@ mod tests {
             .arg("sh")
             .arg(&done);
 
-        let output = bounded_output(
-            &mut command,
-            128,
-            Duration::from_secs(60),
-            ChildPriority::Ordinary,
-        )
-        .await
-        .unwrap();
+        let output = run(&mut command, Duration::from_secs(60)).await.unwrap();
         assert!(output.status.success());
         assert_eq!(output.stdout.to_lossy_text(), "started\n");
         assert!(!done.exists());
