@@ -248,6 +248,7 @@ function NamedMacroEditor({ entry, onDone }: { entry?: ChordMacroEntry; onDone?:
         textToSequence(text),
         entry?.target ?? null,
       ),
+    meta: { inlineError: true },
     onSuccess: () => {
       updateDraft(key, () => null);
       onDone?.();
@@ -362,10 +363,12 @@ function BufferRow({ digit, entry }: { digit: number; entry?: ChordMacroEntry })
     );
   const save = useMutation({
     mutationFn: () => taurpc.setChordMacro(target, sequence, null),
+    meta: { inlineError: true },
     onSuccess: () => updateDraft(key, () => null),
   });
   const clear = useMutation({
     mutationFn: () => taurpc.removeChordMacro(target),
+    meta: { inlineError: true },
     onSuccess: () => updateDraft(key, () => null),
   });
   const pending = save.isPending || clear.isPending;
@@ -501,7 +504,7 @@ function reference(target: ChordMacroName) {
 
 function MacroError({ error }: { error: unknown }) {
   return (
-    <p role="alert" className="mac-row-subtitle text-destructive">
+    <p role="alert" className="mac-row-subtitle wrap-anywhere whitespace-pre-wrap text-destructive">
       {errorMessage(error, "Could not update this macro. Try again.")}
     </p>
   );

@@ -140,7 +140,10 @@ function PlaceholderRow({ entry, app }: { entry: PlaceholderEntry; app?: Desktop
           {pathslug !== ALL_APPS_PATHSLUG && <> · {pathslug}</>}
         </span>
         {error && (
-          <span role="alert" className="mac-row-subtitle text-destructive">
+          <span
+            role="alert"
+            className="mac-row-subtitle wrap-anywhere whitespace-pre-wrap text-destructive"
+          >
             {errorMessage(error)}
           </span>
         )}

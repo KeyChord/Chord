@@ -20,7 +20,7 @@ function CommandLineCardContent({
   settingsData: NonNullable<ReturnType<typeof useSettingsState>["data"]>;
 }) {
   const { cliCommand, isCliInstalled } = settingsData;
-  const install = useMutation({ mutationFn: taurpc.installCli });
+  const install = useMutation({ mutationFn: taurpc.installCli, meta: { inlineError: true } });
   // Updates the settings state; the command may be added or removed outside Chord.
   const refresh = useQuery({
     queryKey: ["cli-installation"],
