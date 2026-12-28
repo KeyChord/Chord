@@ -15,7 +15,12 @@ pub(crate) fn handle_host_request(
     use serde_json::Value as Json;
     // Workers can now call these APIs concurrently; allocation and storage must stay atomic.
     static HOST_REQUEST_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
-    let _host_guard = HOST_REQUEST_LOCK.lock();
+    // A click holds the one pointer until its press ends, so only other mouse input waits for it.
+    static MOUSE_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let _host_guard = match &request {
+        HostRequest::Mouse(_) => MOUSE_LOCK.lock(),
+        _ => HOST_REQUEST_LOCK.lock(),
+    };
     let input = match &request {
         HostRequest::Press(key) => Some((key, true, false)),
         HostRequest::Release(key) => Some((key, false, true)),
