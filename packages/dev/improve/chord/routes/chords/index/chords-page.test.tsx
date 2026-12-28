@@ -193,7 +193,7 @@ for (const layout of [ChordLayout.SidebarLeft, ChordLayout.FloatingBottom]) {
   test(`${layout} shows insert-mode text in place of the open quote`, () => {
     const render = (activationKeys?: ActivationKeys) => renderToString(<ChordsPageContent
       activationKeys={activationKeys}
-      chordInputData={{ input: ["Digit3", "Quote"], quotes: ["Hello, World"], inserting: true, blocks: [], openBlock: false, description: "Insert mode · Caps+Space closes the quote · Esc cancels" }}
+      chordInputData={{ input: ["Digit0", "Digit3", "Quote"], quotes: ["Hello, World"], inserting: true, blocks: [], openBlock: false, description: "Insert mode · Caps+Space closes the quote · Esc cancels" }}
       chordPanelData={{ isVisible: true, layout }}
       frontmostData={{ filePickerActive: false }}
       hintPanelData={{ packages: [] }}
@@ -357,7 +357,7 @@ test("the frontmost app's chords show when paths have Windows separators", () =>
 
 test("the floating panel keeps insert-mode quote text between its quote keys", () => {
   const html = renderToString(<ChordsPageContent
-    chordInputData={{ input: ["Digit3", "Quote", "Quote"], quotes: ["Hello, World"], inserting: false, blocks: [], openBlock: false }}
+    chordInputData={{ input: ["Digit0", "Digit3", "Quote", "Quote"], quotes: ["Hello, World"], inserting: false, blocks: [], openBlock: false }}
     chordPanelData={{ isVisible: true, layout: ChordLayout.FloatingBottom }}
     frontmostData={{ filePickerActive: false }}
     hintPanelData={{ packages: [] }}
