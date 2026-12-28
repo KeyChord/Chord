@@ -1,6 +1,6 @@
 ---
 name: jujutsu
-description: "**REQUIRED** - Always activate FIRST on any git/VCS operations (commit, status, branch, push, etc.), especially when HEAD is detached. If `.jj/` exists -> this is a Jujutsu (jj) repo - raw git commands can corrupt data. Essential git safety instructions inside. DO NOT IGNORE."
+description: "How to use Jujutsu (jj) safely. Read it before any commit, push, branch or history command in a checkout that has a `.jj` folder. Not for plain Git checkouts: without `.jj`, use Git and don't install jj."
 allowed-tools: Bash(jj *)
 ---
 

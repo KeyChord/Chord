@@ -10,12 +10,17 @@ When the Mac is overloaded, or Leon has paused local tests, run tests on GitHub'
 
 # Version control
 
-- This checkout uses Jujutsu (`jj`) with a colocated Git repository. Read [the jujutsu skill](./.agents/skills/jujutsu/SKILL.md) before version-control operations; use `jj` in this checkout.
-- `trunk` is the default branch and integration bookmark. Repository-local configuration makes `trunk()` resolve to `trunk@origin`, `jj pull` fetch and rebase onto `trunk`, and `jj push` advance and push `trunk` to the latest described, non-empty mutable ancestor of `@`.
-- `staging` publishes beta prereleases and `production` publishes stable releases. Advance these branches only when explicitly asked to release.
-- Use `jj --no-pager` for output and `jj --no-pager diff --git` for unified diffs. Describe changes with `jj describe -m "…"` to avoid opening an editor.
-- Preserve unrelated working-copy changes from the user's or other agents' parallel work. Do not create, split, switch, rebase, squash, restore, or abandon revisions to isolate task changes in a shared working copy. These protections take precedence over the skill's generic commit-refinement workflow.
-- Push only when requested. See [development.md](./development.md#version-control) for setup and everyday commands.
+- Look for a `.jj` folder first. Where there is one, use Jujutsu (`jj`), and read [the jujutsu skill](./.agents/skills/jujutsu/SKILL.md) before you do. Where there is none, the checkout is a plain Git clone: use Git. Don't install `jj` or run `jj git init` in it.
+- `trunk` is the default branch. `staging` publishes beta prereleases and `production` publishes stable releases, so move those two only when asked to release.
+- Other sessions work in the same checkout, and their unfinished edits are in it. Commit by path, `git commit -m "…" -- <your files>` (`git add <file>` first for a new one), and look at `git show --stat` afterwards. If somebody else has edits in a file that you changed too, commit only your hunks. Never `git add -A`, `commit -a`, stash, reset, restore or clean, and don't rewrite commits to isolate your work.
+- When asked to push: `git push origin HEAD:trunk`, or `jj push` with Jujutsu. If it's rejected, rebase in a worktree, not in the shared checkout.
+- Make a worktree at `.orca/worktrees/<name>` inside this repository: `git worktree add .orca/worktrees/<name> -b <name>`. Never beside the repository or in a temporary folder.
+
+See [development.md](./development.md#version-control) for setting up Jujutsu.
+
+# This Mac is in use
+
+Chord controls the keyboard of the Mac you run on, and somebody is typing on it. Without asking first, don't post keys or clicks (`osascript … keystroke`, `cliclick`), run a chord, change the key mapping (`hidutil property --set`), toggle Caps Lock, or quit, start or restart Chord and its services. Reading is fine: logs, `hidutil property --get`, `defaults read`, `ps`. Test with unit tests or in the macOS VM. If only such a step can fix or prove something, say which one and ask.
 
 # About
 
@@ -45,6 +50,12 @@ Run app commands from the repo root with `vpx _dev`, `vpx _build`, etc. Project 
 - Relative source imports are not allowed inside flatcap packages. Declare local `#...` subpath imports in `package.json`; import other packages by their workspace name.
 - A path segment starting with `_` is internal and may only be imported by packages sharing the prefix before that segment. A path segment starting with `__` is private to its parent package.
 - Each package declares its own direct runtime and workspace dependencies.
+
+# Code rules
+
+- Wait for the event, never in a loop with a delay: no `setInterval`, no `setTimeout` or `Bun.sleep` between checks, no `requestAnimationFrame` loop, no fixed pause that should be long enough. Use what reports the change: a `MutationObserver` in a page, `fs.watch` for a file, `exited` of a process, an Accessibility or NSWorkspace notification. One timer as the deadline that makes it fail is fine. Older handlers still poll; don't copy them.
+- What a click starts goes through `useMutation` (`@chord/com.npmjs.tanstack__react-query`), the clipboard and opening a link too: the query client shows a toast when a mutation fails. Never a loose promise such as `void navigator.clipboard.writeText(…)`, or a `.catch` that hides the error.
+- Fix an app's incompatibility for every app that behaves like it. No lists of app names or bundle IDs.
 
 # Architecture
 

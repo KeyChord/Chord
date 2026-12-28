@@ -448,6 +448,16 @@
         "@types/react-dom": "^19.3.0",
       },
     },
+    "packages/dev/improve/chord/configs/agent-evals": {
+      "name": "@chord/dev.improve.chord.configs.agent-evals",
+      "version": "0.0.0",
+      "bin": {
+        "_agent-evals": "./_agent-evals.ts",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.4.3",
+      },
+    },
     "packages/dev/improve/chord/configs/dev": {
       "name": "@chord/dev.improve.chord.configs.dev",
       "version": "0.0.0",
@@ -1136,6 +1146,8 @@
     "@chord/dev.improve.chord.components.ui.toast": ["@chord/dev.improve.chord.components.ui.toast@workspace:packages/dev/improve/chord/components/ui/toast"],
 
     "@chord/dev.improve.chord.components.ui.tooltip": ["@chord/dev.improve.chord.components.ui.tooltip@workspace:packages/dev/improve/chord/components/ui/tooltip"],
+
+    "@chord/dev.improve.chord.configs.agent-evals": ["@chord/dev.improve.chord.configs.agent-evals@workspace:packages/dev/improve/chord/configs/agent-evals"],
 
     "@chord/dev.improve.chord.configs.dev": ["@chord/dev.improve.chord.configs.dev@workspace:packages/dev/improve/chord/configs/dev"],
 
