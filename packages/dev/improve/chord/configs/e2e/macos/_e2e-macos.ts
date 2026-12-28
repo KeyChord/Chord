@@ -10,7 +10,7 @@
  * from the website to using a first chord by itself, and `fresh` with `ui` lets a person or an
  * agent do the same one step at a time.
  */
-import { readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { makeDmg } from "@chord/dev.improve.chord.configs.release.macos/make-dmg";
@@ -171,7 +171,7 @@ async function resolveDmg(): Promise<string> {
   }
   const target = join(APP_DIR, "src-tauri/target");
   const dirs = [join(E2E_DIR, "build"), join(target, "release/bundle/dmg")];
-  for (const entry of readdirSync(target, { withFileTypes: true })) {
+  for (const entry of existsSync(target) ? readdirSync(target, { withFileTypes: true }) : []) {
     if (entry.isDirectory()) dirs.push(join(target, entry.name, "release/bundle/dmg"));
   }
   const dmgs = dirs.flatMap((dir) => {
