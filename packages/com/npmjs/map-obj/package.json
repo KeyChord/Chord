@@ -1,8 +1,0 @@
-{
-  "name": "@chord/com.npmjs.map-obj",
-  "type": "module",
-  "exports": "./+.ts",
-  "dependencies": {
-    "map-obj": "^7.0.0"
-  }
-}

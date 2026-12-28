@@ -2,7 +2,6 @@
   "name": "@chord/com.npmjs.tanstack__router-plugin",
   "type": "module",
   "exports": {
-    ".": "./+.ts",
     "./vite": "./+vite.ts"
   },
   "dependencies": {
