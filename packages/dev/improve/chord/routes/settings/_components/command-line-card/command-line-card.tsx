@@ -24,7 +24,7 @@ export function CommandLineCard() {
   return (
     <StateQueries queries={[useSettingsState()]}>
       {({ cliCommand, isCliInstalled }) => (
-        <Card size="sm">
+        <Card>
           {/* The page header already names and explains this page. */}
           <CardContent className="preference-group">
             <div className="preference-row">

@@ -29,7 +29,7 @@ export function AppIcon({
   return (
     <Tooltip>
       <TooltipTrigger>{icon}</TooltipTrigger>
-      <TooltipContent sideOffset={8}>{tooltip}</TooltipContent>
+      <TooltipContent offset={8}>{tooltip}</TooltipContent>
     </Tooltip>
   );
 }

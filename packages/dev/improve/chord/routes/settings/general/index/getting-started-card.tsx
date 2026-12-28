@@ -16,7 +16,7 @@ export function GettingStartedCard() {
     onSuccess: () => void navigate({ to: "/onboarding" }),
   });
   return (
-    <Card size="sm">
+    <Card>
       <CardHeader>
         <CardTitle>Getting Started</CardTitle>
       </CardHeader>

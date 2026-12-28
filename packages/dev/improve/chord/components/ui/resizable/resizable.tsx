@@ -30,8 +30,4 @@ function ResizableHandle({ className, ...props }: ResizablePrimitive.SeparatorPr
 }
 
 export { ResizableHandle, ResizablePanel, ResizablePanelGroup };
-export {
-  usePanelRef,
-  type PanelImperativeHandle,
-  type PanelSize,
-} from "@chord/com.npmjs.react-resizable-panels";
+export { usePanelRef } from "@chord/com.npmjs.react-resizable-panels";

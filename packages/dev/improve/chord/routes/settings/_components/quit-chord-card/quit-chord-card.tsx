@@ -14,7 +14,7 @@ export function QuitChordCard() {
   });
 
   return (
-    <Card size="sm">
+    <Card>
       <CardHeader>
         <CardTitle>App Control</CardTitle>
       </CardHeader>

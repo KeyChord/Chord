@@ -1,6 +1,6 @@
 import { Tooltip as HeroTooltip } from "@heroui/react/tooltip";
 import { cn } from "@chord/com.npmjs.utils-cn";
-import type { ComponentProps, ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { cloneElement } from "react";
 
 const Tooltip = HeroTooltip;
@@ -22,10 +22,5 @@ function TooltipTrigger({
     />
   );
 }
-function TooltipContent({
-  sideOffset = 4,
-  ...props
-}: ComponentProps<typeof HeroTooltip.Content> & { sideOffset?: number }) {
-  return <HeroTooltip.Content {...props} offset={sideOffset} />;
-}
+const TooltipContent = HeroTooltip.Content;
 export { Tooltip, TooltipTrigger, TooltipContent };

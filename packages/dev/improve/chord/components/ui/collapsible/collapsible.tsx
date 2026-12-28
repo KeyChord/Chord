@@ -3,7 +3,6 @@ import type { ComponentProps } from "react";
 
 function Collapsible({
   open,
-  defaultOpen,
   onOpenChange,
   ...props
 }: Omit<
@@ -11,17 +10,9 @@ function Collapsible({
   "isExpanded" | "defaultExpanded" | "onExpandedChange"
 > & {
   open?: boolean;
-  defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
-  return (
-    <Disclosure
-      {...props}
-      isExpanded={open}
-      defaultExpanded={defaultOpen}
-      onExpandedChange={onOpenChange}
-    />
-  );
+  return <Disclosure {...props} isExpanded={open} onExpandedChange={onOpenChange} />;
 }
 const CollapsibleTrigger = Disclosure.Trigger;
 const CollapsibleContent = Disclosure.Content;

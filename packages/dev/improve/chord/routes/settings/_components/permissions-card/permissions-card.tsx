@@ -18,7 +18,7 @@ export function PermissionsCard() {
   return (
     <StateQueries queries={[usePermissionsState()]}>
       {(permissions) => (
-        <Card size="sm">
+        <Card>
           <CardHeader>
             <CardTitle>Permissions</CardTitle>
           </CardHeader>

@@ -2,19 +2,9 @@ import { cn } from "@chord/com.npmjs.utils-cn";
 import { Card as HeroCard } from "@heroui/react/card";
 import type { ComponentProps } from "react";
 
-function Card({
-  className,
-  size = "default",
-  children,
-  ...props
-}: ComponentProps<"div"> & { size?: "default" | "sm" }) {
+function Card({ className, children, ...props }: ComponentProps<"div">) {
   return (
-    <HeroCard
-      {...props}
-      data-slot="card"
-      data-size={size}
-      className={cn("gap-4 rounded-xl text-sm", size === "sm" && "gap-3", className)}
-    >
+    <HeroCard {...props} data-slot="card" className={cn("gap-3 rounded-xl text-sm", className)}>
       {children}
     </HeroCard>
   );
@@ -43,13 +33,4 @@ function CardDescription({ className, ...props }: ComponentProps<"p">) {
 function CardContent(props: ComponentProps<"div">) {
   return <HeroCard.Content {...props} data-slot="card-content" />;
 }
-function CardFooter({ className, ...props }: ComponentProps<"div">) {
-  return (
-    <HeroCard.Footer
-      {...props}
-      data-slot="card-footer"
-      className={cn("flex items-center gap-2", className)}
-    />
-  );
-}
-export { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter };
+export { Card, CardHeader, CardTitle, CardDescription, CardContent };

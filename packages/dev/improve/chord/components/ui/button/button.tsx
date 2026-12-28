@@ -12,13 +12,9 @@ const variants = {
 } as const;
 const sizes = {
   default: "h-8 px-2.5",
-  xs: "h-6 px-2 text-xs",
   sm: "h-7 px-2.5 text-[0.8rem]",
   lg: "h-9 px-3",
-  icon: "size-8 p-0",
-  "icon-xs": "size-6 p-0",
   "icon-sm": "size-7 p-0",
-  "icon-lg": "size-9 p-0",
 } as const;
 type ButtonProps = Omit<ComponentProps<typeof HeroButton>, "variant" | "size" | "className"> & {
   variant?: keyof typeof variants;
@@ -41,10 +37,9 @@ function Button({
       {...props}
       data-slot="button"
       data-variant={variant}
-      data-size={size}
       variant={variants[variant]}
       size="sm"
-      isIconOnly={size.startsWith("icon")}
+      isIconOnly={size === "icon-sm"}
       isDisabled={disabled ?? isDisabled}
       className={cn(
         "gap-1.5 rounded-lg",
@@ -56,4 +51,3 @@ function Button({
   );
 }
 export { Button };
-export type { ButtonProps };

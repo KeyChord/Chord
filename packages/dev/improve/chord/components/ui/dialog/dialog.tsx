@@ -4,10 +4,9 @@ import type { ComponentProps } from "react";
 
 function Dialog({
   open,
-  onOpenChange,
   ...props
 }: Omit<ComponentProps<typeof Modal>, "isOpen"> & { open?: boolean }) {
-  return <Modal {...props} isOpen={open} onOpenChange={onOpenChange} />;
+  return <Modal {...props} isOpen={open} />;
 }
 function DialogContent({
   children,

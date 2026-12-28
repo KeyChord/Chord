@@ -26,7 +26,7 @@ function UpdatesCard() {
       : settings.data?.betaUpdatesEnabled === true;
 
   return (
-    <Card size="sm">
+    <Card>
       <CardHeader>
         <CardTitle>Updates</CardTitle>
       </CardHeader>

@@ -63,7 +63,7 @@ export function LaunchOnLoginCard() {
           settings.activationKeys?.leader === "Tab" || settings.activationKeys?.push === "Tab";
         return (
           <>
-            <Card size="sm">
+            <Card>
               <CardHeader>
                 <CardTitle>Application</CardTitle>
               </CardHeader>
@@ -106,7 +106,7 @@ export function LaunchOnLoginCard() {
               </CardContent>
             </Card>
 
-            <Card size="sm">
+            <Card>
               <CardHeader>
                 <CardTitle>Hint Panel</CardTitle>
               </CardHeader>

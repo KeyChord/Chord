@@ -3,12 +3,7 @@ import { Description } from "@heroui/react/description";
 import { Button } from "@chord/dev.improve.chord.components.ui.button";
 import type { ComponentProps, ReactNode } from "react";
 
-function AlertDialog({
-  open,
-  ...props
-}: Omit<ComponentProps<typeof HeroAlertDialog>, "isOpen"> & { open?: boolean }) {
-  return <HeroAlertDialog {...props} isOpen={open} />;
-}
+const AlertDialog = HeroAlertDialog;
 /** Pass `isOpen` and `onOpenChange` to open it without a trigger, such as from a menu item. */
 function AlertDialogContent({
   children,

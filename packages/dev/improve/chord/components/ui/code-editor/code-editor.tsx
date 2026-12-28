@@ -28,7 +28,6 @@ export interface CodeEditorDiagnostic {
 	from: number
 	to: number
 	message: string
-	severity?: 'error' | 'warning' | 'info'
 }
 
 const tomlLanguage = StreamLanguage.define(toml);
@@ -209,7 +208,7 @@ export function CodeEditor({
 					from: clamp(diagnostic.from),
 					to: clamp(Math.max(diagnostic.from, diagnostic.to)),
 					message: diagnostic.message,
-					severity: diagnostic.severity ?? 'error',
+					severity: 'error',
 				})),
 			),
 		);

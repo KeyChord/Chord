@@ -52,7 +52,7 @@ export function LocalFoldersCard() {
   const error = addLocalChordFolderMutation.error ?? pickLocalChordFolderMutation.error;
 
   return (
-    <Card size="sm">
+    <Card>
       <CardHeader>
         <CardTitle>Local Folders</CardTitle>
         <CardDescription>

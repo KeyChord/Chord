@@ -76,7 +76,7 @@ export function PackageActions({
           >
             <Ellipsis />
           </Button>
-          <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuContent className="w-48">
             {repo ? (
               <DropdownMenuItem
                 onSelect={() =>

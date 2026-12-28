@@ -1,4 +1,3 @@
-import { cn } from "@chord/com.npmjs.utils-cn";
 import { Label } from "@chord/dev.improve.chord.components.ui.label";
 import { Switch as HeroSwitch } from "@heroui/react/switch";
 import type { ComponentProps, ReactNode } from "react";
@@ -8,38 +7,18 @@ type SwitchProps = Omit<
   "size" | "className" | "children" | "isSelected" | "defaultSelected" | "isDisabled" | "onChange"
 > & {
   checked?: boolean;
-  defaultChecked?: boolean;
   disabled?: boolean;
   onCheckedChange?: (checked: boolean) => void;
-  size?: "sm" | "default";
-  className?: string;
 };
-function Switch({
-  id,
-  className,
-  checked,
-  defaultChecked,
-  disabled,
-  onCheckedChange,
-  size = "default",
-  "aria-label": ariaLabel,
-  "aria-labelledby": labelledBy,
-  "aria-describedby": describedBy,
-  ...props
-}: SwitchProps) {
+function Switch({ checked, disabled, onCheckedChange, ...props }: SwitchProps) {
   return (
     <HeroSwitch
       {...props}
-      id={id}
-      aria-label={ariaLabel}
-      aria-labelledby={labelledBy}
-      aria-describedby={describedBy}
       isSelected={checked}
-      defaultSelected={defaultChecked}
       isDisabled={disabled}
       onChange={onCheckedChange}
-      size={size === "default" ? "md" : "sm"}
-      className={cn("shrink-0", className)}
+      size="md"
+      className="shrink-0"
     >
       <HeroSwitch.Content>
         <HeroSwitch.Control>

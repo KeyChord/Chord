@@ -45,7 +45,7 @@ export function ActivationTriggerCard() {
   const push = activationKeyName(shown.push);
   const disabled = !settings || save.isPending;
   return (
-    <Card size="sm">
+    <Card>
       <CardHeader>
         <CardTitle>Keyboard Shortcuts</CardTitle>
       </CardHeader>
