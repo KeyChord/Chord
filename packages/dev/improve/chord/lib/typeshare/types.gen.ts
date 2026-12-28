@@ -99,7 +99,6 @@ export interface BuiltinChordAction {
 	argument?: string;
 }
 
-/** The action that a chord can define. */
 export type ChordAction = 
 	| { type: "shortcut", content: ShortcutChordAction }
 	| { type: "shell", content: ShellChordAction }
@@ -111,11 +110,9 @@ export interface Chord {
 	rawTrigger: string;
 	/** The keys that make up the chord (extracted from the TOML key) */
 	trigger: { keys: string[] } | { regex: string };
-	/** A mandatory chord name */
 	name: string;
 	/** The relative index of the chord inside the TOML file */
 	index: number;
-	/** A list of actions (as fallbacks) to execute when the chord is triggered */
 	actions: ChordAction[];
 	/**
 	 * A catch-all, such as the `/(.*)` launcher: it runs only when no ordinary chord matches,
@@ -136,21 +133,11 @@ export interface ChordInputEvent {
 	quotes: string[];
 }
 
-/** The action that a chord task is meant to execute. */
 export type ChordTaskAction = 
 	| { type: "shortcut", content: ShortcutChordAction }
 	| { type: "shell", content: ShellChordAction }
 	| { type: "handler", content: HandlerChordAction }
 	| { type: "type", content: TypeChordAction };
-
-export interface ChordActionTask {
-	packageName: string;
-	initiatorFilePathslug: FilePathslug;
-	/** The event that triggered the task. */
-	event: ChordInputEvent;
-	action: ChordTaskAction;
-	numTimes: number;
-}
 
 export interface RunningChordLoop {
 	id: number;
@@ -204,7 +191,6 @@ export interface ChordInputState {
 	instantMode?: boolean;
 	/** The chord currently being pressed down. */
 	pressedInputEvent?: ChordInputEvent;
-	/** The chord that is "active" */
 	selectedInputEvent?: ChordInputEvent;
 	/** Resolved action name for the current buffer or the last executed chord. */
 	description?: string;
@@ -497,21 +483,6 @@ export interface ParsedChordsFile {
 	 * depends on the actual TOML structure and not how we parse it.
 	 */
 	raw: RawChordsFile;
-}
-
-/**
- * Mapping of all the relevant files for a chord package.
- * 
- * The on-disk location is kept out of the serialized form so the frontend never learns
- * where a package is installed; the engines need it (`root`) to import modules from disk.
- */
-export interface RawChordPackage {
-	/** The dirname is needed for inferring the chord package name when package.json isn't present */
-	dirname: string;
-	packageJsonContents?: string;
-	chordsFilesContents: Record<FilePathslug, string>;
-	jsFilesContents: Record<FilePathslug, string>;
-	binFilesContents: Record<FilePathslug, number[]>;
 }
 
 export interface ShellChordAction {

@@ -37,7 +37,6 @@ pub struct Chord {
     /// The relative index of the chord inside the TOML file
     pub index: u32,
 
-    /// A list of actions (as fallbacks) to execute when the chord is triggered
     pub actions: Vec<ChordAction>,
 
     /// A catch-all, such as the `/(.*)` launcher: it runs only when no ordinary chord matches,

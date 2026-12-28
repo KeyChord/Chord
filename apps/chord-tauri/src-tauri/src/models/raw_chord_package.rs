@@ -1,22 +1,13 @@
 use super::FilePathslug;
-use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use typeshare::typeshare;
 
 /// Mapping of all the relevant files for a chord package.
-///
-/// The on-disk location is kept out of the serialized form so the frontend never learns
-/// where a package is installed; the engines need it (`root`) to import modules from disk.
-#[typeshare]
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct RawChordPackage {
     /// The dirname is needed for inferring the chord package name when package.json isn't present
     pub dirname: String,
     /// Absolute path of the package directory.
-    #[serde(skip)]
-    #[typeshare(skip)]
     pub root: PathBuf,
     pub package_json_contents: Option<String>,
 
