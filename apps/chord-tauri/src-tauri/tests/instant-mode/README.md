@@ -89,7 +89,7 @@ Use an isolated development profile and load `tests/instant-mode/fixture` (relat
 to `apps/chord-tauri/src-tauri`) as its local chord package. These fixture actions
 only append markers to `/tmp/chord-leon562-native.log`; `-` is deliberately a
 runnable sentinel named `UNEXPECTED_PREFIX`. Avoid conflicting installed `-`
-bindings in that profile. Focus Finder for the local regression case. Start a fresh
+bindings in that profile. Focus Finder for scenarios 2 and 8. Start a fresh
 fixture log before each scenario, and inspect it with:
 
 ```sh
@@ -104,9 +104,9 @@ this task has not done so.
    Lock. Type `-`: the log stays empty. Press and hold `a`: one `-a` marker must
    appear before releasing `a`. Tap `a` twice more, then `b`: expect exactly `-a`,
    `-a`, `-a`, `-b`. Release Right Command: the chord ends. No `UNEXPECTED_PREFIX`.
-2. **Letters and Spotlight:** start with Caps + Command and tap `a`: expect `a` alone.
-   Hold Space, type `bc`, release Space: expect `bc`, and Spotlight must not open.
-   Left Command + Space outside a chord still opens Spotlight.
+2. **Letters and Spotlight:** in Finder, start with Caps + Command and tap `a`: expect
+   `a` alone. Hold Space, type `bc`, release Space: expect `bc`, and Spotlight must not
+   open. Left Command + Space outside a chord still opens Spotlight.
 3. **Buffer with Space:** Caps + Command, `-`, hold Space, type `ab`, release Space:
    expect `-ab`. Then tap `c` with Command still held: expect `-c`.
 4. **Command during Caps + Space:** Caps + Space, type `-wm`, press Right Command,

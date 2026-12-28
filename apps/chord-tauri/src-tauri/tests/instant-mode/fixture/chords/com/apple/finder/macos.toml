@@ -1,2 +1,6 @@
+name = "LEON-562 Finder"
+
 [chords]
 'gde' = { name = 'LEON-562 local block regression', shell = "printf '%s\\n' 'gde' >> /tmp/chord-leon562-native.log" }
+'a' = { name = 'LEON-562 a', shell = "printf '%s\\n' 'a' >> /tmp/chord-leon562-native.log" }
+'bc' = { name = 'LEON-562 bc', shell = "printf '%s\\n' 'bc' >> /tmp/chord-leon562-native.log" }

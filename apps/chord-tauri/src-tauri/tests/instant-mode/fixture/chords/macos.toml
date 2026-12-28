@@ -1,3 +1,5 @@
+name = "LEON-562"
+
 [chords]
 '-' = { name = 'LEON-562 -', shell = "printf '%s\\n' 'UNEXPECTED_PREFIX' >> /tmp/chord-leon562-native.log" }
 '-a' = { name = 'LEON-562 -a', shell = "printf '%s\\n' '-a' >> /tmp/chord-leon562-native.log" }
@@ -10,3 +12,7 @@
 '-wmcd' = { name = 'LEON-562 -wmcd', shell = "printf '%s\\n' '-wmcd' >> /tmp/chord-leon562-native.log" }
 '-;' = { name = 'LEON-562 -;', shell = "printf '%s\\n' '-;' >> /tmp/chord-leon562-native.log" }
 '-/' = { name = 'LEON-562 -/', shell = "printf '%s\\n' '-/' >> /tmp/chord-leon562-native.log" }
+'-c' = { name = 'LEON-562 -c', shell = "printf '%s\\n' '-c' >> /tmp/chord-leon562-native.log" }
+'-wm' = { name = 'LEON-562 -wm', shell = "printf '%s\\n' '-wm' >> /tmp/chord-leon562-native.log" }
+'-r=' = { name = 'LEON-562 -r=', shell = "printf '%s\\n' '-r=' >> /tmp/chord-leon562-native.log" }
+'-r-' = { name = 'LEON-562 -r-', shell = "printf '%s\\n' '-r-' >> /tmp/chord-leon562-native.log" }
