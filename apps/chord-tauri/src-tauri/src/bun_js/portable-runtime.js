@@ -156,10 +156,10 @@ function chordModule(root, host, launches, terminations) {
     for (let i = 0; parts[i] === "js" && parts[i + 1]?.startsWith("@") && parts[i + 3] === "js"; i += 3) {
       prefix.push(parts[i + 1], parts[i + 2]);
     }
-    if (prefix.length && value.startsWith("target/")) {
-      return join(packageRoot, "target", ...prefix, value);
-    }
-    return join(packageRoot, ...prefix, value);
+    if (!prefix.length) return join(packageRoot, value);
+    // Vendoring copies each top folder of a package to <folder>/@scope/name.
+    const [top] = value.split(/[\\/]+/);
+    return join(packageRoot, top, ...prefix, value);
   }
 
   Bun.plugin({
@@ -263,7 +263,8 @@ async function serve(address, token) {
       const handler = handlers.get(action.handlerId);
       if (!handler) throw new Error(`Handler ID '${action.handlerId}' not found in registry`);
       let scope;
-      if (action.sequenceId !== null) {
+      // A TOML payload leaves out the fields that are null in a JSON one.
+      if (action.sequenceId != null) {
         scope = sequences.get(action.sequenceId);
         if (!scope) {
           scope = new Map();
@@ -273,11 +274,11 @@ async function serve(address, token) {
       for (let i = 0; i < count; i++) {
         const result = await handler.apply({
           focusedAppId: app_id,
-          focusedWindowId: action.focusedWindowId,
+          focusedWindowId: action.focusedWindowId ?? null,
           input: action.input,
           event: keyboardEvent(action.keyboardEvent),
         }, action.eventArgs.map((arg) => resolveArgument(arg, scope)));
-        if (action.assignTo !== null) {
+        if (action.assignTo != null) {
           if (!scope) throw new Error("Return-value assignment requires a chord matching interval");
           scope.set(action.assignTo, result);
         }
