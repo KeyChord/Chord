@@ -74,7 +74,22 @@ pub fn installed_executable(executable: PathBuf, env: &tauri::Env) -> PathBuf {
 #[cfg(windows)]
 fn command_script(executable: &Path) -> String {
     let path = executable.to_string_lossy().replace('%', "%%");
-    format!("@echo off\r\n\"{path}\" %*\r\n")
+    if path.is_ascii() {
+        return format!("@echo off\r\n\"{path}\" %*\r\n");
+    }
+    // cmd.exe reads each line in the console's code page. The path needs UTF-8, but Chord must run
+    // in the original code page, which stays set in the terminal afterwards.
+    [
+        "@echo off",
+        "setlocal",
+        "for /f \"tokens=2 delims=:.\" %%c in ('chcp') do set \"chord_code_page=%%c\"",
+        "chcp 65001 >nul",
+        &format!("set \"chord_executable={path}\""),
+        "chcp %chord_code_page% >nul",
+        "endlocal & \"%chord_executable%\" %*",
+        "",
+    ]
+    .join("\r\n")
 }
 
 #[cfg(target_os = "macos")]
@@ -133,6 +148,27 @@ mod tests {
             Path::new("/usr/bin/chord"),
             "the AppImage is another program's"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn runs_an_executable_in_a_non_ascii_folder() {
+        let root = std::env::temp_dir().join(format!("chord-cli-José-日本-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let executable = root.join("chord.exe");
+        let system = std::env::var_os("SystemRoot").unwrap();
+        fs::copy(
+            Path::new(&system).join("System32/hostname.exe"),
+            &executable,
+        )
+        .unwrap();
+        let destination = root.join("bin/chord.cmd");
+        install(&executable, &destination).unwrap();
+        assert!(is_installed(&destination, &executable).unwrap());
+        let output = std::process::Command::new(&destination).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(!output.stdout.is_empty());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(unix)]
