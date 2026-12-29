@@ -92,6 +92,7 @@ export function OnboardingPage() {
         <PermissionStep
           {...numbers("permission")}
           paneName={info.data?.accessibilityPaneName ?? "Accessibility"}
+          mustBeAddedByHand={info.data?.mustBeAddedByHand ?? false}
           onBack={() => setStep("welcome")}
           onSkip={() => finishFrom("permission")}
         />

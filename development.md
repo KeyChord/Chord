@@ -168,7 +168,7 @@ export const UpdateAvailable: Story = {
 	args: { path: '/settings/general' },
 	parameters: backend({
 		states: { 'app-update': { status: 'available', update: { version: '0.5.0' } } },
-		procedures: { getOnboardingInfo: () => ({ needsMoveToApplications: true, accessibilityPaneName: 'Privacy & Security' }) },
+		procedures: { getOnboardingInfo: () => ({ needsMoveToApplications: true, accessibilityPaneName: 'Privacy & Security', mustBeAddedByHand: false }) },
 	}),
 };
 ```

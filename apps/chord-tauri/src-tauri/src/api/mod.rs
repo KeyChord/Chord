@@ -32,6 +32,8 @@ pub struct OnboardingInfo {
     pub needs_move_to_applications: bool,
     /// What this version of macOS calls the System Settings page that lists Chord.
     pub accessibility_pane_name: String,
+    /// macOS shows no prompt and leaves Chord off that page until the user adds it there.
+    pub must_be_added_by_hand: bool,
 }
 
 #[derive(Debug, Serialize, Type)]
