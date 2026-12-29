@@ -262,6 +262,9 @@ jobs:
           # build directory, however it's signed: "Apple could not verify Chord is free of malware".
           bun "$scripts/_check-load-paths.ts" "$PWD/$app" \
             || { echo "::error::the app could load code from outside itself; see above"; exit 1; }
+          # Without the JIT entitlement the app works, but its Bun is slow and has no bun:ffi.
+          bun "$scripts/_check-jit.ts" "$PWD/$app" \
+            || { echo "::error::the signed app's Bun has no JIT; see above"; exit 1; }
           dmg="$out/Chord-$suffix.dmg"
           notarizing=false
           if [ "${{ steps.signing.outputs.signed }}" = true ] && [ -n "${APPLE_ID:-}" ]; then

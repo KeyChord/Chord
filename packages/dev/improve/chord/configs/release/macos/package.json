@@ -4,6 +4,7 @@
 	"version": "0.0.0",
 	"private": true,
 	"bin": {
+		"_check-jit": "./_check-jit.ts",
 		"_check-load-paths": "./_check-load-paths.ts",
 		"_gen-dmg-background": "./_gen-dmg-background.ts",
 		"_make-dmg": "./_make-dmg.ts",
@@ -12,6 +13,7 @@
 	},
 	"imports": {
 		"#dmg-layout": "./dmg-layout.ts",
+		"#jit": "./jit.ts",
 		"#load-paths": "./load-paths.ts",
 		"#make-dmg": "./make-dmg.ts",
 		"#notarize": "./notarize.ts"

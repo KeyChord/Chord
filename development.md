@@ -908,6 +908,12 @@ only to development builds (`tauri_build::is_dev()`), so a `tauri build` binary 
 runtime. The release workflow and `vpx _release-macos` stop before publishing if
 `vpx _check-load-paths <app>` finds a library or rpath outside the app and the system.
 
+They also stop if `vpx _check-jit <app>`, which runs a script on the signed app's own Bun, finds no
+JIT. The hardened runtime refuses it without the `allow-jit` entitlement, and Bun then falls back to
+its interpreter without a word: 0.4.8 shipped like that, with slow handlers and no `bun:ffi`.
+`vpx _dev` and `cargo test` can't show this, because neither signs with the hardened runtime;
+`_setup-dev` builds do.
+
 CI cannot build the vendored Bun itself — that takes ~30 minutes. Instead
 [`KeyChord/rbun`](https://github.com/KeyChord/rbun) builds `libbun_embed.dylib` when Bun or its patches
 change and publishes it in a `bun-embed-<sha>-abi<version>` release; Chord's workflow downloads it and

@@ -8,11 +8,20 @@
 
         Library validation is off because packages' native add-ons load in this process and are
         signed by their authors, not by us: with it on, macOS refuses every one. Packages already
-        run code here, so trusting what you install protects you either way. The rest of the
-        hardened runtime stays on. For a sandboxed distribution use Entitlements.sandbox.plist
-        via tauri.sandbox.conf.json; native handlers are unavailable there.
+        run code here, so trusting what you install protects you either way.
+
+        JIT is on because the embedded Bun runs package handlers in this executable. Without it the
+        hardened runtime refuses JavaScriptCore's MAP_JIT memory, and Bun quietly falls back to
+        its interpreter: handlers that compute run several times slower, and `bun:ffi` throws.
+        `vpx _check-jit` checks a signed app for this.
+
+        The rest of the hardened runtime stays on. For a sandboxed distribution use
+        Entitlements.sandbox.plist via tauri.sandbox.conf.json; native handlers are unavailable
+        there.
     -->
     <key>com.apple.security.automation.apple-events</key>
+    <true/>
+    <key>com.apple.security.cs.allow-jit</key>
     <true/>
     <key>com.apple.security.cs.disable-library-validation</key>
     <true/>

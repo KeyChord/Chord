@@ -2,8 +2,8 @@
 /* eslint-disable no-console -- This release CLI writes progress and usage to stdout. */
 /**
  * macOS release pipeline for the full-power build: after `tauri build` produces the signed .app,
- * re-sign it with Entitlements.plist (which lets packages' native add-ons load; see the note
- * there), then produce the DMG and updater artifact ourselves.
+ * re-sign it with Entitlements.plist (which lets packages' native add-ons load and Bun use its
+ * JIT; see the notes there), then produce the DMG and updater artifact ourselves.
  *
  * Environment:
  *   APPLE_SIGNING_IDENTITY   overrides bundle.macOS.signingIdentity from tauri.conf.json, whose
@@ -12,6 +12,7 @@
  *   CHORD_NOTARY_PROFILE, or APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID  enables notarization + stapling
  *   CODESIGN_NO_TIMESTAMP=1  skips the trusted timestamp (offline builds)
  */
+import { jitProblem } from "#jit";
 import { describeStrayLoadPath, strayLoadPaths } from "#load-paths";
 import { makeDmg } from "#make-dmg";
 import { assessNotarization, notarize, notaryCredentials } from "#notarize";
@@ -62,6 +63,8 @@ if (strayPaths.length > 0) {
 console.log("re-signing app bundle with Entitlements.plist");
 await $`codesign --force --options runtime ${timestampArgs} --entitlements ${path.join(srcTauri, "Entitlements.plist")} --sign ${identity} ${app}`;
 await $`codesign --verify --deep --strict --verbose=2 ${app}`;
+const problem = await jitProblem(app);
+if (problem) throw new Error(`${app} can't run packages at full speed: ${problem}`);
 
 const outDir = path.join(srcTauri, "target/release/bundle/chord-release");
 fs.rmSync(outDir, { recursive: true, force: true });
