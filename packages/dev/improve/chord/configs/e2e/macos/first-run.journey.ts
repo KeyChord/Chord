@@ -195,32 +195,42 @@ journey.step("quitting partway through picks up where setup left off", async () 
 });
 
 journey.step("the permission steps match what macOS shows, and setup comes back", async () => {
-  await screen.waitForText("Device Control and Data Access");
+  await screen.waitForText(/System . App Protection Override/);
   await screen.clickText(button("Open System Settings"));
-  await screen.waitForText("would like to control this Mac", { timeoutMs: 15_000 });
-  // This window's button has changed by now, so this is the one in macOS's message.
-  await screen.clickText(button("Open System Settings"));
-  const list = center(await screen.waitForText("Apps with this access", { timeoutMs: 15_000 }));
-  const chordRow = await waitForChordRow(list.y);
-  await vnc.click(chordRow.x + SWITCH_OFFSET, chordRow.y);
+  // Since 27.3 macOS shows no prompt and lists no app until someone adds it.
+  const list = center(await screen.waitForText("will appear here", { timeoutMs: 30_000 }));
+  await vnc.click(list.x + ADD_OFFSET.x, list.y + ADD_OFFSET.y);
+  const requested = center(await screen.waitForText("Recently Requested", { timeoutMs: 15_000 }));
+  await vnc.click(requested.x, requested.y + MENU_ITEM_HEIGHT);
+  await screen.clickText(button("Override System Protections"), { timeoutMs: 15_000 });
+  await acknowledgeEachItem();
+  await screen.clickText(ALLOW_OVERRIDE);
   await screen.authorize();
   await screen.waitForText("Make your first chord", { timeoutMs: 20_000 });
   expect(await frontApp()).toBe("com.leonsilicon.chord");
 });
 
-/** From the middle of "Chord" in its row to the switch at the far end of the row. */
-const SWITCH_OFFSET = 757;
+const ALLOW_OVERRIDE = /^\s*Allow System . App Protection Override\s*$/;
+/** From the middle of the empty list's text to the + below it. */
+const ADD_OFFSET = { x: -448, y: 70 };
+const MENU_ITEM_HEIGHT = 42;
+/** From the middle of an item's OK to the scrollbar. */
+const SCROLLBAR_OFFSET = 130;
 
-async function waitForChordRow(belowY: number) {
-  const row = await waitFor(
-    "Chord on the permission page",
-    async () =>
-      (await screen.read()).find(
-        (box) => button("Chord").test(box.text) && center(box).y > belowY,
-      ),
-    { timeoutMs: 15_000, intervalMs: 1_000 },
-  );
-  return center(row);
+/** Clicks OK next to everything macOS lists; its Allow button stays off until then. */
+async function acknowledgeEachItem() {
+  await screen.waitForText(/^\s*OK\s*$/, { timeoutMs: 15_000 });
+  for (let page = 0; page < 4; page++) {
+    const boxes = await screen.read();
+    const items = boxes.filter((box) => /^\s*OK\s*$/i.test(box.text)).map(center);
+    for (const { x, y } of items) await vnc.click(x, y);
+    const allow = boxes.find((box) => ALLOW_OVERRIDE.test(box.text));
+    const x = items[0]?.x;
+    if (!allow || x === undefined) return;
+    // The VM's VNC server ignores the scroll wheel; a click below the scrollbar's knob pages down.
+    await vnc.click(x + SCROLLBAR_OFFSET, center(allow).y - 86);
+    await Bun.sleep(1_000);
+  }
 }
 
 journey.step("choosing an app makes a first chord", async () => {
@@ -241,7 +251,8 @@ journey.step("practice explains letting go too soon", async () => {
 });
 
 journey.step("practice notices the wrong chord", async () => {
-  await screen.chord("/x");
+  // Not one with a /: the default packages search Spotlight for whatever follows it.
+  await screen.chord("zz");
   await screen.waitForText("give it another try", { timeoutMs: 10_000 });
 });
 
@@ -259,36 +270,12 @@ async function waitForFront(bundleId: string) {
   });
 }
 
-journey.step("a chord pack can be added without developer tools", async () => {
-  await screen.clickText(button("Continue"));
-  await screen.waitForText("Want chords for the apps you use?");
-  await screen.waitForText("AeroSpace Chords");
-  const { x, y } = center((await screen.find("AeroSpace Chords"))!);
-  const add = (await screen.read()).find(
-    (box) => button("Add").test(box.text) && Math.abs(center(box).y - y) < 40 && center(box).x > x,
-  );
-  if (!add) throw new Error("no Add button next to AeroSpace Chords");
-  const workers = await packageWorkers();
-  await vnc.click(center(add).x, center(add).y);
-  await screen.waitForText("Added", { timeoutMs: 120_000 });
-  expect(await asksForDeveloperTools()).toBe(false);
-  // Only the new pack loads: reloading the others would start a worker for each. Theirs may have
-  // exited meanwhile, as idle workers do.
-  const after = await packageWorkers();
-  expect(after.filter((pid) => !workers.includes(pid)).length).toBeLessThanOrEqual(1);
-});
-
-/** Process IDs of the package workers that are running. */
-async function packageWorkers(): Promise<string[]> {
-  const { stdout } = await guest.run("pgrep -f 'Contents/MacOS/chord __package-worker'", { check: false });
-  return stdout.split("\n").filter(Boolean);
-}
-
 journey.step("finishing leaves Chord ready, and starting at login", async () => {
   await screen.clickText(button("Continue"));
   await screen.waitForText("You're all set");
   await screen.clickText(button("Finish"));
   await screen.waitForText("Local Chords", { timeoutMs: 15_000 });
+  expect(await asksForDeveloperTools()).toBe(false);
   const store = await guest.readFile(
     `${guest.home}/Library/Application Support/com.leonsilicon.chord/app-state.json`,
   );
@@ -334,7 +321,7 @@ journey.step("a menu bar chord from the default packages works", async () => {
     return;
   }
   // Its handler runs Swift through a native add-on.
-  await screen.chord("=0.");
+  await screen.chord(";b0.");
   await screen.waitForText("About This Mac", { timeoutMs: 10_000 });
   vnc.key(Keysym.Escape, true);
   vnc.key(Keysym.Escape, false);
