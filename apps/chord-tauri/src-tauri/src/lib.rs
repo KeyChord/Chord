@@ -52,11 +52,6 @@ tauri_panel! {
     })
 }
 
-#[cfg_attr(mobile, tauri_app::mobile_entry_point)]
-pub fn run() {
-    run_app();
-}
-
 pub fn run_app() {
     run_app_with_cli_command(None);
 }
@@ -222,21 +217,11 @@ fn run_app_with_cli_command(startup_command: Option<tauri_app::scripting::CliApp
                 log::error!("Failed to show settings window for existing instance: {error}");
             }
         }))
-        .plugin({
-            #[cfg(target_os = "macos")]
-            {
-                tauri_plugin_autostart::Builder::new()
-                    .macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent)
-                    .args(["--autostart"])
-                    .build()
-            }
-            #[cfg(not(target_os = "macos"))]
-            {
-                tauri_plugin_autostart::Builder::new()
-                    .args(["--autostart"])
-                    .build()
-            }
-        })
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .args(["--autostart"])
+                .build(),
+        )
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())

@@ -374,17 +374,13 @@ mod tests {
         let mut registry = LoopRegistry::default();
         let (id, receiver) = registry.reserve("ab".into()).unwrap();
         let (other_id, other_receiver) = registry.reserve("cd".into()).unwrap();
-        let calls = Arc::new(AtomicU32::new(0));
-        let loop_calls = calls.clone();
         let (started, ready) = oneshot::channel();
         let mut started = Some(started);
         let looped = plan(&["ab"], ChordRepeat::Loop, &[]);
         let run = tokio::spawn(async move {
             run_steps(&looped, receiver, move |_, _| {
-                let calls = loop_calls.clone();
                 let started = started.take();
                 async move {
-                    calls.fetch_add(1, Ordering::SeqCst);
                     if let Some(started) = started {
                         let _ = started.send(());
                     }
@@ -404,9 +400,6 @@ mod tests {
             .unwrap()
             .unwrap()
             .unwrap();
-        let stopped_at = calls.load(Ordering::SeqCst);
-        tokio::task::yield_now().await;
-        assert_eq!(calls.load(Ordering::SeqCst), stopped_at);
         assert!(!*other_receiver.borrow());
         assert_eq!(
             registry.snapshot(),

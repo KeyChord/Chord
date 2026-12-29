@@ -28,12 +28,6 @@ pub struct ChordJsPackage {
     pub reads_window: bool,
 }
 
-pub struct ChordJsPackageBuilder {
-    name: String,
-    root: PathBuf,
-    handle: AppHandle,
-}
-
 /// Bun may report a module's real path after traversing a package-store symlink. Keep
 /// package-relative/native resolution anchored to the registered path inside the store.
 pub fn package_module_relative_path(root: &Path, module: &Path) -> Option<PathBuf> {
@@ -48,12 +42,24 @@ pub fn package_module_relative_path(root: &Path, module: &Path) -> Option<PathBu
 }
 
 impl ChordJsPackage {
-    pub fn builder(handle: AppHandle, name: &str, root: PathBuf) -> ChordJsPackageBuilder {
-        ChordJsPackageBuilder {
+    /// `pinned`: the files on disk can't change until the next load.
+    pub async fn load(
+        handle: AppHandle,
+        name: &str,
+        root: PathBuf,
+        files: HashMap<FilePathslug, String>,
+        pinned: bool,
+    ) -> Result<Self> {
+        crate::bun_js::package_worker::reset_package(handle, name.to_string(), root.clone())
+            .await?;
+
+        Ok(Self {
             name: name.to_string(),
+            // A worker that restarts imports files as they are by then, edits included.
+            reads_window: !pinned || may_read_window(&files),
+            files: files.into_keys().collect(),
             root,
-            handle,
-        }
+        })
     }
 
     #[cfg(test)]
@@ -64,16 +70,6 @@ impl ChordJsPackage {
             root,
             reads_window: true,
         }
-    }
-
-    /// The package directory on disk.
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
-    /// Absolute paths of every JS file in the package.
-    pub fn file_paths(&self) -> impl Iterator<Item = PathBuf> + '_ {
-        self.files.iter().map(|pathslug| self.root.join(pathslug))
     }
 
     /// Resolves a handler file to the absolute on-disk path imported by Bun.
@@ -94,7 +90,6 @@ impl ChordJsPackage {
         let path = Path::new(chords_file_pathslug.as_os_str());
         let components: Vec<_> = path.components().collect();
 
-        // 1. Determine the JS root based on the directory structure
         let js_root = if components.len() >= 4
             && components[0].as_os_str() == "chords"
             && components[1]
@@ -117,7 +112,6 @@ impl ChordJsPackage {
             anyhow::bail!("Path does not match a recognized chords directory structure");
         };
 
-        // 2. Join the target file (e.g., "file.js") to our resolved root
         Ok(js_root.join(file))
     }
 }
@@ -239,30 +233,6 @@ fn is_known_module(files: &HashMap<FilePathslug, String>, importer: &Path, modul
     matches!(module, "chord" | "bun")
         || module.starts_with("bun:")
         || (module.starts_with("node:") && !loads_code)
-}
-
-impl ChordJsPackageBuilder {
-    /// `pinned`: the files on disk can't change until the next load.
-    pub async fn load(
-        self,
-        files: HashMap<FilePathslug, String>,
-        pinned: bool,
-    ) -> Result<ChordJsPackage> {
-        crate::bun_js::package_worker::reset_package(
-            self.handle.clone(),
-            self.name.clone(),
-            self.root.clone(),
-        )
-        .await?;
-
-        Ok(ChordJsPackage {
-            name: self.name,
-            // A worker that restarts imports files as they are by then, edits included.
-            reads_window: !pinned || may_read_window(&files),
-            files: files.into_keys().collect(),
-            root: self.root,
-        })
-    }
 }
 
 #[cfg(test)]

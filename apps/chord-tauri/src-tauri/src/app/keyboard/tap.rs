@@ -715,7 +715,6 @@ fn run_tap(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keycode::KeyMappingCode;
 
     const SHIFT: i64 = 0x38;
     const RIGHT_SHIFT: i64 = 0x3C;
@@ -724,21 +723,20 @@ mod tests {
     const FUNCTION: i64 = 0x3F;
     const CAPS_LOCK: i64 = 0x39;
 
-    fn key(code: KeyMappingCode) -> Key {
-        Key(code)
+    /// Decodes a first press, release or flags change while Chord has the Caps key remapped.
+    fn decode_remapped(
+        kind: CGEventType,
+        keycode: i64,
+        flags: u64,
+        previous: Option<u64>,
+    ) -> Option<TapEvent> {
+        decode_tap_event(true, kind, keycode, flags, false, previous)
     }
 
     #[test]
     fn a_modifier_chord_does_not_know_still_reaches_other_apps() {
         let changed = |previous: u64, flags: u64| {
-            decode_tap_event(
-                true,
-                CGEventType::FlagsChanged,
-                0xFFFF,
-                flags,
-                false,
-                Some(previous),
-            )
+            decode_remapped(CGEventType::FlagsChanged, 0xFFFF, flags, Some(previous))
         };
         // Forwarded: some modifier went down or came up.
         assert_eq!(changed(0, NX_CONTROLMASK), None);
@@ -759,19 +757,12 @@ mod tests {
             NX_CONTROLMASK | NX_ALPHASHIFTMASK,
         ] {
             assert_eq!(
-                decode_tap_event(
-                    true,
-                    CGEventType::KeyDown,
-                    SPACE_KEYCODE,
-                    flags,
-                    false,
-                    None
-                ),
+                decode_remapped(CGEventType::KeyDown, SPACE_KEYCODE, flags, None),
                 Some(TapEvent::ControlSpacePressed)
             );
         }
 
-        let space = Some(TapEvent::Key(KeyEvent::Press(key(KeyMappingCode::Space))));
+        let space = Some(TapEvent::Key(KeyEvent::Press(Key(KeyMappingCode::Space))));
         for flags in [
             0,
             NX_ALPHASHIFTMASK,
@@ -780,14 +771,7 @@ mod tests {
             NX_CONTROLMASK | NX_ALTERNATEMASK,
         ] {
             assert_eq!(
-                decode_tap_event(
-                    true,
-                    CGEventType::KeyDown,
-                    SPACE_KEYCODE,
-                    flags,
-                    false,
-                    None
-                ),
+                decode_remapped(CGEventType::KeyDown, SPACE_KEYCODE, flags, None),
                 space
             );
         }
@@ -800,11 +784,11 @@ mod tests {
                 true,
                 None,
             ),
-            Some(TapEvent::Repeat(key(KeyMappingCode::Space)))
+            Some(TapEvent::Repeat(Key(KeyMappingCode::Space)))
         );
         assert_eq!(
-            decode_tap_event(true, CGEventType::KeyUp, SPACE_KEYCODE, 0, false, None),
-            Some(TapEvent::Key(KeyEvent::Release(key(KeyMappingCode::Space))))
+            decode_remapped(CGEventType::KeyUp, SPACE_KEYCODE, 0, None),
+            Some(TapEvent::Key(KeyEvent::Release(Key(KeyMappingCode::Space))))
         );
     }
 
@@ -812,28 +796,28 @@ mod tests {
     fn decodes_left_and_right_modifiers_from_device_bits() {
         assert_eq!(
             decode_flags_changed(SHIFT, NX_SHIFTMASK | NX_DEVICELSHIFTKEYMASK),
-            Some(KeyEvent::Press(key(KeyMappingCode::ShiftLeft)))
+            Some(KeyEvent::Press(Key(KeyMappingCode::ShiftLeft)))
         );
         // Left shift released while right shift is still held.
         assert_eq!(
             decode_flags_changed(SHIFT, NX_SHIFTMASK | NX_DEVICERSHIFTKEYMASK),
-            Some(KeyEvent::Release(key(KeyMappingCode::ShiftLeft)))
+            Some(KeyEvent::Release(Key(KeyMappingCode::ShiftLeft)))
         );
         assert_eq!(
             decode_flags_changed(RIGHT_SHIFT, NX_SHIFTMASK | NX_DEVICERSHIFTKEYMASK),
-            Some(KeyEvent::Press(key(KeyMappingCode::ShiftRight)))
+            Some(KeyEvent::Press(Key(KeyMappingCode::ShiftRight)))
         );
         assert_eq!(
             decode_flags_changed(RIGHT_COMMAND, 0),
-            Some(KeyEvent::Release(key(KeyMappingCode::MetaRight)))
+            Some(KeyEvent::Release(Key(KeyMappingCode::MetaRight)))
         );
         assert_eq!(
             decode_flags_changed(FUNCTION, NX_SECONDARYFNMASK),
-            Some(KeyEvent::Press(key(KeyMappingCode::Fn)))
+            Some(KeyEvent::Press(Key(KeyMappingCode::Fn)))
         );
         assert_eq!(
             decode_flags_changed(FUNCTION, 0),
-            Some(KeyEvent::Release(key(KeyMappingCode::Fn)))
+            Some(KeyEvent::Release(Key(KeyMappingCode::Fn)))
         );
     }
 
@@ -841,11 +825,11 @@ mod tests {
     fn falls_back_to_generic_bits_for_virtual_keyboards() {
         assert_eq!(
             decode_flags_changed(CONTROL, NX_CONTROLMASK),
-            Some(KeyEvent::Press(key(KeyMappingCode::ControlLeft)))
+            Some(KeyEvent::Press(Key(KeyMappingCode::ControlLeft)))
         );
         assert_eq!(
             decode_flags_changed(CONTROL, 0),
-            Some(KeyEvent::Release(key(KeyMappingCode::ControlLeft)))
+            Some(KeyEvent::Release(Key(KeyMappingCode::ControlLeft)))
         );
     }
 
@@ -858,9 +842,9 @@ mod tests {
 
     #[test]
     fn maps_virtual_keycodes_to_chord_keys() {
-        assert_eq!(key_from_keycode(0x31), Some(key(KeyMappingCode::Space)));
-        assert_eq!(key_from_keycode(0x39), Some(key(KeyMappingCode::CapsLock)));
-        assert_eq!(key_from_keycode(0x00), Some(key(KeyMappingCode::KeyA)));
+        assert_eq!(key_from_keycode(0x31), Some(Key(KeyMappingCode::Space)));
+        assert_eq!(key_from_keycode(0x39), Some(Key(KeyMappingCode::CapsLock)));
+        assert_eq!(key_from_keycode(0x00), Some(Key(KeyMappingCode::KeyA)));
         assert_eq!(key_from_keycode(0x7FFF), None);
     }
 
@@ -876,14 +860,8 @@ mod tests {
         let decoded: Vec<_> = reports
             .into_iter()
             .map(|(keycode, flags)| {
-                let event = decode_tap_event(
-                    true,
-                    CGEventType::FlagsChanged,
-                    keycode,
-                    flags,
-                    false,
-                    Some(previous),
-                );
+                let event =
+                    decode_remapped(CGEventType::FlagsChanged, keycode, flags, Some(previous));
                 previous = flags;
                 event
             })
@@ -898,11 +876,11 @@ mod tests {
         );
         // The key itself follows as usual, and turning Caps Lock off works the same.
         assert_eq!(
-            decode_tap_event(true, CGEventType::KeyUp, 0x31, ON, false, Some(ON)),
-            Some(TapEvent::Key(KeyEvent::Release(key(KeyMappingCode::Space))))
+            decode_remapped(CGEventType::KeyUp, 0x31, ON, Some(ON)),
+            Some(TapEvent::Key(KeyEvent::Release(Key(KeyMappingCode::Space))))
         );
         assert_eq!(
-            decode_tap_event(true, CGEventType::FlagsChanged, 0x31, OFF, false, Some(ON)),
+            decode_remapped(CGEventType::FlagsChanged, 0x31, OFF, Some(ON)),
             Some(TapEvent::CapsLockChanged)
         );
     }
@@ -911,25 +889,18 @@ mod tests {
     fn a_lock_report_is_recognized_by_its_flags_not_its_keycode() {
         // An idle keyboard whose last key was Shift reports with Shift's code.
         assert_eq!(
-            decode_tap_event(true, CGEventType::FlagsChanged, SHIFT, ON, false, Some(OFF)),
+            decode_remapped(CGEventType::FlagsChanged, SHIFT, ON, Some(OFF)),
             Some(TapEvent::CapsLockChanged)
         );
         // Bits that ride along on ordinary keys, like an arrow key's, don't count.
         let arrow = OFF | 0x0020_0000 | NX_SECONDARYFNMASK;
         assert_eq!(
-            decode_tap_event(
-                true,
-                CGEventType::FlagsChanged,
-                0xFF,
-                ON,
-                false,
-                Some(arrow)
-            ),
+            decode_remapped(CGEventType::FlagsChanged, 0xFF, ON, Some(arrow)),
             Some(TapEvent::CapsLockChanged)
         );
         // Without a previous event there is nothing to compare: no report.
         assert_eq!(
-            decode_tap_event(true, CGEventType::FlagsChanged, 0xFF, ON, false, None),
+            decode_remapped(CGEventType::FlagsChanged, 0xFF, ON, None),
             Some(TapEvent::CapsLockRepeated)
         );
     }
@@ -939,43 +910,32 @@ mod tests {
         let shift = NX_SHIFTMASK | NX_DEVICELSHIFTKEYMASK;
         for caps_lock in [OFF, ON] {
             assert_eq!(
-                decode_tap_event(
-                    true,
+                decode_remapped(
                     CGEventType::FlagsChanged,
                     SHIFT,
                     caps_lock | shift,
-                    false,
                     Some(caps_lock)
                 ),
-                Some(TapEvent::Key(KeyEvent::Press(key(
+                Some(TapEvent::Key(KeyEvent::Press(Key(
                     KeyMappingCode::ShiftLeft
                 ))))
             );
             assert_eq!(
-                decode_tap_event(
-                    true,
+                decode_remapped(
                     CGEventType::FlagsChanged,
                     SHIFT,
                     caps_lock,
-                    false,
                     Some(caps_lock | shift)
                 ),
-                Some(TapEvent::Key(KeyEvent::Release(key(
+                Some(TapEvent::Key(KeyEvent::Release(Key(
                     KeyMappingCode::ShiftLeft
                 ))))
             );
         }
         // A modifier that changes together with Caps Lock is still the modifier.
         assert_eq!(
-            decode_tap_event(
-                true,
-                CGEventType::FlagsChanged,
-                SHIFT,
-                ON | shift,
-                false,
-                Some(OFF)
-            ),
-            Some(TapEvent::Key(KeyEvent::Press(key(
+            decode_remapped(CGEventType::FlagsChanged, SHIFT, ON | shift, Some(OFF)),
+            Some(TapEvent::Key(KeyEvent::Press(Key(
                 KeyMappingCode::ShiftLeft
             ))))
         );
@@ -983,16 +943,9 @@ mod tests {
 
     #[test]
     fn the_remapped_caps_key_is_caps_and_never_repeats() {
-        let caps = key(KeyMappingCode::CapsLock);
+        let caps = Key(KeyMappingCode::CapsLock);
         assert_eq!(
-            decode_tap_event(
-                true,
-                CGEventType::KeyDown,
-                REMAPPED_KEYCODE,
-                OFF,
-                false,
-                Some(OFF)
-            ),
+            decode_remapped(CGEventType::KeyDown, REMAPPED_KEYCODE, OFF, Some(OFF)),
             Some(TapEvent::CapsPressed {
                 caps_lock_on: false
             })
@@ -1000,14 +953,7 @@ mod tests {
         // The press carries the lock state from before it, which decides whether
         // Space can follow it into Chord.
         assert_eq!(
-            decode_tap_event(
-                true,
-                CGEventType::KeyDown,
-                REMAPPED_KEYCODE,
-                ON,
-                false,
-                Some(ON)
-            ),
+            decode_remapped(CGEventType::KeyDown, REMAPPED_KEYCODE, ON, Some(ON)),
             Some(TapEvent::CapsPressed { caps_lock_on: true })
         );
         assert_eq!(
@@ -1022,20 +968,13 @@ mod tests {
             Some(TapEvent::RemappedCapsRepeat)
         );
         assert_eq!(
-            decode_tap_event(
-                true,
-                CGEventType::KeyUp,
-                REMAPPED_KEYCODE,
-                OFF,
-                false,
-                Some(OFF)
-            ),
+            decode_remapped(CGEventType::KeyUp, REMAPPED_KEYCODE, OFF, Some(OFF)),
             Some(TapEvent::Key(KeyEvent::Release(caps)))
         );
         // Other keys still repeat as before.
         assert_eq!(
             decode_tap_event(true, CGEventType::KeyDown, 0x00, OFF, true, Some(OFF)),
-            Some(TapEvent::Repeat(key(KeyMappingCode::KeyA)))
+            Some(TapEvent::Repeat(Key(KeyMappingCode::KeyA)))
         );
     }
 
@@ -1044,7 +983,7 @@ mod tests {
         // An external UserKeyMapping can already turn physical Caps into F13.
         assert_eq!(
             decode_tap_event(false, CGEventType::KeyDown, 0x69, OFF, false, None),
-            Some(TapEvent::Key(KeyEvent::Press(key(KeyMappingCode::F13))))
+            Some(TapEvent::Key(KeyEvent::Press(Key(KeyMappingCode::F13))))
         );
         assert_eq!(
             decode_tap_event(
@@ -1066,7 +1005,7 @@ mod tests {
                 false,
                 None
             ),
-            Some(TapEvent::Key(KeyEvent::Press(key(KeyMappingCode::F20))))
+            Some(TapEvent::Key(KeyEvent::Press(Key(KeyMappingCode::F20))))
         );
         assert_eq!(
             decode_tap_event(
@@ -1077,7 +1016,7 @@ mod tests {
                 false,
                 None
             ),
-            Some(TapEvent::Key(KeyEvent::Release(key(KeyMappingCode::F20))))
+            Some(TapEvent::Key(KeyEvent::Release(Key(KeyMappingCode::F20))))
         );
     }
 
@@ -1090,32 +1029,32 @@ mod tests {
         );
         assert_eq!(
             held_modifier_keys(OFF | NX_SHIFTMASK | NX_DEVICELSHIFTKEYMASK),
-            [key(KeyMappingCode::ShiftLeft)]
+            [Key(KeyMappingCode::ShiftLeft)]
         );
         assert_eq!(
             held_modifier_keys(
                 NX_CONTROLMASK | NX_DEVICERCTLKEYMASK | NX_COMMANDMASK | NX_DEVICELCMDKEYMASK
             ),
             [
-                key(KeyMappingCode::ControlRight),
-                key(KeyMappingCode::MetaLeft)
+                Key(KeyMappingCode::ControlRight),
+                Key(KeyMappingCode::MetaLeft)
             ]
         );
         assert_eq!(
             held_modifier_keys(NX_SHIFTMASK | NX_DEVICELSHIFTKEYMASK | NX_DEVICERSHIFTKEYMASK),
             [
-                key(KeyMappingCode::ShiftLeft),
-                key(KeyMappingCode::ShiftRight)
+                Key(KeyMappingCode::ShiftLeft),
+                Key(KeyMappingCode::ShiftRight)
             ]
         );
         // Without device bits the left key stands for the modifier.
         assert_eq!(
             held_modifier_keys(NX_ALTERNATEMASK),
-            [key(KeyMappingCode::AltLeft)]
+            [Key(KeyMappingCode::AltLeft)]
         );
         assert_eq!(
             held_modifier_keys(NX_SECONDARYFNMASK),
-            [key(KeyMappingCode::Fn)]
+            [Key(KeyMappingCode::Fn)]
         );
     }
 
@@ -1162,14 +1101,7 @@ mod tests {
     fn a_native_caps_toggle_means_the_mapping_is_gone() {
         for (flags, previous) in [(ON, OFF), (OFF, ON)] {
             assert_eq!(
-                decode_tap_event(
-                    true,
-                    CGEventType::FlagsChanged,
-                    CAPS_LOCK,
-                    flags,
-                    false,
-                    Some(previous)
-                ),
+                decode_remapped(CGEventType::FlagsChanged, CAPS_LOCK, flags, Some(previous)),
                 Some(TapEvent::NativeCapsToggle)
             );
         }

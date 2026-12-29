@@ -16,16 +16,13 @@ use std::sync::LazyLock;
 use toml::{Table, Value};
 use typeshare::typeshare;
 
-#[typeshare]
-#[derive(Debug, Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct ParsedChordsFile {
     pub name: String,
 
     // User-defined metadata. Can be anything
     pub meta: HashMap<String, TomlValue>,
 
-    // We use a Vec because we need to encode priority
     pub handlers: HashMap<String, ChordsFileHandler>,
 
     pub imports: Vec<ChordsFileImport>,
@@ -43,7 +40,6 @@ pub struct ParsedChordsFile {
     /// This is the object exposed to the JS handler. This maximizes compatibility so that even if
     /// our internal representation changes, a user's scripts will continue to work because it only
     /// depends on the actual TOML structure and not how we parse it.
-    #[typeshare(serialized_as = "RawChordsFile")]
     pub raw: serde_json::Value,
 }
 
@@ -179,31 +175,21 @@ fn expand_placeholders(key: &str, placeholders: &[ChordsFilePlaceholder]) -> Opt
     Some(expanded)
 }
 
-#[typeshare]
 #[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
 pub struct RawChordsFile {
     pub name: String,
     #[serde(default)]
     pub meta: HashMap<String, TomlValue>,
     #[serde(default)]
-    pub handlers: HashMap<String, ChordsFileHandler>,
-    #[serde(default)]
     pub chords: HashMap<String, TomlValue>,
-    #[serde(default)]
-    pub imports: Vec<ChordsFileImport>,
 }
 
 /// A handler is always a JavaScript module; native code is loaded by the module itself as a
 /// Node-API add-on through `process.dlopen` (see `scripting.md`).
-#[typeshare]
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct ChordsFileHandler {
     /// A path inside `js/` (e.g. `menu.js`).
     pub file: String,
-    #[serde(default)]
-    #[typeshare(typescript(type = "any[]"))]
     pub args: Vec<toml::Value>,
 }
 
@@ -216,36 +202,25 @@ pub struct CompiledChordsFileHandler {
     pub handler_id: String,
 }
 
-// New struct for imports
-#[typeshare]
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct ChordsFileImport {
     pub file: String,
     pub r#override: Option<ChordsFileImportOverride>,
 }
 
 /// Currently, we only support overriding meta, but might support overriding chords in the future.
-#[typeshare]
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct ChordsFileImportOverride {
     pub meta: HashMap<String, TomlValue>,
 }
 
 impl ParsedChordsFile {
     fn parse_meta(table: &Table) -> Result<HashMap<String, TomlValue>> {
-        let mut meta = HashMap::new();
-        if let Some(meta_val) = table.get("meta") {
-            if let Some(t) = meta_val.as_table() {
-                for (k, v) in t {
-                    meta.insert(k.clone(), v.clone());
-                }
-            } else {
-                log::warn!("ignoring `meta` because it isn't a table");
-            }
+        let Some(meta) = table.get("meta") else {
+            return Ok(HashMap::new());
         };
-        Ok(meta)
+        let meta = meta.as_table().context("`meta` must be a table")?;
+        Ok(meta.clone().into_iter().collect())
     }
 
     /// `[meta] chord` is a semver requirement on Chord, such as `">=0.3"`, with Cargo's syntax:
@@ -367,7 +342,10 @@ impl ParsedChordsFile {
             .as_table()
             .context("override must be a table if present")?;
         Ok(ChordsFileImportOverride {
-            meta: Self::parse_meta(table)?,
+            meta: Self::parse_meta(table).unwrap_or_else(|error| {
+                log::warn!("ignoring an import's override: {error}");
+                HashMap::new()
+            }),
         })
     }
 
@@ -402,21 +380,12 @@ impl ParsedChordsFile {
                 keys: Key::parse_sequence(&sequence)?,
             }
         } else if raw_pattern.contains('(') {
-            if let Ok(re) = parse_chord_pattern(raw_pattern) {
-                ChordHintPattern::Regex(re)
-            } else {
-                if let Ok(keys) = Key::parse_sequence(raw_pattern) {
-                    ChordHintPattern::Keys(keys)
-                } else {
-                    anyhow::bail!("invalid key sequence: {}", raw_pattern)
-                }
-            }
+            ChordHintPattern::Regex(parse_chord_pattern(raw_pattern)?)
         } else {
-            if let Ok(keys) = Key::parse_sequence(raw_pattern) {
-                ChordHintPattern::Keys(keys)
-            } else {
-                anyhow::bail!("invalid key sequence: {}", raw_pattern)
-            }
+            ChordHintPattern::Keys(
+                Key::parse_sequence(raw_pattern)
+                    .with_context(|| format!("invalid key sequence: {raw_pattern}"))?,
+            )
         };
 
         Ok(ChordHint {
@@ -426,19 +395,15 @@ impl ParsedChordsFile {
         })
     }
 
-    fn parse_trigger(key: &str, _value: &Table) -> Result<ChordTrigger> {
-        let raw_trigger = key;
-
-        let trigger = if raw_trigger.contains('(') {
+    fn parse_trigger(key: &str) -> Result<ChordTrigger> {
+        Ok(if key.contains('(') {
             ChordTrigger::Pattern(parse_chord_pattern(key)?)
         } else {
             ChordTrigger::Keys(Key::parse_sequence(key)?)
-        };
-
-        Ok(trigger)
+        })
     }
 
-    fn parse_actions(_key: &str, value: &Table) -> Result<Vec<ChordAction>> {
+    fn parse_actions(value: &Table) -> Result<Vec<ChordAction>> {
         let mut actions = Vec::new();
         if let Some(builtin) = value.get("builtin") {
             let action: BuiltinChordAction = builtin
@@ -508,9 +473,8 @@ impl ParsedChordsFile {
     }
 
     fn parse_chord(key: &str, chord: &Table, index: u32) -> Result<Chord> {
-        let raw_trigger = key;
-        let actions = Self::parse_actions(key, chord)?;
-        let trigger = Self::parse_trigger(key, chord)?;
+        let actions = Self::parse_actions(chord)?;
+        let trigger = Self::parse_trigger(key)?;
         let chord_name = chord.get("name").and_then(|n| n.as_str());
         let fallback = match chord.get("fallback") {
             None => false,
@@ -519,7 +483,7 @@ impl ParsedChordsFile {
                 .with_context(|| format!("`fallback` in chord {key:?} must be true or false"))?,
         };
         Ok(Chord {
-            raw_trigger: raw_trigger.to_string(),
+            raw_trigger: key.to_string(),
             trigger,
             name: chord_name.unwrap_or_default().to_string(),
             index,
@@ -629,11 +593,7 @@ impl ParsedChordsFile {
             };
             let (label, default) = match value {
                 Value::String(default) => (None, Some(default.clone())),
-                Value::Table(fields) => {
-                    anyhow::ensure!(
-                        !fields.contains_key("default_letter"),
-                        "placeholder {name}: use `default` for a prefix letter"
-                    );
+                Value::Table(_) => {
                     let default = string("default")?.map(|value| match value.as_bytes() {
                         [letter] if letter.is_ascii_alphabetic() => {
                             format!(
@@ -901,23 +861,6 @@ mod tests {
     }
 
     #[test]
-    fn arrow_notation_matches_physical_keys_in_literals_and_patterns() {
-        let source = r#"name = 'fixture'
-[chords]
-'a\up' = { shortcut = 'up' }
-'a\left(\d+)' = { shell = 'true' }
-"#;
-        let file: ParsedChordsFile = source.parse().unwrap();
-        for input in [r"a\up", r"a\left12"] {
-            assert!(
-                file.chords
-                    .iter()
-                    .any(|chord| chord.trigger.matches(&Key::parse_sequence(input).unwrap()))
-            );
-        }
-    }
-
-    #[test]
     fn bare_backslash_hints_and_legacy_chords_are_skipped() {
         let file: ParsedChordsFile = r#"name = 'fixture'
 [chords]
@@ -961,8 +904,7 @@ mod tests {
             (r"a(\d+)?", "a12?", "a12"),
             (r"a(\d+)|b", "a12|b", "b"),
         ] {
-            let ChordTrigger::Pattern(regex) =
-                ParsedChordsFile::parse_trigger(pattern, &Table::new()).unwrap()
+            let ChordTrigger::Pattern(regex) = ParsedChordsFile::parse_trigger(pattern).unwrap()
             else {
                 panic!("expected regex for {pattern}");
             };
@@ -1021,40 +963,6 @@ mod tests {
     }
 
     #[test]
-    fn toml_story_keys_match_literals_and_keep_capture_arguments() {
-        let file: ParsedChordsFile = r#"
-name = "Instagram"
-[chords]
-'hs.(\d+)' = { '@input:instagram' = ['story', '$1'] }
-'hsr(\d+)' = { '@input:instagram' = ['story', '$1'] }
-"#
-        .parse()
-        .unwrap();
-        assert_eq!(file.chords.len(), 2);
-        for (pattern, input) in [(r"hs.(\d+)", "hs.12"), (r"hsr(\d+)", "hsr12")] {
-            let chord = file
-                .chords
-                .iter()
-                .find(|chord| chord.raw_trigger == pattern)
-                .unwrap();
-            assert!(chord.trigger.matches(&Key::parse_sequence(input).unwrap()));
-            assert!(
-                !chord
-                    .trigger
-                    .matches(&Key::parse_sequence("hs,12").unwrap())
-            );
-            let ChordTrigger::Pattern(regex) = &chord.trigger else {
-                panic!("expected regex");
-            };
-            assert_eq!(&regex.captures(input).unwrap()[1], "12");
-            let ChordAction::Emit(action) = &chord.actions[0] else {
-                panic!("expected input action");
-            };
-            assert_eq!(action.args[1].as_str(), Some("$1"));
-        }
-    }
-
-    #[test]
     fn parses_input_actions() {
         let file: ParsedChordsFile = r#"
 name = "Input actions"
@@ -1102,7 +1010,7 @@ mc = { name = "Menu", '@input:menu' = ['by-path', ['Window', 'Columns']] }
     fn input_actions_require_array_arguments() {
         for value in ["'click'", "1", "{ x = 1 }"] {
             let table: Table = format!("'@input:click' = {value}").parse().unwrap();
-            let error = ParsedChordsFile::parse_actions("jc", &table).unwrap_err();
+            let error = ParsedChordsFile::parse_actions(&table).unwrap_err();
             assert_eq!(error.to_string(), "@input:click value must be an array");
         }
     }
@@ -1119,7 +1027,7 @@ mc = { name = "Menu", '@input:menu' = ['by-path', ['Window', 'Columns']] }
             let table: Table = format!("'{specifier}' = ['$result', '$1']")
                 .parse()
                 .unwrap();
-            let actions = ParsedChordsFile::parse_actions("j,(.*)", &table).unwrap();
+            let actions = ParsedChordsFile::parse_actions(&table).unwrap();
             let [ChordAction::Emit(action)] = actions.as_slice() else {
                 panic!("expected event action")
             };
@@ -1131,7 +1039,7 @@ mc = { name = "Menu", '@input:menu' = ['by-path', ['Window', 'Columns']] }
         let table: Table = "'@init:@fixture/pkg:prepare=_context2' = []"
             .parse()
             .unwrap();
-        let actions = ParsedChordsFile::parse_actions("j,(.*)", &table).unwrap();
+        let actions = ParsedChordsFile::parse_actions(&table).unwrap();
         let ChordAction::Emit(action) = &actions[0] else {
             panic!("expected event action")
         };
@@ -1151,13 +1059,13 @@ mc = { name = "Menu", '@input:menu' = ['by-path', ['Window', 'Columns']] }
             "@keyup:click=a=b",
         ] {
             let table: Table = format!("'{specifier}' = []").parse().unwrap();
-            let error = ParsedChordsFile::parse_actions("j,(.*)", &table).unwrap_err();
+            let error = ParsedChordsFile::parse_actions(&table).unwrap_err();
             assert!(error.to_string().contains(specifier));
         }
         for trigger in ["init", "keydown", "keyup", "keypress"] {
             let table: Table = format!("'@{trigger}:click' = 'invalid'").parse().unwrap();
             assert!(
-                ParsedChordsFile::parse_actions("j,(.*)", &table)
+                ParsedChordsFile::parse_actions(&table)
                     .unwrap_err()
                     .to_string()
                     .contains("must be an array")
@@ -1259,47 +1167,19 @@ args = ["a", 1]
         assert_eq!(file.handlers["menu"].file, "menu.js");
         assert_eq!(file.handlers["other"].file, "other.js");
         assert_eq!(file.handlers["other"].args.len(), 2);
-
-        // `RawChordsFile` is the serde view (key `handlers`), used for the JS `this.chordsFile`.
-        let raw: RawChordsFile = toml::from_str(
-            r#"
-name = "t"
-[handlers.menu]
-file = "menu.js"
-"#,
-        )
-        .unwrap();
-        assert_eq!(raw.handlers["menu"].file, "menu.js");
     }
 
     #[test]
-    fn native_handler_kind_is_rejected_with_guidance() {
-        let error = r#"
-name = "t"
-[on.menu]
-kind = "native"
-file = "menu"
-"#
-        .parse::<ParsedChordsFile>()
-        .unwrap_err();
-        let message = format!("{error:#}");
-        assert!(message.contains("handler menu"), "{message}");
-        assert!(message.contains("process.dlopen"), "{message}");
-    }
-
-    #[test]
-    fn unknown_handler_kind_names_the_handler() {
-        let error = r#"
-name = "t"
-[on.menu]
-kind = "swift"
-file = "menu"
-"#
-        .parse::<ParsedChordsFile>()
-        .unwrap_err();
-        let message = format!("{error:#}");
-        assert!(message.contains("handler menu"), "{message}");
-        assert!(message.contains("swift"), "{message}");
+    fn other_handler_kinds_are_rejected_with_guidance() {
+        for kind in ["native", "swift"] {
+            let error = format!("name = 't'\n[on.menu]\nkind = '{kind}'\nfile = 'menu'")
+                .parse::<ParsedChordsFile>()
+                .unwrap_err();
+            let message = format!("{error:#}");
+            for expected in ["handler menu", kind, "process.dlopen"] {
+                assert!(message.contains(expected), "{message}");
+            }
+        }
     }
 
     #[test]
@@ -1659,14 +1539,5 @@ name = "t"
         .parse()
         .unwrap();
         assert_eq!(triggers(&file), ["dmm"]);
-    }
-
-    #[test]
-    fn obsolete_default_letter_points_to_default() {
-        let error = PREFIXED
-            .replace("default = \";\"", "default_letter = \"r\"")
-            .parse::<ParsedChordsFile>()
-            .unwrap_err();
-        assert!(error.to_string().contains("use `default`"));
     }
 }

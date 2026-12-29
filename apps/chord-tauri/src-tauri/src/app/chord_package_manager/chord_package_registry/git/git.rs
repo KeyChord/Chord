@@ -1,15 +1,13 @@
 use super::GitReposStore;
-use crate::app::AppHandleExt;
 use crate::app::chord_package_manager::chord_package_registry::PackageStore;
-use crate::app::state::AppSingleton;
 use crate::git::GitHubRepoRef;
 use crate::models::RawChordPackage;
-use crate::state::{GitRepo, GitReposObservable, GitReposState, Observable};
+use crate::state::GitRepo;
 use anyhow::Result;
 use nject::injectable;
 use std::collections::HashMap;
 use std::fs;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 #[injectable]
 pub struct GitChordPackageRegistry {

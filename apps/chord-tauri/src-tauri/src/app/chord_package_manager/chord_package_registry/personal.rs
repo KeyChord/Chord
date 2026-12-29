@@ -21,9 +21,6 @@ const GLOBAL_CHORDS_FILE: &str = "chords/linux.toml";
 #[cfg(windows)]
 const GLOBAL_CHORDS_FILE: &str = "chords/windows.toml";
 
-/// The file every new personal package starts with.
-const STARTER_PATHSLUG: &str = GLOBAL_CHORDS_FILE;
-
 #[cfg(target_os = "macos")]
 const STARTER_EXAMPLES: &str = r#"#   "/n" = { name = "Notes", shell = "open -a Notes" }
 #   "/t" = { name = "Terminal", shell = "open -a Terminal" }"#;
@@ -173,13 +170,6 @@ impl PersonalPackageRegistry {
     pub fn delete_file(&self, dirname: &str, pathslug: &str) -> anyhow::Result<()> {
         delete_file(&self.package_root(dirname)?, pathslug)
     }
-}
-
-fn ensure_default_package(dir: &Path) -> anyhow::Result<()> {
-    if dir.join(DEFAULT_PERSONAL_PACKAGE).exists() {
-        return Ok(());
-    }
-    create_package(dir, DEFAULT_PERSONAL_PACKAGE)
 }
 
 /// Package folders in priority order: visible directories (or links to them), sorted by name.
@@ -386,7 +376,7 @@ fn create_package(dir: &Path, dirname: &str) -> anyhow::Result<()> {
         ErrorKind::AlreadyExists => anyhow::anyhow!("{} already exists", root.display()),
         _ => anyhow::Error::new(error).context(format!("Failed to create {}", root.display())),
     })?;
-    save_file(&root, STARTER_PATHSLUG, &starter_contents(dirname), None)
+    save_file(&root, GLOBAL_CHORDS_FILE, &starter_contents(dirname), None)
 }
 
 fn read_file(root: &Path, pathslug: &str) -> anyhow::Result<String> {
@@ -414,7 +404,8 @@ fn add_global_chord(root: &Path, sequence: &str, name: &str, shell: &str) -> any
     save_file(root, GLOBAL_CHORDS_FILE, &updated, current.as_deref())
 }
 
-/// The same checks the loader makes before compiling a chords file.
+/// The same checks the loader makes before compiling a chords file. `RawChordsFile` comes first
+/// because its errors have a location in the file.
 fn check_contents(contents: &str) -> anyhow::Result<()> {
     toml::from_str::<RawChordsFile>(contents)?;
     contents.parse::<ParsedChordsFile>()?;
@@ -457,9 +448,6 @@ fn is_chords_header(line: &str) -> bool {
         })
 }
 
-/// Writes a chords file after checking that it would load. `expected` is the contents the
-/// editor started from, or `None` to create a new file; a file that changed on disk since then
-/// is not overwritten.
 /// `contents` with a shell chord added to its `[chords]` table.
 fn insert_chord(contents: &str, sequence: &str, name: &str, shell: &str) -> anyhow::Result<String> {
     let parsed: toml::Table = contents
@@ -503,6 +491,9 @@ fn insert_chord(contents: &str, sequence: &str, name: &str, shell: &str) -> anyh
     Ok(updated)
 }
 
+/// Writes a chords file after checking that it would load. `expected` is the contents the
+/// editor started from, or `None` to create a new file; a file that changed on disk since then
+/// is not overwritten.
 fn save_file(
     root: &Path,
     pathslug: &str,
@@ -588,28 +579,27 @@ mod tests {
         assert!(import_packages(&dir).1.is_empty());
         assert!(list(&dir).unwrap().packages.is_empty());
 
-        ensure_default_package(&dir).unwrap();
+        create_package(&dir, DEFAULT_PERSONAL_PACKAGE).unwrap();
         let (packages, states) = import_packages(&dir);
         assert_eq!(states.len(), 1);
         assert_eq!(states[0].name.as_deref(), Some(DEFAULT_PERSONAL_PACKAGE));
         assert!(
             packages[DEFAULT_PERSONAL_PACKAGE]
                 .chords_files_contents
-                .contains_key(Path::new(STARTER_PATHSLUG))
+                .contains_key(Path::new(GLOBAL_CHORDS_FILE))
         );
         assert!(chords_file_problem(&starter_contents(DEFAULT_PERSONAL_PACKAGE)).is_none());
 
         let root = dir.join(DEFAULT_PERSONAL_PACKAGE);
         let starter = starter_contents(DEFAULT_PERSONAL_PACKAGE);
         let edited = "name = 'Mine'\n[chords]\n'/x' = { name = 'X', shell = 'true' }\n";
-        save_file(&root, STARTER_PATHSLUG, edited, Some(&starter)).unwrap();
-        ensure_default_package(&dir).unwrap();
+        save_file(&root, GLOBAL_CHORDS_FILE, edited, Some(&starter)).unwrap();
         assert!(create_package(&dir, DEFAULT_PERSONAL_PACKAGE).is_err());
-        assert_eq!(read_file(&root, STARTER_PATHSLUG).unwrap(), edited);
+        assert_eq!(read_file(&root, GLOBAL_CHORDS_FILE).unwrap(), edited);
 
         // Deleting the starter file is the user's choice too.
-        delete_file(&root, STARTER_PATHSLUG).unwrap();
-        ensure_default_package(&dir).unwrap();
+        delete_file(&root, GLOBAL_CHORDS_FILE).unwrap();
+        assert!(create_package(&dir, DEFAULT_PERSONAL_PACKAGE).is_err());
         assert!(list(&dir).unwrap().packages[0].files.is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
@@ -644,7 +634,7 @@ mod tests {
 
         let listed = list(&dir).unwrap();
         assert_eq!(listed.packages.len(), 4);
-        assert_eq!(listed.packages[2].files, vec![STARTER_PATHSLUG]);
+        assert_eq!(listed.packages[2].files, vec![GLOBAL_CHORDS_FILE]);
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -903,13 +893,13 @@ mod tests {
         let starter = starter_contents("default");
         fs::write(&target, &starter).unwrap();
         fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
-        fs::remove_file(root.join(STARTER_PATHSLUG)).unwrap();
-        symlink(&target, root.join(STARTER_PATHSLUG)).unwrap();
+        fs::remove_file(root.join(GLOBAL_CHORDS_FILE)).unwrap();
+        symlink(&target, root.join(GLOBAL_CHORDS_FILE)).unwrap();
 
         let edited = "name = 'Linked'\n[chords]\n";
-        save_file(&root, STARTER_PATHSLUG, edited, Some(&starter)).unwrap();
+        save_file(&root, GLOBAL_CHORDS_FILE, edited, Some(&starter)).unwrap();
         assert!(
-            fs::symlink_metadata(root.join(STARTER_PATHSLUG))
+            fs::symlink_metadata(root.join(GLOBAL_CHORDS_FILE))
                 .unwrap()
                 .file_type()
                 .is_symlink()
@@ -924,7 +914,7 @@ mod tests {
         save_file(&root, app, edited, None).unwrap();
         // Finder leaves `.DS_Store` files in folders the user opens.
         fs::write(root.join("chords/.DS_Store"), [0, 0, 0, 1, 0xff, 0xfe]).unwrap();
-        assert_eq!(chords_files(&root).unwrap(), vec![app, STARTER_PATHSLUG]);
+        assert_eq!(chords_files(&root).unwrap(), vec![app, GLOBAL_CHORDS_FILE]);
         assert!(import_packages(&dir).1[0].error.is_none());
         delete_file(&root, app).unwrap();
         assert!(!root.join("chords/com").exists());

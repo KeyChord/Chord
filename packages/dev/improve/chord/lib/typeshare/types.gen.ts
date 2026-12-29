@@ -341,26 +341,6 @@ export interface ChordPanelState {
 	layout: ChordLayout;
 }
 
-/**
- * A handler is always a JavaScript module; native code is loaded by the module itself as a
- * Node-API add-on through `process.dlopen` (see `scripting.md`).
- */
-export interface ChordsFileHandler {
-	/** A path inside `js/` (e.g. `menu.js`). */
-	file: string;
-	args?: any[];
-}
-
-/** Currently, we only support overriding meta, but might support overriding chords in the future. */
-export interface ChordsFileImportOverride {
-	meta: Record<string, TomlValue>;
-}
-
-export interface ChordsFileImport {
-	file: string;
-	override?: ChordsFileImportOverride;
-}
-
 export interface DesktopAppMetadata {
 	bundleId: string;
 	displayName?: string;
@@ -453,36 +433,6 @@ export interface HintPanelPackage {
 export interface HintPanelState {
 	/** Loaded packages in rank order, as in `ChordPackageManagerState::packages`. */
 	packages: HintPanelPackage[];
-}
-
-export interface RawChordsFile {
-	name: string;
-	meta?: Record<string, TomlValue>;
-	handlers?: Record<string, ChordsFileHandler>;
-	chords?: Record<string, TomlValue>;
-	imports?: ChordsFileImport[];
-}
-
-export interface ParsedChordsFile {
-	name: string;
-	meta: Record<string, TomlValue>;
-	handlers: Record<string, ChordsFileHandler>;
-	imports: ChordsFileImport[];
-	/**
-	 * File names of bare executables, which macOS reports without a bundle identifier, that
-	 * this app's chords file applies to (see `app/desktop_app/app_identity.rs`).
-	 */
-	executables: string[];
-	chords: Chord[];
-	chordHints: ChordHint[];
-	/** The `[placeholders]` this file declares, with the values its chords were expanded with. */
-	placeholders: ChordsFilePlaceholder[];
-	/**
-	 * This is the object exposed to the JS handler. This maximizes compatibility so that even if
-	 * our internal representation changes, a user's scripts will continue to work because it only
-	 * depends on the actual TOML structure and not how we parse it.
-	 */
-	raw: RawChordsFile;
 }
 
 export interface ShellChordAction {

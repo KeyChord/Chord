@@ -29,8 +29,8 @@ a custom title, attaching to an already-open picker works, and disabling release
 the listener and clears its state. Assertions follow Accessibility callbacks;
 there is a single overall timeout and no polling loop. Every panel is canceled.
 
-Rust's `file_picker_tests` cover scope priority, fallback, deduplication,
-preservation of the actual foreground app, and the protected core namespace.
+Rust's `file_picker_tests` cover scope priority, fallback, deduplication and
+preservation of the actual foreground app.
 
 Caps key tests live in `caps_remap.rs` (mapping merge, holder liveness, restoring
 displaced entries), `caps_lock_guard.rs` (toggle rules against a simulated

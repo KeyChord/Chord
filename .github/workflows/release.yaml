@@ -86,24 +86,12 @@ jobs:
       # setup-toolchain runs `proto install` at the workspace root, which no
       # longer holds `.prototools` now that Chord is checked out one level down,
       # and it has no working-directory input. Install the two pinned tools
-      # directly instead: the versions come from `.prototools` and
+      # directly instead: the versions come from `package.json` and
       # `rust-toolchain.toml`.
-      - name: Read pinned bun version
-        id: tools
-        working-directory: .
-        run: |
-          set -euo pipefail
-          # setup-bun cannot read .prototools, so parse the pin out of it and
-          # keep .prototools the single source of truth.
-          v="$(sed -n 's/^bun[[:space:]]*=[[:space:]]*"\(.*\)"$/\1/p' Chord/.prototools)"
-          test -n "$v" || { echo "::error::no bun pin in .prototools"; exit 1; }
-          echo "bun=$v" >> "$GITHUB_OUTPUT"
-          echo "bun $v"
-
       - name: Setup bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: ${{ steps.tools.outputs.bun }}
+          bun-version-file: Chord/package.json
 
       - name: Setup rust
         run: |
@@ -161,8 +149,6 @@ jobs:
         id: cfg
         run: |
           set -euo pipefail
-          version="$(bun -e 'console.log(JSON.parse(await Bun.file("apps/chord-tauri/src-tauri/tauri.conf.json").text()).version)')"
-          short="${GITHUB_SHA:0:7}"
           cfg="apps/chord-tauri/src-tauri/tauri.ci.conf.json"
           bun -e '
             const dylib = process.argv[1] + "/libbun_embed.dylib";
@@ -171,8 +157,6 @@ jobs:
             }, null, 2));
           ' "${{ steps.bunlib.outputs.dir }}" "$cfg"
           cat "$cfg"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "short=$short" >> "$GITHUB_OUTPUT"
           echo "config=src-tauri/tauri.ci.conf.json" >> "$GITHUB_OUTPUT"
 
       - name: Import Apple certificate
@@ -362,15 +346,9 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: lts/*
-      - name: Resolve Bun pin
-        id: tools
-        run: |
-          bun_version="$(sed -n 's/^bun[[:space:]]*=[[:space:]]*"\(.*\)"$/\1/p' .prototools)"
-          test -n "$bun_version"
-          echo "bun=$bun_version" >> "$GITHUB_OUTPUT"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: ${{ steps.tools.outputs.bun }}
+          bun-version-file: Chord/package.json
       - name: Install Linux desktop dependencies
         if: runner.os == 'Linux'
         run: |

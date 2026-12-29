@@ -96,14 +96,7 @@ impl MouseOptions {
             self.x.is_finite() && self.y.is_finite(),
             "mouse coordinates must be finite"
         );
-        ensure!(
-            (1..=2).contains(&self.click_count),
-            "clickCount must be 1 or 2"
-        );
-        ensure!(
-            (1..=5_000).contains(&self.press_duration_ms),
-            "pressDurationMs must be between 1 and 5000"
-        );
+        validate_press(self.click_count, self.press_duration_ms)?;
         if self.window_id.is_some() {
             self.click_options().validate()?;
         }
@@ -275,17 +268,19 @@ fn default_press_duration() -> u64 {
     80
 }
 
+fn validate_press(click_count: u8, press_duration_ms: u64) -> Result<()> {
+    ensure!((1..=2).contains(&click_count), "clickCount must be 1 or 2");
+    ensure!(
+        (1..=5_000).contains(&press_duration_ms),
+        "pressDurationMs must be between 1 and 5000"
+    );
+    Ok(())
+}
+
 impl ClickOptions {
     fn validate(&self) -> Result<()> {
         ensure!(self.window_id != 0, "windowId must be a nonzero window ID");
-        ensure!(
-            (1..=2).contains(&self.click_count),
-            "clickCount must be 1 or 2"
-        );
-        ensure!(
-            (1..=5_000).contains(&self.press_duration_ms),
-            "pressDurationMs must be between 1 and 5000"
-        );
+        validate_press(self.click_count, self.press_duration_ms)?;
         ensure!(
             self.x.is_finite() && self.y.is_finite() && self.x >= 0.0 && self.y >= 0.0,
             "click coordinates must be finite nonnegative window-local points"
@@ -357,7 +352,7 @@ pub fn has_application() -> bool {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) use macos::screenshot_markup_visible;
+pub(crate) use macos::{dictionary_value, screenshot_markup_visible};
 
 /// Send one or two button down/up pairs to one window, off the UI/JS thread.
 pub fn click(options: &ClickOptions) -> Result<()> {
@@ -404,8 +399,11 @@ mod macos {
         setter.context("CGEventSetWindowLocation is unavailable on this macOS version")
     }
 
-    fn dictionary_value<'a>(dict: &'a CFDictionary, key: &CFString) -> Option<&'a CFType> {
-        // SAFETY: window info is an immutable retained CF dictionary with CF object values.
+    pub(crate) fn dictionary_value<'a>(
+        dict: &'a CFDictionary,
+        key: &CFString,
+    ) -> Option<&'a CFType> {
+        // SAFETY: callers pass dictionaries of CF objects, retained while the reference lives.
         let value = unsafe { dict.value((key as *const CFString).cast()) };
         unsafe { value.cast::<CFType>().as_ref() }
     }
@@ -435,6 +433,13 @@ mod macos {
 
     fn windows() -> Result<Vec<NativeWindow>> {
         windows_at_layer(0)
+    }
+
+    fn on_screen_window(id: u32) -> Result<NativeWindow> {
+        windows()?
+            .into_iter()
+            .find(|window| window.window_id == id)
+            .context("target window is no longer on-screen")
     }
 
     fn windows_at_layer(window_layer: i64) -> Result<Vec<NativeWindow>> {
@@ -637,10 +642,7 @@ mod macos {
                 CGPreflightPostEventAccess(),
                 "Accessibility permission is required for window-targeted clicks"
             );
-            let window = windows()?
-                .into_iter()
-                .find(|window| window.window_id == options.window_id)
-                .context("target window is no longer on-screen")?;
+            let window = on_screen_window(options.window_id)?;
             options.validate_window(&window)?;
             let background = !is_frontmost(window.process_id)?;
             // Construct every release before posting input so failures cannot leave a button held.
@@ -653,28 +655,20 @@ mod macos {
                 })
                 .collect::<Result<Vec<_>>>()?;
             if options.move_cursor {
-                let point = CGPoint::new(window.bounds.x + options.x, window.bounds.y + options.y);
-                let error = CGWarpMouseCursorPosition(point);
-                ensure!(
-                    error == CGError::Success,
-                    "could not move cursor (CG error {error:?})"
-                );
+                move_cursor(&window, options.x, options.y)?;
             }
             for (index, (down, up)) in events.iter().enumerate() {
                 if index > 0 {
-                    let current = windows()?
-                        .into_iter()
-                        .find(|w| w.window_id == options.window_id)
-                        .context("target window is no longer on-screen")?;
+                    let current = on_screen_window(options.window_id)?;
                     options.validate_window(&current)?;
                     ensure!(
                         current.bounds == window.bounds,
                         "target window moved or resized"
                     );
                 }
-                post_mouse_event(window.process_id, down);
+                post_input(Some(&window), down);
                 std::thread::sleep(Duration::from_millis(options.press_duration_ms));
-                post_mouse_event(window.process_id, up);
+                post_input(Some(&window), up);
                 if index + 1 < events.len() {
                     std::thread::sleep(Duration::from_millis(20));
                 }
@@ -683,13 +677,14 @@ mod macos {
         })
     }
 
-    fn post_mouse_event(pid: i32, event: &CGEvent) {
-        // Releases are constructed before posting, but timestamps must reflect the actual hold.
-        CGEvent::set_timestamp(
-            Some(event),
-            (NSProcessInfo::processInfo().systemUptime() * 1_000_000_000.0) as u64,
+    fn move_cursor(window: &NativeWindow, x: f64, y: f64) -> Result<()> {
+        let point = CGPoint::new(window.bounds.x + x, window.bounds.y + y);
+        let error = CGWarpMouseCursorPosition(point);
+        ensure!(
+            error == CGError::Success,
+            "could not move cursor (CG error {error:?})"
         );
-        CGEvent::post_to_pid(pid, Some(event));
+        Ok(())
     }
 
     pub(super) fn get_screen_bounds() -> Result<WindowBounds> {
@@ -733,13 +728,14 @@ mod macos {
     }
 
     fn post_input(window: Option<&NativeWindow>, event: &CGEvent) {
+        // Releases are constructed before posting, but timestamps must reflect the actual hold.
+        CGEvent::set_timestamp(
+            Some(event),
+            (NSProcessInfo::processInfo().systemUptime() * 1_000_000_000.0) as u64,
+        );
         if let Some(window) = window {
-            post_mouse_event(window.process_id, event);
+            CGEvent::post_to_pid(window.process_id, Some(event));
         } else {
-            CGEvent::set_timestamp(
-                Some(event),
-                (NSProcessInfo::processInfo().systemUptime() * 1_000_000_000.0) as u64,
-            );
             CGEvent::post(CGEventTapLocation::HIDEventTap, Some(event));
         }
     }
@@ -829,10 +825,7 @@ mod macos {
             let window = options
                 .window_id
                 .map(|id| -> Result<_> {
-                    let window = windows()?
-                        .into_iter()
-                        .find(|w| w.window_id == id)
-                        .context("target window is no longer on-screen")?;
+                    let window = on_screen_window(id)?;
                     options.click_options().validate_window(&window)?;
                     Ok(window)
                 })
@@ -912,14 +905,7 @@ mod macos {
                 None
             };
             if let Some(window) = &window {
-                let error = CGWarpMouseCursorPosition(CGPoint::new(
-                    window.bounds.x + options.x,
-                    window.bounds.y + options.y,
-                ));
-                ensure!(
-                    error == CGError::Success,
-                    "could not move cursor (CG error {error:?})"
-                );
+                move_cursor(window, options.x, options.y)?;
             }
             if options.action == MouseAction::Down {
                 session.held = Some(HeldMouse {
@@ -1002,17 +988,7 @@ mod macos {
                 unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"CGEventGetWindowLocation".as_ptr()) };
             assert!(!getter.is_null());
             let getter = unsafe { std::mem::transmute::<*mut c_void, GetWindowLocation>(getter) };
-            let window = NativeWindow {
-                window_id: 123,
-                process_id: 456,
-                bounds: WindowBounds {
-                    x: -500.0,
-                    y: 200.0,
-                    width: 300.0,
-                    height: 600.0,
-                },
-                title: None,
-            };
+            let window = super::super::tests::window();
             let setter = window_location_setter().unwrap();
             for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
                 for count in [1, 2] {
@@ -1091,7 +1067,7 @@ mod macos {
 mod tests {
     use super::*;
 
-    fn window() -> NativeWindow {
+    pub(super) fn window() -> NativeWindow {
         NativeWindow {
             window_id: 123,
             process_id: 456,
@@ -1102,6 +1078,19 @@ mod tests {
                 height: 600.0,
             },
             title: None,
+        }
+    }
+
+    fn click_at(x: f64, y: f64, expected_bounds: Option<WindowBounds>) -> ClickOptions {
+        ClickOptions {
+            window_id: 123,
+            x,
+            y,
+            expected_bounds,
+            move_cursor: true,
+            button: MouseButton::Left,
+            click_count: 1,
+            press_duration_ms: 80,
         }
     }
 
@@ -1202,18 +1191,9 @@ mod tests {
         let window = window();
         for (x, y) in [(0.0, 0.0), (299.5, 599.5)] {
             assert!(
-                ClickOptions {
-                    window_id: 123,
-                    button: MouseButton::Left,
-                    click_count: 1,
-                    press_duration_ms: 80,
-                    move_cursor: true,
-                    x,
-                    y,
-                    expected_bounds: Some(window.bounds)
-                }
-                .validate_window(&window)
-                .is_ok()
+                click_at(x, y, Some(window.bounds))
+                    .validate_window(&window)
+                    .is_ok()
             );
         }
         for (x, y) in [
@@ -1223,31 +1203,12 @@ mod tests {
             (300.0, 0.0),
             (0.0, 600.0),
         ] {
-            assert!(
-                ClickOptions {
-                    window_id: 123,
-                    button: MouseButton::Left,
-                    click_count: 1,
-                    press_duration_ms: 80,
-                    move_cursor: true,
-                    x,
-                    y,
-                    expected_bounds: None
-                }
-                .validate_window(&window)
-                .is_err()
-            );
+            assert!(click_at(x, y, None).validate_window(&window).is_err());
         }
         assert!(
             click(&ClickOptions {
                 window_id: 0,
-                button: MouseButton::Left,
-                click_count: 1,
-                press_duration_ms: 80,
-                move_cursor: true,
-                x: 0.0,
-                y: 0.0,
-                expected_bounds: None
+                ..click_at(0.0, 0.0, None)
             })
             .is_err()
         );
@@ -1267,18 +1228,9 @@ mod tests {
             },
         ] {
             assert!(
-                ClickOptions {
-                    window_id: 123,
-                    button: MouseButton::Left,
-                    click_count: 1,
-                    press_duration_ms: 80,
-                    move_cursor: true,
-                    x: 1.0,
-                    y: 1.0,
-                    expected_bounds: Some(bounds)
-                }
-                .validate_window(&window)
-                .is_err()
+                click_at(1.0, 1.0, Some(bounds))
+                    .validate_window(&window)
+                    .is_err()
             );
         }
     }

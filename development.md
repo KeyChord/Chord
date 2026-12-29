@@ -187,7 +187,7 @@ Install [Vite+](https://viteplus.dev/guide) as well to make `vpx` available.
 Install proto on macOS, Linux, or WSL:
 
 ```sh
-bash <(curl -fsSL https://moonrepo.dev/install/proto.sh) 0.61.1 --yes
+bash <(curl -fsSL https://moonrepo.dev/install/proto.sh) 0.65.1 --yes
 ```
 
 Restart your shell, then install the toolchain and project dependencies from the repository root:
@@ -213,9 +213,6 @@ vpx _e2e-macos journey --build  # go from the website to a first chord, as a new
 `vpx _vite-dev`, `vpx _preview`, and `vpx _tauri` expose the underlying app tools.
 `vpx _tauri-dev` starts the signed development launcher directly. Tauri build hooks
 invoke the same `_*.ts` files with Bun, so CI does not require a global Vite+ install.
-
-Start the desktop app with `vpx _dev`, after building rbun's Bun once as shown in
-[Building from source](#building-from-source).
 
 On Linux and Windows, install the native [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). Check out `KeyChord/rbun` beside this repository so Cargo can resolve the macOS dependency. Stage the installed Bun executable before starting Tauri:
 
@@ -407,7 +404,7 @@ app then sees what a real toggle would send, whichever app changed the state.
 VoiceOver only recognizes the physical Caps key as its modifier. Chord behaves the
 same for VoiceOver users. When VoiceOver has been set up with Caps Lock as a
 possible modifier (`SCRKeysToUseForVOModifier` in `com.apple.VoiceOver4/default` is
-not 0), the Activation Trigger settings card recommends Control-Option instead
+not 0), the Keyboard Shortcuts settings card recommends Control-Option instead
 (`app/keyboard/voice_over.rs`).
 
 To check the mapping by hand, read `UserKeyMapping` from an
@@ -557,25 +554,14 @@ The website discovers packages in the public `KeyChord/chords` repository and li
 their individual GitHub mirrors. **Add to Chord** opens the app and asks for confirmation
 before installing a mirror. Manage installed packages and their sources in Settings → Chords.
 
-## Stores
-
-There can be many owners of Observables (e.g. the AppHandle needs to `.manage` it so we can read the current state when initializing a window, and certain structs should be able to own it in order to modify it).
-
 ## JavaScript runtime
 
 Chord runs all JS handlers on Bun, embedded through the
 [`rbun`](https://github.com/KeyChord/rbun) crate checked out next to this repo
 at `../rbun`. Packages can use Bun and Node APIs and load native code through
 Node-API add-ons with `process.dlopen`. The build links `libbun_embed.dylib`
-from the rbun checkout, so build it once:
-
-```sh
-# one-time: build Bun and libbun_embed.dylib in the rbun checkout (~20 min cold);
-# install the prerequisites from rbun's README first
-(cd ../rbun && bun install && bun run _build-bun)
-
-vpx _dev
-```
+from the rbun checkout, so build it once as shown in
+[Building from source](#building-from-source).
 
 The runtime integration lives in `apps/chord-tauri/src-tauri/src/bun_js/` and exposes the
 `chord` module to packages. The desktop app supervises one child process per

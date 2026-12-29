@@ -12,13 +12,11 @@
 //! UUID, and every Go binary is `a.out`.
 
 use crate::app::AppHandleExt;
-use core::ffi::c_void;
+use crate::native_input::dictionary_value;
 use core::ptr::{self, NonNull};
 use objc2::rc::Retained;
 use objc2_app_kit::{NSRunningApplication, NSWorkspace};
-use objc2_core_foundation::{
-    CFBundle, CFDictionary, CFNumber, CFRetained, CFString, CFType, CFURL,
-};
+use objc2_core_foundation::{CFBundle, CFDictionary, CFNumber, CFRetained, CFString, CFURL};
 use objc2_foundation::NSString;
 use objc2_security::{
     SecCSFlags, SecCode, SecCodeSignatureFlags, SecStaticCode, kSecCSSigningInformation,
@@ -111,12 +109,6 @@ pub fn running_apps_with_id(
 pub fn declared_executable_id(path: &Path) -> Option<String> {
     let url = CFURL::from_file_path(path)?;
     embedded_bundle_id(&url).or_else(|| certificate_signing_id(&url))
-}
-
-fn dictionary_value<'a>(dict: &'a CFDictionary, key: &CFString) -> Option<&'a CFType> {
-    // SAFETY: both dictionaries hold CF objects and stay retained while the reference lives.
-    let value = unsafe { dict.value((key as *const CFString).cast::<c_void>()) };
-    unsafe { value.cast::<CFType>().as_ref() }
 }
 
 fn dictionary_string(dict: &CFDictionary, key: &CFString) -> Option<String> {
