@@ -83,6 +83,6 @@ export const OnboardingFromDiskImage: Story = {
 	args: { path: '/onboarding' },
 	parameters: backend({
 		states: { settings: { isOnboardingComplete: false } },
-		procedures: { getOnboardingInfo: () => ({ needsMoveToApplications: true, accessibilityPaneName: 'Privacy & Security' }) },
+		procedures: { getOnboardingInfo: () => ({ needsMoveToApplications: true, accessibilityPaneName: 'Privacy & Security', mustBeAddedByHand: false }) },
 	}),
 };

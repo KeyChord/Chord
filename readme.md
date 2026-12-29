@@ -39,7 +39,7 @@ Chord opens guided setup on first launch. Open **Settings → General → Gettin
 
 ## Permissions
 
-On macOS, Chord requires _Accessibility Permissions_ (called _Device Control and Data Access_ on macOS 27) to detect your activation keys.
+On macOS, Chord requires _Accessibility Permissions_ (called _System & App Protection Override_ since macOS 27.3, and _Device Control and Data Access_ on macOS 27.0 to 27.2) to detect your activation keys.
 
 ## Chord Mode
 

@@ -18,6 +18,11 @@ export function PermissionsDialog({ onDismiss }: { onDismiss: () => void }) {
     queryFn: () => taurpc.refreshPermissions(),
     refetchOnWindowFocus: "always",
   });
+  const info = useQuery({
+    queryKey: ["onboarding-info"],
+    queryFn: () => taurpc.getOnboardingInfo(),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
   const openAccessibilitySettingsMutation = useMutation({
     mutationFn: taurpc.openAccessibilitySettings,
   });
@@ -46,6 +51,9 @@ export function PermissionsDialog({ onDismiss }: { onDismiss: () => void }) {
               <DialogDescription className="leading-5">
                 Chords can't run until you do. Chord needs this to notice when you start a chord and
                 to press keys for you, and macOS only lets you allow it in System Settings.
+                {info.data?.mustBeAddedByHand
+                  ? " There, click +, choose Chord, and then Override System Protections, not Choose Apps."
+                  : null}
               </DialogDescription>
             </DialogHeader>
           </div>

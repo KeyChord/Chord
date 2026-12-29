@@ -57,7 +57,7 @@ const sameTarget = (a: ChordMacroName, b: ChordMacroName) => a.type === b.type &
 /** Answers that make the backend behave like the app for clicks in a story. */
 const defaults: ProcedureHandlers = {
 	getStates: ids => JSON.stringify(Object.fromEntries(ids.map(id => [id, states[id as keyof BackendStates]]))),
-	getOnboardingInfo: () => ({ needsMoveToApplications: false, accessibilityPaneName: 'Privacy & Security' }),
+	getOnboardingInfo: () => ({ needsMoveToApplications: false, accessibilityPaneName: 'Privacy & Security', mustBeAddedByHand: false }),
 	getAppLogs: () => [
 		{ level: 'info', message: 'Chord 0.4.4 started' },
 		{ level: 'info', message: 'Loaded 3 packages (34 chords)' },

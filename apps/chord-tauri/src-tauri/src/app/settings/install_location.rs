@@ -60,13 +60,18 @@ pub fn eject_installer() {
     });
 }
 
-/// macOS 27 renamed the Accessibility page under Privacy & Security.
+/// macOS 27 renamed the Accessibility page under Privacy & Security, and 27.3 did again.
 pub fn accessibility_pane_name() -> &'static str {
-    pane_name_for_major_version(macos_major_version())
+    pane_name(
+        macos_major_version(),
+        crate::app::permissions::must_be_added_by_hand(),
+    )
 }
 
-fn pane_name_for_major_version(major: isize) -> &'static str {
-    if major >= 27 {
+fn pane_name(major: isize, must_be_added_by_hand: bool) -> &'static str {
+    if must_be_added_by_hand {
+        "System & App Protection Override"
+    } else if major >= 27 {
         "Device Control and Data Access"
     } else {
         "Accessibility"
@@ -273,10 +278,8 @@ mod tests {
 
     #[test]
     fn the_settings_page_name_follows_the_macos_version() {
-        assert_eq!(pane_name_for_major_version(26), "Accessibility");
-        assert_eq!(
-            pane_name_for_major_version(27),
-            "Device Control and Data Access"
-        );
+        assert_eq!(pane_name(26, false), "Accessibility");
+        assert_eq!(pane_name(27, false), "Device Control and Data Access");
+        assert_eq!(pane_name(27, true), "System & App Protection Override");
     }
 }
