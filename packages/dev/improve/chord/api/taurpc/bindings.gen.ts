@@ -65,6 +65,8 @@ export type OnboardingInfo = {
 	needsMoveToApplications: boolean,
 	/**  What this version of macOS calls the System Settings page that lists Chord. */
 	accessibilityPaneName: string,
+	/**  macOS shows no prompt and leaves Chord off that page until the user adds it there. */
+	mustBeAddedByHand: boolean,
 };
 
 export type PersonalPackageFiles = {

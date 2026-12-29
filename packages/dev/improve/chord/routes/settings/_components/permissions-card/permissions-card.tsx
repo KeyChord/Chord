@@ -1,4 +1,4 @@
-import { useMutation } from "@chord/com.npmjs.tanstack__react-query";
+import { useMutation, useQuery } from "@chord/com.npmjs.tanstack__react-query";
 import { taurpc } from "@chord/dev.improve.chord.api.taurpc";
 import { Button } from "@chord/dev.improve.chord.components.ui.button";
 import {
@@ -11,6 +11,11 @@ import { StateQueries, usePermissionsState } from "@chord/dev.improve.chord.lib.
 import { Check } from "lucide-react";
 
 export function PermissionsCard() {
+  const info = useQuery({
+    queryKey: ["onboarding-info"],
+    queryFn: () => taurpc.getOnboardingInfo(),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
   const openAccessibilitySettingsMutation = useMutation({
     mutationFn: taurpc.openAccessibilitySettings,
   });
@@ -28,6 +33,9 @@ export function PermissionsCard() {
                 <p className="preference-label">Accessibility</p>
                 <p className="preference-description">
                   Lets Chord notice when you start a chord, and press keys for you.
+                  {info.data?.mustBeAddedByHand && !permissions.isAccessibilityEnabled
+                    ? " In System Settings, click +, choose Chord, and then Override System Protections, not Choose Apps."
+                    : null}
                 </p>
               </div>
               {permissions.isAccessibilityEnabled ? (

@@ -25,6 +25,7 @@ test("the permission step uses the name of the page macOS actually shows", () =>
   const html = render(
     <PermissionStep
       paneName="Device Control and Data Access"
+      mustBeAddedByHand={false}
       stepNumber={1}
       stepCount={3}
       onSkip={() => {}}
@@ -33,6 +34,21 @@ test("the permission step uses the name of the page macOS actually shows", () =>
   expect(html).toContain("Device Control and Data Access");
   expect(html).toContain("Open System Settings");
   expect(html).toContain("Modify Settings");
+});
+
+test("where macOS leaves Chord off the page, the permission step says how to add it", () => {
+  const html = render(
+    <PermissionStep
+      paneName="System &amp; App Protection Override"
+      mustBeAddedByHand
+      stepNumber={1}
+      stepCount={3}
+      onSkip={() => {}}
+    />,
+  );
+  expect(html).toContain("Recently Requested");
+  expect(html).toContain("Override System Protections");
+  expect(html).not.toContain("turn on the switch");
 });
 
 test("offering to move Chord explains why and what to click", () => {
@@ -198,7 +214,9 @@ test("practice celebrates the chord running", () => {
 
 test("each step after the welcome screen offers a way back", () => {
   const steps = { stepNumber: 1, stepCount: 3, onBack: () => {}, onSkip: () => {} };
-  expect(render(<PermissionStep {...steps} paneName="Accessibility" />)).toContain("Back</button>");
+  expect(
+    render(<PermissionStep {...steps} paneName="Accessibility" mustBeAddedByHand={false} />),
+  ).toContain("Back</button>");
   expect(render(<DoneStep isPermissionGranted onBack={() => {}} onFinish={() => {}} />)).toContain(
     "Back</button>",
   );

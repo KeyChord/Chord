@@ -12,12 +12,15 @@ import { Click, Instruction, StepLayout } from "#step-layout";
  */
 export function PermissionStep({
   paneName,
+  mustBeAddedByHand,
   stepNumber,
   stepCount,
   onBack,
   onSkip,
 }: {
   paneName: string;
+  /** macOS 27.3 and later: no prompt, and Chord isn't on the page until the user adds it. */
+  mustBeAddedByHand: boolean;
   stepNumber: number;
   stepCount: number;
   onBack?: () => void;
@@ -35,6 +38,7 @@ export function PermissionStep({
     openSettings.mutate(hasOpened);
     setHasOpened(true);
   }
+  const next = hasOpened ? "current" : "todo";
   return (
     <StepLayout
       stepNumber={stepNumber}
@@ -57,18 +61,48 @@ export function PermissionStep({
         <Instruction number={1} state={hasOpened ? "done" : "current"}>
           Click <Click>Open System Settings</Click> below.
         </Instruction>
-        <Instruction number={2} state={hasOpened ? "current" : "todo"}>
-          macOS asks if Chord can control this Mac. Click <Click>Open System Settings</Click> in
-          that message too.
-        </Instruction>
-        <Instruction number={3} state={hasOpened ? "current" : "todo"}>
-          On the <Click>{paneName}</Click> page, turn on the switch next to <Click>Chord</Click>.
-        </Instruction>
-        <Instruction number={4} state={hasOpened ? "current" : "todo"}>
-          If asked, type the password you use to log in to your Mac and click{" "}
-          <Click>Modify Settings</Click>.
-        </Instruction>
+        {mustBeAddedByHand ? (
+          <>
+            <Instruction number={2} state={next}>
+              On the <Click>{paneName}</Click> page, click <Click>+</Click> below the list, then{" "}
+              <Click>Chord</Click> under Recently Requested.
+            </Instruction>
+            <Instruction number={3} state={next}>
+              Click <Click>Override System Protections</Click>, not the blue button. Chord has to
+              work in every app.
+            </Instruction>
+            <Instruction number={4} state={next}>
+              Click <Click>OK</Click> next to each item, scrolling down for the rest. Then click{" "}
+              <Click>Allow System & App Protection Override</Click>.
+            </Instruction>
+            <Instruction number={5} state={next}>
+              Type the password you use to log in to your Mac and click{" "}
+              <Click>Modify Settings</Click>.
+            </Instruction>
+          </>
+        ) : (
+          <>
+            <Instruction number={2} state={next}>
+              macOS asks if Chord can control this Mac. Click <Click>Open System Settings</Click> in
+              that message too.
+            </Instruction>
+            <Instruction number={3} state={next}>
+              On the <Click>{paneName}</Click> page, turn on the switch next to <Click>Chord</Click>
+              .
+            </Instruction>
+            <Instruction number={4} state={next}>
+              If asked, type the password you use to log in to your Mac and click{" "}
+              <Click>Modify Settings</Click>.
+            </Instruction>
+          </>
+        )}
       </ol>
+      {mustBeAddedByHand && hasOpened ? (
+        <p className="text-[12.5px] leading-[19px] text-muted-foreground">
+          Chose <Click>Choose Apps</Click> by mistake? Select Chord in the list, click{" "}
+          <Click>−</Click>, and go back to step 2.
+        </p>
+      ) : null}
       {hasOpened ? (
         <p
           className="flex items-center gap-2 text-[13.5px] font-medium text-foreground"

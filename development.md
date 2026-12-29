@@ -60,8 +60,8 @@ dependencies. It then runs `vpx _setup-dev`, which:
 - builds `Chord (Development)` with the frontend built in, signs it, checks that it loads no code
   from outside itself, installs it in `~/Applications` and opens it.
 
-The first time, turn on **Chord (Development)** in System Settings → Privacy & Security →
-Accessibility. While it runs it owns the keyboard and the installed Chord waits on standby; quit it
+The first time, follow the steps that **Chord (Development)** shows to allow it in System Settings.
+While it runs it owns the keyboard and the installed Chord waits on standby; quit it
 to switch back (see [Input ownership across app instances](#input-ownership-across-app-instances)).
 It has its own settings and package approvals. After changing the code, run `vpx _setup-dev` again:
 it rebuilds incrementally and the new app replaces the running one.
@@ -168,7 +168,7 @@ export const UpdateAvailable: Story = {
 	args: { path: '/settings/general' },
 	parameters: backend({
 		states: { 'app-update': { status: 'available', update: { version: '0.5.0' } } },
-		procedures: { getOnboardingInfo: () => ({ needsMoveToApplications: true, accessibilityPaneName: 'Privacy & Security' }) },
+		procedures: { getOnboardingInfo: () => ({ needsMoveToApplications: true, accessibilityPaneName: 'Privacy & Security', mustBeAddedByHand: false }) },
 	}),
 };
 ```

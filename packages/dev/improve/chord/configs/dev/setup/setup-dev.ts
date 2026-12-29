@@ -115,7 +115,7 @@ export async function setupDev(options: SetupDevOptions): Promise<boolean> {
       [
         "",
         `${app.productName} is installed at ${state.installed}.`,
-        "The first time, turn it on in System Settings → Privacy & Security → Accessibility.",
+        "The first time, follow the steps it shows to allow it in System Settings.",
         "While it runs it owns the keyboard and the installed Chord waits; quit it to switch back.",
         "Run setup again after changing the code: it rebuilds and reopens the app.",
       ].join("\n"),

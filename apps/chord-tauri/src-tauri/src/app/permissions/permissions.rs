@@ -91,7 +91,7 @@ impl AppPermissions {
     pub fn check_now() -> InputPermissions {
         InputPermissions {
             #[cfg(target_os = "macos")]
-            accessibility: macos_accessibility_client::accessibility::application_is_trusted(),
+            accessibility: super::accessibility::is_trusted(false),
             #[cfg(not(target_os = "macos"))]
             accessibility: crate::desktop_platform::input_available(),
         }
@@ -163,7 +163,7 @@ pub fn request_accessibility_prompt_sync(handle: &AppHandle) -> Result<()> {
         std::env::current_exe().ok()
     );
     crate::app::chord_mode_manager::run_on_main_thread_sync(handle, || {
-        macos_accessibility_client::accessibility::application_is_trusted_with_prompt();
+        super::accessibility::is_trusted(true);
         Ok(())
     })
 }
