@@ -27,19 +27,10 @@ impl GitHubRepoRef {
             .unwrap_or(trimmed)
             .trim_matches('/');
 
-        let mut parts = slug.split('/');
-        let owner = parts
-            .next()
-            .filter(|segment| !segment.is_empty())
-            .ok_or_else(|| anyhow::anyhow!("Repository must be in the form owner/name"))?;
-        let name = parts
-            .next()
-            .filter(|segment| !segment.is_empty())
-            .ok_or_else(|| anyhow::anyhow!("Repository must be in the form owner/name"))?;
-
-        if parts.next().is_some() {
-            anyhow::bail!("Repository must be in the form owner/name");
-        }
+        let (owner, name) = slug
+            .split_once('/')
+            .filter(|(owner, name)| !owner.is_empty() && !name.is_empty() && !name.contains('/'))
+            .context("Repository must be in the form owner/name")?;
 
         anyhow::ensure!(
             owner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
@@ -274,7 +265,6 @@ pub fn materialize_repo_at_revision(
 }
 
 fn materialize_repo_url_head(repo_label: &str, url: &str, repo_base: &Path) -> Result<String> {
-    fs::create_dir_all(&repo_base)?;
     let temp_path = repo_base.join(format!(".materializing-{}", Uuid::new_v4()));
 
     let materialize_result = (|| {
@@ -325,13 +315,6 @@ pub(crate) fn remote_ref_shas(
         .collect())
 }
 
-/// The commit `url`'s HEAD points to (see `remote_ref_shas`).
-pub(crate) fn remote_head_sha(checkout: &Path, url: &str) -> Result<String> {
-    remote_ref_shas(checkout, url, &["HEAD"])?
-        .remove("HEAD")
-        .with_context(|| format!("{url} has no commit at HEAD"))
-}
-
 pub fn materialize_repo_head(repo_ref: &GitHubRepoRef, repos_root: &Path) -> Result<GitRepo> {
     let repo_base = repo_ref.local_abspath(repos_root, "");
     let rev = materialize_repo_url_head(&repo_ref.slug(), &repo_ref.url(), &repo_base)?;
@@ -371,6 +354,16 @@ mod tests {
         fn source_url(&self) -> String {
             self.source.to_string_lossy().into_owned()
         }
+
+        fn check_out(&self, destination: &Path, revision: &str) {
+            materialize_repo_url_at_revision(
+                "test/repo",
+                &self.source_url(),
+                destination,
+                revision,
+            )
+            .unwrap();
+        }
     }
 
     impl Drop for TestRepository {
@@ -401,13 +394,7 @@ mod tests {
         fixture.commit("second", "second");
         let destination = fixture.root.join("cache").join(&pinned_rev);
 
-        materialize_repo_url_at_revision(
-            "test/repo",
-            &fixture.source_url(),
-            &destination,
-            &pinned_rev,
-        )
-        .unwrap();
+        fixture.check_out(&destination, &pinned_rev);
 
         assert_eq!(repo_head_sha(&destination).unwrap(), pinned_rev);
         assert_eq!(
@@ -427,13 +414,7 @@ mod tests {
         let store = PackageStore::new(fixture.root.join("packages"));
         for revision in [&first, &second] {
             let old = reference.local_abspath(&legacy, revision);
-            materialize_repo_url_at_revision(
-                "test/chords-example",
-                &fixture.source_url(),
-                &old,
-                revision,
-            )
-            .unwrap();
+            fixture.check_out(&old, revision);
             let mut repo = reference
                 .clone()
                 .into_pinned_repo(&legacy, revision.clone());
@@ -483,21 +464,9 @@ mod tests {
         let old_root = fixture.root.join("old-cache");
         let new_root = fixture.root.join("packages/.sources/github.com");
         let mut repo = reference.clone().into_pinned_repo(&old_root, first.clone());
-        materialize_repo_url_at_revision(
-            "test/chords-example",
-            &fixture.source_url(),
-            &repo.local_abspath,
-            &first,
-        )
-        .unwrap();
+        fixture.check_out(&repo.local_abspath, &first);
         let invalid_destination = reference.local_abspath(&new_root, &first);
-        materialize_repo_url_at_revision(
-            "test/chords-example",
-            &fixture.source_url(),
-            &invalid_destination,
-            &second,
-        )
-        .unwrap();
+        fixture.check_out(&invalid_destination, &second);
         let original = repo.local_abspath.clone();
         assert!(migrate_checkout(&mut repo, &new_root, &first).is_err());
         assert_eq!(repo.local_abspath, original);
@@ -537,13 +506,7 @@ mod tests {
         let destination = cache_root.join(&pinned_rev);
 
         clone_repo_url(&fixture.source_url(), &destination, Some(&head_rev)).unwrap();
-        materialize_repo_url_at_revision(
-            "test/repo",
-            &fixture.source_url(),
-            &destination,
-            &pinned_rev,
-        )
-        .unwrap();
+        fixture.check_out(&destination, &pinned_rev);
 
         assert_eq!(repo_head_sha(&destination).unwrap(), pinned_rev);
         let quarantined = fs::read_dir(cache_root)
@@ -560,42 +523,11 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_remote_head_without_fetching_it() {
-        let fixture = TestRepository::new();
-        let first_rev = fixture.commit("first", "first");
-        let checkout = fixture.root.join("cache").join(&first_rev);
-        materialize_repo_url_at_revision("test/repo", &fixture.source_url(), &checkout, &first_rev)
-            .unwrap();
-        assert_eq!(
-            remote_head_sha(&checkout, &fixture.source_url()).unwrap(),
-            first_rev
-        );
-
-        let second_rev = fixture.commit("second", "second");
-        assert_eq!(
-            remote_head_sha(&checkout, &fixture.source_url()).unwrap(),
-            second_rev
-        );
-        // The checkout neither moved nor received the new commit.
-        assert_eq!(repo_head_sha(&checkout).unwrap(), first_rev);
-        assert!(
-            open_repo(&checkout)
-                .unwrap()
-                .find_object(gix::ObjectId::from_hex(second_rev.as_bytes()).unwrap())
-                .is_err()
-        );
-        assert!(
-            remote_head_sha(&checkout, &fixture.root.join("missing").to_string_lossy()).is_err()
-        );
-    }
-
-    #[test]
     fn reads_only_the_release_branches_the_remote_has() {
         let fixture = TestRepository::new();
         let first_rev = fixture.commit("first", "first");
         let checkout = fixture.root.join("cache").join(&first_rev);
-        materialize_repo_url_at_revision("test/repo", &fixture.source_url(), &checkout, &first_rev)
-            .unwrap();
+        fixture.check_out(&checkout, &first_rev);
         let specs = ["refs/heads/production", "refs/heads/staging"];
         assert!(
             remote_ref_shas(&checkout, &fixture.source_url(), &specs)
@@ -609,10 +541,20 @@ mod tests {
         assert_eq!(
             remote_ref_shas(&checkout, &fixture.source_url(), &specs).unwrap(),
             HashMap::from([
-                ("refs/heads/production".to_owned(), first_rev),
-                ("refs/heads/staging".to_owned(), second_rev),
+                ("refs/heads/production".to_owned(), first_rev.clone()),
+                ("refs/heads/staging".to_owned(), second_rev.clone()),
             ])
         );
+        // The checkout neither moved nor received the new commit.
+        assert_eq!(repo_head_sha(&checkout).unwrap(), first_rev);
+        assert!(
+            open_repo(&checkout)
+                .unwrap()
+                .find_object(gix::ObjectId::from_hex(second_rev.as_bytes()).unwrap())
+                .is_err()
+        );
+        let missing = fixture.root.join("missing");
+        assert!(remote_ref_shas(&checkout, &missing.to_string_lossy(), &specs).is_err());
     }
 
     #[test]

@@ -107,17 +107,7 @@ mod package_read_tests {
 
 #[derive(Serialize, Type)]
 pub struct LocalChordPackage {
-    path: PathBuf,
-}
-
-impl LocalChordPackage {
-    pub fn new(path: PathBuf) -> Self {
-        Self { path }
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
+    pub(crate) path: PathBuf,
 }
 
 #[injectable]
@@ -160,7 +150,7 @@ impl LocalPackageRegistry {
 
     pub fn add(&self, folder_path: &str) -> anyhow::Result<LocalChordPackage> {
         let package = self.package_from_user_input(folder_path)?;
-        let canonical_path = package.path().display().to_string();
+        let canonical_path = package.path.display().to_string();
         self.update_paths(|paths| {
             if !paths.contains(&canonical_path) {
                 paths.push(canonical_path);
@@ -208,7 +198,7 @@ impl LocalPackageRegistry {
     fn package_from_user_input(&self, path: &str) -> anyhow::Result<LocalChordPackage> {
         let source = self.canonicalize_path(path)?;
         self.package_store()?.mount(&source)?;
-        Ok(LocalChordPackage::new(source))
+        Ok(LocalChordPackage { path: source })
     }
 
     fn read_paths(&self) -> anyhow::Result<Vec<String>> {

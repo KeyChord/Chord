@@ -2,6 +2,7 @@
 //! The apps someone could open with their first chord, those in their Dock first.
 use crate::api::InstalledApp;
 use crate::app::desktop_app::app_path;
+use crate::app::settings::install_location::enclosing_bundle;
 use base64::Engine;
 use objc2::__framework_prelude::AnyObject;
 use objc2::AnyThread;
@@ -144,11 +145,8 @@ pub fn installed_apps() -> Vec<InstalledApp> {
 }
 
 fn tauri_bundle_id() -> Option<String> {
-    let executable = std::env::current_exe().ok()?;
-    let bundle = executable
-        .ancestors()
-        .find(|path| path.extension().is_some_and(|extension| extension == "app"))?;
-    Some(read_bundle(bundle)?.bundle_id)
+    let bundle = enclosing_bundle(&std::env::current_exe().ok()?)?;
+    Some(read_bundle(&bundle)?.bundle_id)
 }
 
 #[cfg(test)]

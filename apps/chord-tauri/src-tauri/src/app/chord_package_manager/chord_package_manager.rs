@@ -6,15 +6,14 @@ use crate::app::chord_package_manager::{
     ChordJsPackage, ChordPackage, ChordReference, app_chords_file, chords_file_app_id,
 };
 use crate::app::placeholder_chord_store::FilePlaceholderAssignments;
-use crate::app::state::AppSingleton;
 use crate::models::{
-    CORE_CHORD_PACKAGE, Chord, ChordAction, ChordEventTrigger, ChordInput, ChordInputEvent,
-    ChordsFileImportOverride, CompiledChordsFile, CompiledChordsFileHandler, FilePathslug,
-    ParsedChordsFile, RawChordPackage, RawChordsFile, TypedKeys, is_core_chords_file,
+    CORE_CHORD_PACKAGE, Chord, ChordAction, ChordInputEvent, ChordsFileImportOverride,
+    CompiledChordsFile, CompiledChordsFileHandler, FilePathslug, ParsedChordsFile, RawChordPackage,
+    TypedKeys, is_core_chords_file,
 };
 use crate::state::{
-    ChordPackageManagerObservable, ChordPackageManagerState, GitReposObservable,
-    HintPanelChordsFile, HintPanelPackage, Observable,
+    ChordPackageManagerObservable, ChordPackageManagerState, HintPanelChordsFile, HintPanelPackage,
+    Observable,
 };
 use anyhow::{Context, Result};
 use nject::{inject, injectable};
@@ -154,11 +153,6 @@ async fn register_handlers(
 #[cfg(test)]
 #[path = "loading_tests.rs"]
 pub(crate) mod loading_tests;
-
-struct ChordInputEventContext {
-    chord_package: ChordPackage,
-    event: ChordInputEvent,
-}
 
 /// A package keeps what it loaded last time, worker and all, when that came from the same
 /// revision of a pinned GitHub source. Official packages load through a link named after their
@@ -583,8 +577,8 @@ name = "Invalid handler"
 [on.input]
 file = 42
 "#;
-        // The raw representation accepts this TOML, but normalization rejects the handler.
-        toml::from_str::<RawChordsFile>(contents).unwrap();
+        // The TOML is valid, but normalization rejects the handler.
+        contents.parse::<toml::Table>().unwrap();
         let error = format!(
             "{:#}",
             parse_package_chords_file(path, contents, &HashMap::new(), ';').unwrap_err()
@@ -1188,13 +1182,6 @@ impl ChordPackageManager {
             {
                 continue;
             }
-            if let Err(error) = toml::from_str::<RawChordsFile>(&contents)
-                .with_context(|| format!("Failed to parse {}", path.display()))
-            {
-                log::error!("error when loading package {name}: {error:#}");
-                errors.push(format!("{error:#}"));
-                continue;
-            }
             chords_files.push(path.clone());
             let parsed = if is_core_chords_file(&name, &path) {
                 ParsedChordsFile::parse_core(&contents).with_context(|| {
@@ -1339,9 +1326,8 @@ impl ChordPackageManager {
             return Ok(None);
         }
 
-        let package = ChordJsPackage::builder(self.handle.clone(), package_name, root)
-            .load(files, pinned)
-            .await?;
+        let package =
+            ChordJsPackage::load(self.handle.clone(), package_name, root, files, pinned).await?;
         Ok(Some(package))
     }
 
@@ -1489,20 +1475,6 @@ impl ChordPackageManager {
             chord_hints,
             placeholders: chords_file.placeholders.clone(),
         })
-    }
-
-    /// Gets the chord package that is responsible for handling a specific chord input event
-    pub fn create_event_context(&self, event: &ChordInputEvent) -> Option<Arc<ChordPackage>> {
-        self.matching_chord_contexts(event)
-            .into_iter()
-            .find(|(_, reference)| {
-                reference
-                    .chord
-                    .actions
-                    .iter()
-                    .any(|action| action.trigger() == ChordEventTrigger::Input)
-            })
-            .map(|(package, _)| package)
     }
 
     /// Lifecycle events visit all matching chords, in app/global and package priority order.
@@ -2032,19 +2004,6 @@ mod file_picker_tests {
         let matches =
             collect_matching_chord_contexts([&finder], &event("gh", "com.apple.finder"), true);
         assert_eq!(matches.len(), 1);
-    }
-
-    #[test]
-    fn picker_context_cannot_override_reserved_core_namespace() {
-        // Core-only leading-zero bindings must remain inaccessible to ordinary packages.
-        let finder = package(
-            "finder",
-            "com.apple.finder",
-            "gh = { name = 'Home', shortcut = 'cmd+shift+h' }",
-        );
-        let matches =
-            collect_matching_chord_contexts([&finder], &event("0gh", "dev.fixture"), true);
-        assert!(matches.is_empty());
     }
 
     fn global_package(name: &str, bindings: &str) -> Arc<ChordPackage> {

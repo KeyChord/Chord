@@ -404,12 +404,6 @@ impl AppKeyboard {
         }
     }
 
-    /// macOS toggled Caps Lock itself, so something removed Chord's mapping and the
-    /// change notification has not put it back yet. The toggle stands, like any tap.
-    fn on_native_caps_toggle(&self) {
-        self.restore_caps_remap("macOS toggled Caps Lock itself");
-    }
-
     /// Some process wrote the key mapping table (UTM's "Caps Lock as key" cleanup
     /// clears it, for one). Called on the main thread, for Chord's own writes too.
     fn on_mapping_table_changed(&self) {
@@ -498,7 +492,7 @@ impl AppKeyboard {
 
     fn apply_caps_lock(enabled: bool) {
         log::debug!("Setting Caps Lock to {enabled}");
-        if let Err(error) = Self::set_caps_lock(enabled) {
+        if let Err(error) = super::caps_lock::set(enabled) {
             log::warn!("Failed to set the Caps Lock toggle: {error:#}");
         }
     }
@@ -560,10 +554,6 @@ impl AppKeyboard {
     /// anything that died. All non-granted results fail closed.
     pub(super) fn reconcile_listeners(&self, permissions: InputPermissions, now: Instant) {
         let mut listeners = self.listeners();
-        self.reconcile_tap(&mut listeners, permissions.accessibility, now);
-    }
-
-    fn reconcile_tap(&self, listeners: &mut Listeners, accessibility: bool, now: Instant) {
         if listeners.tap.as_ref().is_some_and(TapHandle::is_finished) {
             log::error!("Keyboard event tap thread exited unexpectedly; scheduling a restart");
             if let Some(tap) = listeners.tap.take() {
@@ -571,7 +561,7 @@ impl AppKeyboard {
             }
             listeners.tap_backoff.failed(now);
         }
-        if !accessibility {
+        if !permissions.accessibility {
             if let Some(tap) = listeners.tap.take() {
                 log::warn!(
                     "Accessibility check no longer reports granted; stopping the keyboard event tap"
@@ -583,7 +573,7 @@ impl AppKeyboard {
         if listeners.tap.is_some() || !listeners.tap_backoff.ready(now) {
             return;
         }
-        self.start_tap(listeners, now);
+        self.start_tap(&mut listeners, now);
     }
 
     fn start_tap(&self, listeners: &mut Listeners, now: Instant) {
@@ -720,8 +710,7 @@ impl AppKeyboard {
 
     /// Takes one key event from any listener: updates the tracked keyboard state,
     /// decides whether the event reaches other applications, and queues it for the
-    /// controller. `caps_lock_on` comes with a Caps press: the lock state before it.
-    /// `event_ns` is the event's own timestamp, from the listeners that have one.
+    /// controller.
     /// Runs on the listener threads, so it must stay cheap.
     fn ingest(
         &self,
@@ -946,8 +935,10 @@ impl AppKeyboard {
                         TapEvent::RemappedCapsRepeat => return TapAction::Consume,
                         TapEvent::NativeCapsToggle => {
                             keyboard.state().physical().caps_toggled(stamp);
+                            // Something removed Chord's mapping and the change notification
+                            // has not put it back yet. The toggle stands, like any tap.
                             if stamp.source_pid == 0 {
-                                keyboard.on_native_caps_toggle();
+                                keyboard.restore_caps_remap("macOS toggled Caps Lock itself");
                             }
                             return TapAction::Forward;
                         }
@@ -986,14 +977,6 @@ impl AppKeyboard {
 
     pub fn emit_caps_lock() -> Result<()> {
         super::caps_lock::toggle()
-    }
-
-    pub fn set_caps_lock_off() -> Result<()> {
-        Self::set_caps_lock(false)
-    }
-
-    pub fn set_caps_lock(enabled: bool) -> Result<()> {
-        super::caps_lock::set(enabled)
     }
 
     pub fn get_caps_lock() -> Result<bool> {

@@ -108,22 +108,6 @@ fn workers() -> Vec<Arc<PackageSupervisor>> {
     all.filter_map(|package| package.supervisor()).collect()
 }
 
-/// Replaces `name`'s entry with `next` (or removes it) only if it is still `current`,
-/// so a package reloaded in the meantime keeps its new entry.
-fn replace_package(name: &str, current: &Arc<LoadedPackage>, next: Option<Arc<LoadedPackage>>) {
-    let packages = &mut packages().lock().loaded;
-    if !packages
-        .get(name)
-        .is_some_and(|package| Arc::ptr_eq(package, current))
-    {
-        return;
-    }
-    match next {
-        Some(next) => packages.insert(name.to_string(), next),
-        None => packages.remove(name),
-    };
-}
-
 struct Process {
     child: Mutex<Child>,
     sockets: Vec<TcpStream>,
@@ -658,7 +642,7 @@ pub fn retain_handlers(ids: HashSet<String>, roots: HashMap<String, PathBuf>) {
         .collect();
     for (name, package) in snapshot {
         if !roots.contains_key(&name) {
-            replace_package(&name, &package, None);
+            packages().lock().loaded.remove(&name);
             if let Some(worker) = package.supervisor() {
                 worker.stop();
             }
@@ -675,7 +659,7 @@ pub fn retain_handlers(ids: HashSet<String>, roots: HashMap<String, PathBuf>) {
         if ids.is_empty() {
             // No chord runs this package's JS any more (its handlers failed to load,
             // say), so its process goes. Registering a handler starts a new one.
-            replace_package(&name, &package, Some(package.idle()));
+            packages().lock().loaded.insert(name, package.idle());
             worker.stop();
             continue;
         }
@@ -942,9 +926,15 @@ mod tests {
         assert_eq!(client.call(tap("c")).unwrap(), 4);
     }
 
-    struct Fixture(PathBuf);
+    pub(super) fn test_host() -> PathBuf {
+        std::env::var_os("CHORD_PACKAGE_TEST_HOST")
+            .expect("set CHORD_PACKAGE_TEST_HOST to the freshly built chord executable")
+            .into()
+    }
+
+    pub(super) struct Fixture(pub(super) PathBuf);
     impl Fixture {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let root =
                 std::env::temp_dir().join(format!("chord-isolation-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(root.join("js")).unwrap();
@@ -952,26 +942,26 @@ mod tests {
             Self(root)
         }
 
-        fn module(&self, name: &str, source: &str) -> String {
+        pub(super) fn module(&self, name: &str, source: &str) -> String {
             let path = self.0.join("js").join(format!("{name}.js"));
             std::fs::write(&path, source).unwrap();
             path.to_string_lossy().into_owned()
         }
 
         async fn worker(&self) -> Arc<PackageWorker> {
-            let executable = PathBuf::from(
-                std::env::var_os("CHORD_PACKAGE_TEST_HOST")
-                    .expect("set CHORD_PACKAGE_TEST_HOST to the freshly built chord executable"),
-            );
+            self.worker_with_timeout(Duration::from_millis(500)).await
+        }
+
+        async fn worker_with_timeout(&self, action_timeout: Duration) -> Arc<PackageWorker> {
             PackageWorker::spawn(
-                &executable,
+                &test_host(),
                 "isolation-fixture".into(),
                 WorkerConfig {
                     root: self.0.clone(),
                     cwd: self.0.clone(),
                 },
                 None,
-                Duration::from_millis(500),
+                action_timeout,
                 Arc::default(),
             )
             .await
@@ -1227,23 +1217,7 @@ export default function() {
 
     /// A worker with production deadlines, where a liveness check travels with each action.
     async fn production_worker(fixture: &Fixture) -> Arc<PackageWorker> {
-        let executable = PathBuf::from(
-            std::env::var_os("CHORD_PACKAGE_TEST_HOST")
-                .expect("set CHORD_PACKAGE_TEST_HOST to the freshly built chord executable"),
-        );
-        PackageWorker::spawn(
-            &executable,
-            "isolation-fixture".into(),
-            WorkerConfig {
-                root: fixture.0.clone(),
-                cwd: fixture.0.clone(),
-            },
-            None,
-            ACTION_TIMEOUT,
-            Arc::default(),
-        )
-        .await
-        .unwrap()
+        fixture.worker_with_timeout(ACTION_TIMEOUT).await
     }
 
     /// Nothing asks an idle worker whether it is alive, so nothing but the package's
@@ -1513,10 +1487,7 @@ export default function() { return () => {}; }
     #[ignore = "requires a freshly built chord executable; see tests/package-isolation/README.md"]
     async fn a_package_has_a_worker_only_while_its_handlers_are_in_use() {
         let fixture = Fixture::new();
-        let executable = PathBuf::from(
-            std::env::var_os("CHORD_PACKAGE_TEST_HOST")
-                .expect("set CHORD_PACKAGE_TEST_HOST to the freshly built chord executable"),
-        );
+        let executable = test_host();
         let config = WorkerConfig {
             root: fixture.0.clone(),
             cwd: fixture.0.clone(),

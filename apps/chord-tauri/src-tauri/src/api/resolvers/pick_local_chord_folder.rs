@@ -7,5 +7,5 @@ pub async fn pick_local_chord_folder(api: ApiImpl) -> AppResult<Option<String>> 
     Ok(chord_pm.registry
         .local
         .pick()
-        .map(|folder| folder.map(|folder| folder.path().display().to_string()))?)
+        .map(|folder| folder.map(|folder| folder.path.display().to_string()))?)
 }

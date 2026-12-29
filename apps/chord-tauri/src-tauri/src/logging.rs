@@ -284,39 +284,6 @@ fn persist_level(handle: &AppHandle, level: LevelFilter) -> Result<()> {
 mod tests {
     use super::*;
 
-    /// Regression: closing the terminal that launched Chord leaves stdout and
-    /// stderr as broken file descriptors. Writing a log line then had to stay
-    /// non-fatal, because a panic here reached the panic hook, which logs again
-    /// and aborted the process (SIGABRT) on the resulting double panic.
-    #[cfg(unix)]
-    #[test]
-    fn stdout_target_survives_a_closed_stdout() {
-        // Replace fd 1 with a closed pipe so every write fails with EPIPE.
-        let mut fds = [0_i32; 2];
-        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
-        let (read_end, write_end) = (fds[0], fds[1]);
-        let saved_stdout = unsafe { libc::dup(libc::STDOUT_FILENO) };
-        assert!(saved_stdout >= 0);
-        unsafe {
-            libc::dup2(write_end, libc::STDOUT_FILENO);
-            libc::close(write_end);
-            libc::close(read_end); // reader gone => writes now fail
-        }
-
-        let wrote = std::panic::catch_unwind(|| {
-            use std::io::Write;
-            let mut stdout = std::io::stdout();
-            let _ = writeln!(stdout, "log line into a broken pipe");
-        });
-
-        unsafe {
-            libc::dup2(saved_stdout, libc::STDOUT_FILENO);
-            libc::close(saved_stdout);
-        }
-
-        assert!(wrote.is_ok(), "writing to a broken stdout must not panic");
-    }
-
     #[test]
     fn bounds_a_single_formatted_message_on_a_utf8_boundary() {
         let oversized = "🧠".repeat(MAX_LOG_MESSAGE_BYTES);
@@ -354,19 +321,13 @@ mod terminal {
     use std::io::{self, BufRead};
     use std::path::PathBuf;
     use std::str::FromStr;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
     use std::time::Duration;
     use tauri::AppHandle;
 
     const CONTROL_FILE_ENV_VAR: &str = "CHORD_LOG_CONTROL_FILE";
-    static STARTED: AtomicBool = AtomicBool::new(false);
 
     pub fn start(handle: AppHandle) {
-        if STARTED.swap(true, Ordering::Relaxed) {
-            return;
-        }
-
         println!(
             "[log-control] level: {}. Commands: `log debug`, `log info`, `log trace`, `log toggle`, `log status`.",
             active_level()

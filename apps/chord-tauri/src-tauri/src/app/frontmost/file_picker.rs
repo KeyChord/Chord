@@ -7,6 +7,7 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 use tauri::{AppHandle, Manager};
 
 mod native;
+pub(super) use native::{attribute, read_attribute};
 
 thread_local! {
     static LISTENER: RefCell<Option<Rc<native::Listener>>> = const { RefCell::new(None) };

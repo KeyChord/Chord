@@ -221,6 +221,11 @@ impl ChordInputManager {
         drop(sequence);
         let fresh_press = !event.repeat;
         let press_triggers = [ChordEventTrigger::Keydown, ChordEventTrigger::Keypress];
+        let key_triggers: &[ChordEventTrigger] = if matches!(key_event, KeyEvent::Press(_)) {
+            &press_triggers
+        } else {
+            &[ChordEventTrigger::Keyup]
+        };
         // Releasing Shift makes the block typed while it was held solid.
         if !event.shift_key {
             self.close_block()?;
@@ -285,14 +290,7 @@ impl ChordInputManager {
                 if typed_prefix {
                     self.play_typing_sound();
                 }
-                return self.dispatch_current_buffer(
-                    if matches!(key_event, KeyEvent::Press(_)) {
-                        &press_triggers
-                    } else {
-                        &[ChordEventTrigger::Keyup]
-                    },
-                    &event,
-                );
+                return self.dispatch_current_buffer(key_triggers, &event);
             }
             InstantInput::Pass => {}
         }
@@ -306,14 +304,7 @@ impl ChordInputManager {
             || event.meta_key
             || fn_held
         {
-            return self.dispatch_current_buffer(
-                if matches!(key_event, KeyEvent::Press(_)) {
-                    &press_triggers
-                } else {
-                    &[ChordEventTrigger::Keyup]
-                },
-                &event,
-            );
+            return self.dispatch_current_buffer(key_triggers, &event);
         }
 
         match key_event {
@@ -1286,9 +1277,11 @@ mod tests {
         assert!(semicolon.shift_key && !semicolon.repeat);
         assert!(!track(Release(Key(ShiftLeft))).shift_key);
         assert!(!track(Release(Key(Semicolon))).shift_key);
-        // A press of a key already held is a repeat.
+        // A press of a key already held is a repeat, until it is released.
         assert!(!track(Press(Key(KeyL))).repeat);
         assert!(track(Press(Key(KeyL))).repeat);
+        assert!(!track(Release(Key(KeyL))).repeat);
+        assert!(!track(Press(Key(KeyL))).repeat);
         // Modifiers held as Chord mode began count from the first key.
         let mut session = SessionKeys::new(
             ActivationKeys::default(),
@@ -1385,15 +1378,5 @@ mod tests {
         for input in [r"\", r"a\u", r"a\up", r"gd\zz", r"\size="] {
             assert!(!tab_toggles_hint_panel(&typed(input)), "{input}");
         }
-    }
-
-    #[test]
-    fn key_repeat_is_observed_without_reinserting_the_character() {
-        let mut session = SessionKeys::default();
-        let key = Key(KeyMappingCode::KeyJ);
-        assert!(!session.chord_event(&KeyEvent::Press(key)).repeat);
-        assert!(session.chord_event(&KeyEvent::Press(key)).repeat);
-        assert!(!session.chord_event(&KeyEvent::Release(key)).repeat);
-        assert!(!session.chord_event(&KeyEvent::Press(key)).repeat);
     }
 }

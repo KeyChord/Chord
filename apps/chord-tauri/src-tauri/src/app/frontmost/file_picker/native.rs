@@ -200,7 +200,17 @@ fn changed_apps(
         .collect()
 }
 
-fn attribute<T: ConcreteType>(element: &AXUIElement, name: &'static str) -> Option<CFRetained<T>> {
+pub(crate) fn attribute<T: ConcreteType>(
+    element: &AXUIElement,
+    name: &'static str,
+) -> Option<CFRetained<T>> {
+    read_attribute(element, name).ok()
+}
+
+pub(crate) fn read_attribute<T: ConcreteType>(
+    element: &AXUIElement,
+    name: &'static str,
+) -> Result<CFRetained<T>, AXError> {
     let mut raw: *const CFType = std::ptr::null();
     // SAFETY: the out parameter is live storage; copy transfers an owned CF value.
     let error = unsafe {
@@ -208,11 +218,12 @@ fn attribute<T: ConcreteType>(element: &AXUIElement, name: &'static str) -> Opti
     };
     let value =
         NonNull::new(raw.cast_mut()).map(|pointer| unsafe { CFRetained::from_raw(pointer) });
-    if error == AXError::Success {
-        value?.downcast::<T>().ok()
-    } else {
-        None
+    if error != AXError::Success {
+        return Err(error);
     }
+    value
+        .and_then(|value| value.downcast::<T>().ok())
+        .ok_or(AXError::NoValue)
 }
 
 fn is_picker(element: &AXUIElement) -> bool {

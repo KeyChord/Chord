@@ -16,11 +16,10 @@ pub fn focused_window_id(_handle: &AppHandle, _app_id: Option<&str>) -> Option<u
 #[cfg(target_os = "macos")]
 mod macos {
     use crate::app::desktop_app::running_apps_with_id;
+    use crate::app::frontmost::file_picker::{attribute, read_attribute};
     use objc2::rc::autoreleasepool;
     use objc2_application_services::{AXError, AXUIElement, AXValue, AXValueType};
-    use objc2_core_foundation::{
-        CFRetained, CFString, CFType, CGPoint, CGRect, CGSize, ConcreteType,
-    };
+    use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
     use std::ffi::c_void;
     use std::ptr::NonNull;
     use std::sync::OnceLock;
@@ -42,32 +41,6 @@ mod macos {
             (!symbol.is_null())
                 .then(|| unsafe { std::mem::transmute::<*mut c_void, GetWindow>(symbol) })
         })
-    }
-
-    fn attribute<T: ConcreteType>(
-        element: &AXUIElement,
-        name: &'static str,
-    ) -> Option<CFRetained<T>> {
-        read_attribute(element, name).ok()
-    }
-
-    fn read_attribute<T: ConcreteType>(
-        element: &AXUIElement,
-        name: &'static str,
-    ) -> Result<CFRetained<T>, AXError> {
-        let mut raw: *const CFType = std::ptr::null();
-        // SAFETY: the out parameter is live storage; copy transfers an owned CF value.
-        let error = unsafe {
-            element.copy_attribute_value(&CFString::from_static_str(name), NonNull::from(&mut raw))
-        };
-        let value =
-            NonNull::new(raw.cast_mut()).map(|pointer| unsafe { CFRetained::from_raw(pointer) });
-        if error != AXError::Success {
-            return Err(error);
-        }
-        value
-            .and_then(|value| value.downcast::<T>().ok())
-            .ok_or(AXError::NoValue)
     }
 
     fn focused_application(system_timeout: Option<f32>) -> Option<CFRetained<AXUIElement>> {

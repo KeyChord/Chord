@@ -351,11 +351,6 @@ impl PackageSupervisor {
                 });
                 ids.insert(id.clone(), restored);
             }
-            ensure!(
-                !self.stopped.load(Ordering::Acquire),
-                "package {} was unloaded",
-                self.name
-            );
             Ok::<_, anyhow::Error>((worker, ids))
         }
         .await;
@@ -549,20 +544,11 @@ impl Drop for PackageSupervisor {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::{Fixture, test_host};
     use super::*;
     use crate::models::HandlerChordAction;
 
-    struct Fixture(PathBuf);
-
     impl Fixture {
-        fn new() -> Self {
-            let root =
-                std::env::temp_dir().join(format!("chord-recovery-{}", uuid::Uuid::new_v4()));
-            std::fs::create_dir_all(root.join("js")).unwrap();
-            std::fs::write(root.join("package.json"), r#"{"name":"recovery-fixture"}"#).unwrap();
-            Self(root)
-        }
-
         async fn supervisor(&self) -> Arc<PackageSupervisor> {
             self.spawn_supervisor(Duration::from_millis(500), IDLE_EXIT, IDLE_EXIT)
                 .await
@@ -579,13 +565,9 @@ mod tests {
             idle_exit: Duration,
             registered_exit: Duration,
         ) -> Arc<PackageSupervisor> {
-            let executable = PathBuf::from(
-                std::env::var_os("CHORD_PACKAGE_TEST_HOST")
-                    .expect("set CHORD_PACKAGE_TEST_HOST to the freshly built chord executable"),
-            );
             PackageSupervisor::spawn(
-                &executable,
-                "recovery-fixture".into(),
+                &test_host(),
+                "isolation-fixture".into(),
                 WorkerConfig {
                     root: self.0.clone(),
                     cwd: self.0.clone(),
@@ -605,16 +587,15 @@ mod tests {
             supervisor: &PackageSupervisor,
             name: &str,
             source: &str,
+            args: Vec<toml::Value>,
         ) -> String {
-            let module = self.0.join("js").join(format!("{name}.js"));
-            std::fs::write(&module, source).unwrap();
             supervisor
                 .request(Request::Register {
-                    module: module.to_string_lossy().into_owned(),
+                    module: self.module(name, source),
                     raw: serde_json::json!({"name":"fixture"}),
                     pathslug: "fixture.toml".into(),
                     app_id: None,
-                    args: vec![],
+                    args,
                 })
                 .await
                 .unwrap()
@@ -626,11 +607,8 @@ mod tests {
         async fn register(&self, supervisor: &PackageSupervisor, label: &str) -> String {
             let ledger = serde_json::to_string(&self.0.join("actions.json")).unwrap();
             let marker = serde_json::to_string(&self.0.join("crashed")).unwrap();
-            let module = self.0.join("js/fixture.js");
-            std::fs::write(
-                &module,
-                format!(
-                    r#"
+            let source = format!(
+                r#"
 export default function(label) {{
     (globalThis.factoryOrder ??= []).push(label);
     return async function(mode) {{
@@ -649,32 +627,13 @@ export default function(label) {{
     }};
 }}
 "#
-                ),
-            )
-            .unwrap();
-            supervisor
-                .request(Request::Register {
-                    module: module.to_string_lossy().into_owned(),
-                    raw: serde_json::json!({"name":"fixture"}),
-                    pathslug: "fixture.toml".into(),
-                    app_id: None,
-                    args: vec![label.into()],
-                })
+            );
+            self.register_source(supervisor, "fixture", &source, vec![label.into()])
                 .await
-                .unwrap()
-                .as_str()
-                .unwrap()
-                .to_string()
         }
 
         fn actions(&self) -> Vec<String> {
             serde_json::from_slice(&std::fs::read(self.0.join("actions.json")).unwrap()).unwrap()
-        }
-    }
-
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 
@@ -702,11 +661,11 @@ export default function(label) {{
         let first = fixture.register(&supervisor, "first").await;
         let second = fixture.register(&supervisor, "second").await;
         let stable_id = supervisor.id.clone();
-        let original_pid = supervisor.active.lock().process.child.lock().id();
+        let original_pid = pid(&supervisor);
         let peer_fixture = Fixture::new();
         let peer = peer_fixture.supervisor().await;
         let peer_id = peer_fixture.register(&peer, "peer").await;
-        let peer_pid = peer.active.lock().process.child.lock().id();
+        let peer_pid = pid(&peer);
         let (failed, healthy) = tokio::join!(
             supervisor.request(invoke(&first, "abort-once")),
             tokio::time::timeout(
@@ -726,7 +685,7 @@ export default function(label) {{
         // No invocation triggers this restart: verify idle background recovery.
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                if supervisor.active.lock().process.child.lock().id() != original_pid {
+                if pid(&supervisor) != original_pid {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -744,9 +703,9 @@ export default function(label) {{
             fixture.actions(),
             ["first:abort-once", "second:order", "first:after-recovery"]
         );
-        assert_eq!(peer.active.lock().process.child.lock().id(), peer_pid);
+        assert_eq!(pid(&peer), peer_pid);
 
-        let recovered_pid = supervisor.active.lock().process.child.lock().id();
+        let recovered_pid = pid(&supervisor);
         assert!(
             supervisor
                 .request(invoke(&first, "throw"))
@@ -755,10 +714,7 @@ export default function(label) {{
                 .to_string()
                 .contains("ordinary handler exception")
         );
-        assert_eq!(
-            supervisor.active.lock().process.child.lock().id(),
-            recovered_pid
-        );
+        assert_eq!(pid(&supervisor), recovered_pid);
         supervisor
             .request(Request::RetainHandlers(vec![first.clone()]))
             .await
@@ -776,7 +732,7 @@ export default function(label) {{
                 .to_string()
                 .contains("no longer registered")
         );
-        let final_pid = supervisor.active.lock().process.child.lock().id();
+        let final_pid = pid(&supervisor);
         supervisor.stop();
         assert!(
             supervisor
@@ -787,21 +743,8 @@ export default function(label) {{
                 .contains("was unloaded")
         );
         tokio::time::sleep(Duration::from_millis(1_100)).await;
-        assert_eq!(
-            supervisor.active.lock().process.child.lock().id(),
-            final_pid
-        );
-        assert!(
-            supervisor
-                .active
-                .lock()
-                .process
-                .child
-                .lock()
-                .try_wait()
-                .unwrap()
-                .is_some()
-        );
+        assert_eq!(pid(&supervisor), final_pid);
+        assert!(has_exited(&supervisor));
         peer.stop();
     }
 
@@ -999,6 +942,7 @@ export default function(...args) {{
                 &slow,
                 "slow",
                 "export default () => async () => { await Bun.sleep(900); };",
+                vec![],
             )
             .await;
         slow.request(invoke(&id, "run")).await.unwrap();
@@ -1012,6 +956,7 @@ export default function(...args) {{
                 &brief,
                 "brief",
                 "export default () => { setTimeout(() => {}, 900); return () => {}; };",
+                vec![],
             )
             .await;
         assert!(!exited_within(&brief, idle / 2).await);
@@ -1044,7 +989,9 @@ export default function(...args) {{
         ] {
             let fixture = Fixture::new();
             let supervisor = fixture.supervisor_exiting_after(idle).await;
-            fixture.register_source(&supervisor, name, source).await;
+            fixture
+                .register_source(&supervisor, name, source, vec![])
+                .await;
             cases.push((name, fixture, supervisor, stays));
         }
         tokio::time::sleep(idle * 6).await;
