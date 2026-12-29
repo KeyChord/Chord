@@ -73,7 +73,8 @@ journey.step("the website says what to press and how to get Chord", async () => 
   // LaunchServices occasionally refuses this just after another app has quit.
   await journey.waitUntil(
     "Safari to open the website",
-    async () => (await guest.run(`open -a Safari ${journey.siteUrl}`, { check: false })).exitCode === 0,
+    async () =>
+      (await guest.run(`open -a Safari ${journey.siteUrl}`, { check: false })).exitCode === 0,
     { timeoutMs: 15_000, intervalMs: 1_000 },
   );
   await screen.waitForText("Download for Mac", { timeoutMs: 60_000 });
@@ -181,8 +182,10 @@ journey.step("one click on the first screen is enough", async () => {
 
 journey.step("quitting partway through picks up where setup left off", async () => {
   await guest.run(`pkill -f 'Contents/MacOS/chord$'`);
-  await journey.waitUntil("Chord to quit", async () =>
-    (await guest.run(`pgrep -f 'Contents/MacOS/chord$'`, { check: false })).exitCode !== 0,
+  await journey.waitUntil(
+    "Chord to quit",
+    async () =>
+      (await guest.run(`pgrep -f 'Contents/MacOS/chord$'`, { check: false })).exitCode !== 0,
   );
   // LaunchServices can refuse this (-600) for a moment after the app quits, more so under Rosetta.
   await journey.waitUntil(
@@ -239,7 +242,9 @@ journey.step("choosing an app makes a first chord", async () => {
   await screen.clickText("Create Chord");
   await screen.waitForText("Now try it", { timeoutMs: 20_000 });
   const contents = await guest.readFile(`${guest.home}/.chord/packages/default/chords/macos.toml`);
-  expect(contents).toContain(`"${FIRST_CHORD}" = { name = "Safari", shell = "open -b com.apple.Safari" }`);
+  expect(contents).toContain(
+    `"${FIRST_CHORD}" = { name = "Safari", shell = "open -b com.apple.Safari" }`,
+  );
 });
 
 journey.step("practice explains letting go too soon", async () => {
@@ -264,10 +269,14 @@ journey.step("using the chord opens the app, for real", async () => {
 });
 
 async function waitForFront(bundleId: string) {
-  await journey.waitUntil(`${bundleId} to come to the front`, async () => (await frontApp()) === bundleId, {
-    timeoutMs: 15_000,
-    intervalMs: 150,
-  });
+  await journey.waitUntil(
+    `${bundleId} to come to the front`,
+    async () => (await frontApp()) === bundleId,
+    {
+      timeoutMs: 15_000,
+      intervalMs: 150,
+    },
+  );
 }
 
 journey.step("finishing leaves Chord ready, and starting at login", async () => {
@@ -300,7 +309,9 @@ journey.step("every chord in the default packages loads", async () => {
   const log = await guest.readFile(`${guest.home}/Library/Logs/com.leonsilicon.chord/chords.log`);
   const skipped = (log ?? "")
     .split("\n")
-    .filter((line) => /couldn't find any actions|parse error|skipping chords file|skipping handler/.test(line))
+    .filter((line) =>
+      /couldn't find any actions|parse error|skipping chords file|skipping handler/.test(line),
+    )
     .filter((line) => !(journey.intel && NO_INTEL_ADDON.test(line)));
   expect(skipped).toEqual([]);
 });
