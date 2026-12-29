@@ -3,8 +3,8 @@
 #
 #   git clone https://github.com/KeyChord/Chord && ./Chord/setup-dev.sh
 #
-# This part installs what the rest needs: the Command Line Tools, rustup and proto, the Bun and
-# Rust versions this repository pins (.prototools), and its dependencies. Then it hands over to
+# This part installs what the rest needs: the Command Line Tools, the Bun and Rust versions this
+# repository pins (mise.toml), with its own copy of mise, and its dependencies. Then it hands over to
 # `_setup-dev` (packages/dev/improve/chord/configs/dev/setup), which fetches the Bun runtime,
 # builds, signs, installs and opens `Chord (Development)`. Arguments are passed on to it; see
 # `./setup-dev.sh --help`. Every step checks first, so running it again is always safe.
@@ -21,7 +21,7 @@ for arg in "$@"; do
     --check) check=true ;;
     --help | -h)
       # The options belong to _setup-dev, which needs the dependencies installed.
-      [ -d node_modules ] && exec bun packages/dev/improve/chord/configs/dev/setup/_setup-dev.ts --help
+      [ -d node_modules ] && exec ./_mise exec -- bun packages/dev/improve/chord/configs/dev/setup/_setup-dev.ts --help
       sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
@@ -62,38 +62,22 @@ else
   exit 2
 fi
 
-PATH="$HOME/.proto/shims:$HOME/.proto/bin:$HOME/.cargo/bin:$PATH"
-export PATH
-
 report toolchain Toolchain running
-missing=""
-command -v rustup >/dev/null 2>&1 || missing="$missing rustup"
-command -v proto >/dev/null 2>&1 || missing="$missing proto"
+# Where _mise puts the mise it downloads.
+mise_version=$(sed -n 's/.*{MISE_VERSION:-\([0-9.]*\)}.*/\1/p' _mise)
+mise="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/bootstrap/mise-$mise_version"
 if $check; then
-  if [ -n "$missing" ]; then
-    report toolchain Toolchain missing "would install$missing and the pinned Bun and Rust"
-    # The rest of the check runs on Bun.
-    command -v bun >/dev/null 2>&1 || exit 0
-  else
-    report toolchain Toolchain ok "rustup and proto are installed"
+  # The rest of the check runs on Bun.
+  if [ ! -x "$mise" ] || [ -n "$(./_mise ls --current --missing 2>/dev/null)" ]; then
+    report toolchain Toolchain missing "would install the pinned Bun and Rust"
+    exit 0
   fi
+  report toolchain Toolchain ok "the pinned Bun and Rust are installed"
 else
-  if ! command -v rustup >/dev/null 2>&1; then
-    # proto installs Rust through rustup. rust-toolchain.toml picks the version.
-    curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | quietly sh -s -- -y --default-toolchain none
-  fi
-  if ! command -v proto >/dev/null 2>&1; then
-    version=$(sed -n 's/^proto[[:space:]]*=[[:space:]]*"\(.*\)"$/\1/p' .prototools)
-    curl -fsSL https://moonrepo.dev/install/proto.sh > "${TMPDIR:-/tmp}/proto-install.sh"
-    quietly bash "${TMPDIR:-/tmp}/proto-install.sh" "$version" --yes
-    rm -f "${TMPDIR:-/tmp}/proto-install.sh"
-  fi
-  quietly proto install
-  if [ -n "$missing" ]; then
-    report toolchain Toolchain done "installed$missing and the pinned Bun and Rust"
-  else
-    report toolchain Toolchain ok "the pinned Bun and Rust are installed"
-  fi
+  # mise refuses the settings in a mise.toml that nobody trusted.
+  quietly ./_mise trust --quiet
+  quietly ./_mise install --locked
+  report toolchain Toolchain ok "the pinned Bun and Rust are installed"
 fi
 
 report dependencies Dependencies running
@@ -104,9 +88,9 @@ if $check; then
     report dependencies Dependencies missing "would run bun install"
   fi
 else
-  quietly bun install --frozen-lockfile
+  quietly ./_mise exec -- bun install --frozen-lockfile
   report dependencies Dependencies ok "bun install --frozen-lockfile"
 fi
 
 if $check && [ ! -d node_modules ]; then exit 0; fi
-exec bun packages/dev/improve/chord/configs/dev/setup/_setup-dev.ts "$@"
+exec ./_mise exec -- bun packages/dev/improve/chord/configs/dev/setup/_setup-dev.ts "$@"

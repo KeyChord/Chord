@@ -257,7 +257,8 @@ export async function sandboxProfile(world: World) {
   const settings = [
     "package.json",
     "tsconfig.json",
-    ".prototools",
+    "mise.toml",
+    "mise.lock",
     ".node-version",
     ".nvmrc",
     "bun.lock",

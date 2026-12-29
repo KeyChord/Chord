@@ -83,11 +83,8 @@ jobs:
         with:
           node-version: lts/*
 
-      # setup-toolchain runs `proto install` at the workspace root, which no
-      # longer holds `.prototools` now that Chord is checked out one level down,
-      # and it has no working-directory input. Install the two pinned tools
-      # directly instead: the versions come from `package.json` and
-      # `rust-toolchain.toml`.
+      # The versions come from `package.json` and `rust-toolchain.toml`, which
+      # mise.toml repeats for development.
       - name: Setup bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:

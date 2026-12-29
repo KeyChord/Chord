@@ -21,7 +21,7 @@ Then install the toolchain (see [Toolchain](#toolchain)), build Bun once, and st
 
 ```sh
 cd Chord
-proto install
+./_mise trust && ./_mise install
 bun install --frozen-lockfile
 # one-time: build Bun and libbun_embed.dylib in the rbun checkout (~20 min cold);
 # install the prerequisites from rbun's README first
@@ -46,7 +46,7 @@ git clone https://github.com/KeyChord/Chord
 ./Chord/setup-dev.sh
 ```
 
-`setup-dev.sh` installs the Command Line Tools, rustup, proto, the pinned Bun and Rust, and the
+`setup-dev.sh` installs the Command Line Tools, the pinned Bun and Rust, and the
 dependencies. It then runs `vpx _setup-dev`, which:
 
 - clones [rbun](https://github.com/KeyChord/rbun) next to the repository at the commit releases
@@ -181,21 +181,19 @@ so they don't appear: the tray icon, the frosted glass and the window sizing.
 
 ## Toolchain
 
-Chord uses [proto](https://moonrepo.dev/proto) to install the versions of Bun and Rust pinned for the repository.
+Chord uses [mise](https://mise.jdx.dev) to install the versions of Bun and Rust pinned for the repository.
+You don't need to install mise: [`_mise`](./_mise) downloads the version it was made for and runs it.
 Install [Vite+](https://viteplus.dev/guide) as well to make `vpx` available.
 
-Install proto on macOS, Linux, or WSL:
+Install the toolchain and project dependencies from the repository root:
 
 ```sh
-bash <(curl -fsSL https://moonrepo.dev/install/proto.sh) 0.65.1 --yes
+./_mise trust && ./_mise install
+./_mise exec -- bun install --frozen-lockfile
 ```
 
-Restart your shell, then install the toolchain and project dependencies from the repository root:
-
-```sh
-proto install
-bun install --frozen-lockfile
-```
+To have the same `bun` and `cargo` in your shell, [activate mise](https://mise.jdx.dev/getting-started.html) in it,
+or start commands with `./_mise exec --`.
 
 Project commands are executable `_*.ts` files exposed as workspace binaries. Run them
 from the repository root with `vpx`; Bun remains their runtime through the shebang.
@@ -274,10 +272,8 @@ production/beta launches retain the existing instance.
 
 ### Rust builds
 
-[mbx](https://mr-boxington.jdx.dev) caches Rust builds across every checkout on a machine. Install it
-(`cargo install mbx --locked` or its release archive), run `mbx setup` once, and put its shim directory
-(`~/Library/Application Support/mbx/bin` on macOS) first on `PATH`. Every `cargo` then goes through it,
-including the ones Tauri and the scripts here start. A new checkout restores its dependencies instead of
+[mbx](https://mr-boxington.jdx.dev) caches Rust builds across every checkout on a machine. mise installs it, except on
+Intel Macs, and sends every `cargo` through it, including the ones Tauri and the scripts here start. A new checkout restores its dependencies instead of
 compiling them, `target` becomes a link to a folder that mbx cleans up by size and age, and all builds
 share one CPU and memory budget. Chord builds the same without it.
 
@@ -430,7 +426,7 @@ After changing IPC methods, regenerate the frontend bindings without launching
 the app with `cargo test --manifest-path apps/chord-tauri/src-tauri/Cargo.toml --lib export_typescript_bindings -- --ignored`.
 Run `vpx _gen-types` after changing observable or model types.
 
-The project tool versions are declared in [`.prototools`](./.prototools). Rust is also pinned in [`rust-toolchain.toml`](./rust-toolchain.toml) because proto delegates Rust version selection to rustup.
+The project tool versions are declared in [`mise.toml`](./mise.toml), with their checksums in `mise.lock`. Two are pinned a second time, so change them together: Rust in [`rust-toolchain.toml`](./rust-toolchain.toml), which rustup reads in CI, and Bun in `packageManager` of `package.json`, which CI's `setup-bun` reads.
 
 ## File-picker chord context
 

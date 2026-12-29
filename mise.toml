@@ -1,0 +1,18 @@
+# The tools Chord builds with, installed by mise (https://mise.jdx.dev). `./_mise install` downloads the pinned mise and then these,
+# so nothing has to be installed first. See "Toolchain" in development.md.
+
+min_version = "2026.10.0"
+
+[settings]
+lockfile = true
+lockfile_platforms = ["macos-arm64", "macos-x64", "linux-x64"]
+
+[tools]
+# As `packageManager` in package.json, which CI reads.
+bun = "1.5.0"
+# As in rust-toolchain.toml, which rustup reads. It has to be here too: mise sets RUSTUP_TOOLCHAIN, so a Rust in somebody's global
+# mise configuration would replace it. `mr_boxington` sends `cargo` through mbx.
+rust = { version = "1.100.1", profile = "minimal", mr_boxington = true }
+# Caches Rust builds across checkouts ("Rust builds" in development.md).
+# There is none for Intel Macs, where `cargo` runs without it.
+mr-boxington = { version = "2.6.0", os = ["macos/arm64", "linux"] }

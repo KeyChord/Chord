@@ -51,18 +51,10 @@ jobs:
           path: Chord
           persist-credentials: false
 
-      - &bun-pin
-        name: Read pinned bun version
-        id: tools
-        run: |
-          v="$(sed -n 's/^bun[[:space:]]*=[[:space:]]*"\(.*\)"$/\1/p' .prototools)"
-          test -n "$v" || { echo "::error::no bun pin in .prototools"; exit 1; }
-          echo "bun=$v" >> "$GITHUB_OUTPUT"
-
       - &setup-bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: ${{ steps.tools.outputs.bun }}
+          bun-version-file: Chord/package.json
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -137,7 +129,6 @@ jobs:
           path: rbun
           persist-credentials: false
 
-      - *bun-pin
       - *setup-bun
 
       - name: Setup rust
