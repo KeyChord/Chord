@@ -58,10 +58,10 @@ export function mustBeNotarized(tag: string): boolean {
 /** Gatekeeper's verdict in the VM, from the `spctl` every Mac has. */
 export async function guestAssessment(guest: Guest, path: string): Promise<string> {
   const kind = path.endsWith(".dmg") ? "-t open --context context:primary-signature" : "-t exec";
-  const { stdout, stderr } = await guest.run(`spctl -a -vv ${kind} ${shellQuote(path)}`, {
+  const { stdout, stderr, exitCode } = await guest.run(`spctl -a -vv ${kind} ${shellQuote(path)}`, {
     check: false,
   });
-  return `${stdout}${stderr}`.trim();
+  return `${stdout}${stderr}`.trim() || `spctl said nothing and exited with ${exitCode}`;
 }
 
 /** The guest's clock, as `log show --start` reads it. */
